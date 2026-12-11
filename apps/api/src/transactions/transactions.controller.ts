@@ -1,0 +1,259 @@
+import { Body, Controller, ForbiddenException, Get, NotFoundException, Param, Post, Query } from '@nestjs/common';
+import { z } from 'zod';
+import * as core from '@dijitai-finans/core';
+import { Prisma } from '../generated/prisma/client';
+import { PrismaService, Tx } from '../common/prisma.service';
+import { DomainError } from '../common/errors';
+import { amount, fmtDate, isoDate, uuid } from '../common/validate';
+import { Auth, CenterStaff } from '../auth/decorators';
+import { AuthContext, hasPermission, inScope, scopeFilter } from '../auth/context';
+import { LedgerService } from '../ledger/ledger.service';
+
+export const ENTRY_TYPES = [
+  'CASH_SALE', // nakit/havale satış (kafe nakit, otopark günlük hasılat)
+  'CARD_SALE', // kartlı satış → bekleyen POS
+  'RETURN', // iade/indirim (net satıştan bir kez düşülür)
+  'EXPENSE_PAID', // peşin gider
+  'EXPENSE_ACCRUED', // vadeli gider (borç)
+  'COST_PAID', // peşin satılan ürün/hizmet maliyeti
+  'COST_ACCRUED', // vadeli maliyet
+  'PAYABLE_PAYMENT', // borç ödemesi
+  'RENT_ACCRUAL', // kira tahakkuku
+  'COLLECTION', // alacak tahsilatı (kısmi olabilir)
+  'OPENING', // açılış bakiyesi (gelir değildir)
+] as const;
+
+const EntryDto = z
+  .object({
+    type: z.enum(ENTRY_TYPES),
+    idempotencyKey: z.string().min(8).max(100),
+    businessId: uuid,
+    branchId: uuid.nullable().optional(),
+    allocation: z.enum(['CENTER', 'UNALLOCATED']).optional(),
+    activityId: uuid.nullable().optional(),
+    date: isoDate,
+    amount,
+    accountId: uuid.optional(),
+    category: z.string().trim().min(2).max(60).optional(),
+    memo: z.string().trim().max(300).optional(),
+    leaseId: uuid.optional(),
+    employeeId: uuid.optional(),
+    vehicleCount: z.number().int().min(0).max(100000).optional(),
+  })
+  .superRefine((v, c) => {
+    const needsAccount = ['CASH_SALE', 'CARD_SALE', 'RETURN', 'EXPENSE_PAID', 'COST_PAID', 'PAYABLE_PAYMENT', 'COLLECTION', 'OPENING'];
+    if (needsAccount.includes(v.type) && !v.accountId) c.addIssue({ code: 'custom', path: ['accountId'], message: 'Hesap seçin' });
+    if (['EXPENSE_PAID', 'EXPENSE_ACCRUED', 'COST_PAID', 'COST_ACCRUED'].includes(v.type) && !v.category) c.addIssue({ code: 'custom', path: ['category'], message: 'Gider/maliyet türünü seçin' });
+    if (v.type === 'RENT_ACCRUAL' && !v.leaseId) c.addIssue({ code: 'custom', path: ['leaseId'], message: 'Kira sözleşmesi seçin' });
+  });
+
+const ListQuery = z.object({
+  from: isoDate.optional(),
+  to: isoDate.optional(),
+  businessId: uuid.optional(),
+  branchId: z.union([uuid, z.literal('none')]).optional(),
+  activityId: uuid.optional(),
+  accountId: uuid.optional(),
+  type: z.string().max(40).optional(),
+  kind: z.string().max(40).optional(),
+  category: z.string().max(60).optional(),
+  page: z.coerce.number().int().min(1).default(1),
+});
+
+const PAYROLL_CATEGORY = 'Personel maaşı';
+
+@Controller('hareketler')
+export class TransactionsController {
+  constructor(
+    private readonly db: PrismaService,
+    private readonly ledger: LedgerService,
+  ) {}
+
+  @CenterStaff()
+  @Get()
+  list(@Auth() ctx: AuthContext, @Query() q: unknown) {
+    const f = ListQuery.parse(q);
+    return this.db.tx(ctx, async (tx) => {
+      const conds: Prisma.Sql[] = [scopeFilter(ctx.scope, 'l')];
+      if (f.from) conds.push(Prisma.sql`l.date >= ${f.from}::date`);
+      if (f.to) conds.push(Prisma.sql`l.date <= ${f.to}::date`);
+      if (f.businessId) conds.push(Prisma.sql`l."businessId" = ${f.businessId}::uuid`);
+      if (f.branchId === 'none') conds.push(Prisma.sql`l."branchId" IS NULL`);
+      else if (f.branchId) conds.push(Prisma.sql`l."branchId" = ${f.branchId}::uuid`);
+      if (f.activityId) conds.push(Prisma.sql`l."activityId" = ${f.activityId}::uuid`);
+      if (f.accountId) conds.push(Prisma.sql`l."moneyAccountId" = ${f.accountId}::uuid`);
+      if (f.kind) conds.push(Prisma.sql`l.kind::text = ${f.kind}`);
+      if (f.category) conds.push(Prisma.sql`l.category = ${f.category}`);
+      if (f.type) conds.push(Prisma.sql`j.type = ${f.type}`);
+      const where = Prisma.join(conds, ' AND ');
+      const pageSize = 50;
+      const rows = await tx.$queryRaw<{ id: string; date: Date; type: string; memo: string | null; businessId: string; total: string; reversed: boolean; isReversal: boolean; categories: string | null; branchIds: string | null }[]>`
+        SELECT j.id, j.date, j.type, j.memo, j."businessId",
+          (SELECT COALESCE(SUM(x.amount),0) FROM journal_line x WHERE x."journalId" = j.id AND x.amount > 0)::text AS total,
+          (j."reversedById" IS NOT NULL) AS reversed, (j."reversalOfId" IS NOT NULL) AS "isReversal",
+          (SELECT string_agg(DISTINCT x.category, ', ') FROM journal_line x WHERE x."journalId" = j.id) AS categories,
+          (SELECT string_agg(DISTINCT x."branchId"::text, ',') FROM journal_line x WHERE x."journalId" = j.id) AS "branchIds"
+        FROM journal j
+        WHERE EXISTS (SELECT 1 FROM journal_line l WHERE l."journalId" = j.id AND ${where})
+        ORDER BY j.date DESC, j."createdAt" DESC
+        LIMIT ${pageSize + 1} OFFSET ${(f.page - 1) * pageSize}`;
+      return {
+        page: f.page,
+        hasMore: rows.length > pageSize,
+        items: rows.slice(0, pageSize).map((r) => ({ ...r, date: fmtDate(r.date), branchIds: r.branchIds ? r.branchIds.split(',') : [] })),
+      };
+    });
+  }
+
+  @CenterStaff()
+  @Get(':id')
+  detail(@Auth() ctx: AuthContext, @Param('id') id: string) {
+    uuid.parse(id);
+    return this.db.tx(ctx, async (tx) => {
+      const j = await tx.journal.findUnique({ where: { id }, include: { lines: true } });
+      if (!j) throw new NotFoundException({ message: 'Kayıt bulunamadı', code: 'NOT_FOUND' });
+      if (!j.lines.every((l) => inScope(ctx.scope, l.businessId, l.branchId))) throw new ForbiddenException({ message: 'Bu kaydı görme yetkiniz yok', code: 'OUT_OF_SCOPE' });
+      const accounts = await tx.moneyAccount.findMany({ where: { id: { in: j.lines.map((l) => l.moneyAccountId).filter(Boolean) as string[] } } });
+      const importRow = j.importRowId ? await tx.importRow.findUnique({ where: { id: j.importRowId }, include: { batch: { select: { id: true, fileName: true, fileSha256: true, sourceLabel: true, createdAt: true } } } }) : null;
+      const transfer = j.transferId ? await tx.transfer.findUnique({ where: { id: j.transferId } }) : null;
+      const audit = await tx.auditLog.findMany({ where: { entity: 'journal', entityId: id }, orderBy: { createdAt: 'asc' } });
+      const users = await tx.user.findMany({ where: { id: { in: [j.createdById, ...audit.map((a) => a.userId)].filter(Boolean) as string[] } }, select: { id: true, name: true } });
+      const canSeePayroll = hasPermission(ctx, 'payroll');
+      return {
+        id: j.id,
+        type: j.type,
+        date: fmtDate(j.date),
+        memo: j.employeeId && !canSeePayroll ? null : j.memo,
+        idempotencyKey: j.idempotencyKey,
+        createdAt: j.createdAt,
+        createdBy: users.find((u) => u.id === j.createdById)?.name ?? 'Sistem',
+        reversalOfId: j.reversalOfId,
+        reversedById: j.reversedById,
+        correctionReason: j.correctionReason,
+        leaseId: j.leaseId,
+        lines: j.lines.map((l) => ({
+          id: l.id,
+          kind: l.kind,
+          businessId: l.businessId,
+          branchId: l.branchId,
+          allocation: l.allocation,
+          activityId: l.activityId,
+          counterpartyBusinessId: l.counterpartyBusinessId,
+          category: l.category,
+          account: accounts.find((a) => a.id === l.moneyAccountId)?.name ?? null,
+          amount: l.amount.toFixed(2),
+        })),
+        source: importRow
+          ? { kind: 'import', batchId: importRow.batch.id, fileName: importRow.batch.fileName, fileSha256: importRow.batch.fileSha256, sourceLabel: importRow.batch.sourceLabel, rowNumber: importRow.rowNumber, reference: importRow.reference }
+          : transfer
+            ? { kind: 'transfer', transferId: transfer.id, verificationStatus: transfer.verificationStatus }
+            : { kind: 'manual' },
+        history: audit.map((a) => ({ action: a.action, at: a.createdAt, by: users.find((u) => u.id === a.userId)?.name ?? 'Sistem', data: a.data })),
+      };
+    });
+  }
+
+  @CenterStaff()
+  @Post()
+  create(@Auth() ctx: AuthContext, @Body() body: unknown) {
+    const dto = EntryDto.parse(body);
+    return this.db.tx(ctx, (tx) => this.createEntry(tx, ctx, dto));
+  }
+
+  async createEntry(tx: Tx, ctx: AuthContext, dto: z.infer<typeof EntryDto>) {
+    if (!inScope(ctx.scope, dto.businessId, dto.branchId)) throw new ForbiddenException({ message: 'Bu işletme/şube için kayıt yetkiniz yok', code: 'OUT_OF_SCOPE' });
+    if (dto.branchId) {
+      // Şube, kayıt tarihinde bu işletmeye bağlı olmalı
+      const a = await tx.$queryRaw<{ businessId: string }[]>`
+        SELECT "businessId" FROM branch_assignment WHERE "branchId" = ${dto.branchId}::uuid
+          AND "validFrom" <= ${dto.date}::date AND ("validTo" IS NULL OR "validTo" >= ${dto.date}::date)`;
+      if (a[0]?.businessId !== dto.businessId) throw new DomainError('Şube bu tarihte seçilen işletmeye bağlı değil', 'BRANCH_BUSINESS');
+    }
+    const acc = dto.accountId ? await tx.moneyAccount.findUnique({ where: { id: dto.accountId } }) : null;
+    if (dto.accountId && !acc) throw new DomainError('Hesap bulunamadı', 'INVALID_REFERENCE');
+    const money = acc && (acc.kind === 'CASH' || acc.kind === 'BANK') ? { key: acc.id, kind: acc.kind as 'CASH' | 'BANK' } : null;
+    const needMoney = () => {
+      if (!money) throw new DomainError('Kasa veya banka hesabı seçin', 'ACCOUNT_KIND');
+      return money;
+    };
+    const dim = { businessId: dto.businessId, branchId: dto.branchId ?? null, activityId: dto.activityId ?? null, date: dto.date };
+    let memo = dto.memo ?? null;
+    let draft: core.JournalDraft;
+    let leaseId: string | undefined;
+    let employeeId: string | undefined;
+
+    if (dto.category === PAYROLL_CATEGORY || dto.employeeId) {
+      if (!hasPermission(ctx, 'payroll')) throw new ForbiddenException({ message: 'Maaş kaydı bordro izni gerektirir', code: 'PERMISSION_REQUIRED' });
+      if (!dto.employeeId) throw new DomainError('Maaş ödemesi için personel seçin', 'EMPLOYEE_REQUIRED');
+      const e = await tx.employee.findUnique({ where: { id: dto.employeeId } });
+      if (!e) throw new DomainError('Personel bulunamadı', 'INVALID_REFERENCE');
+      if (e.businessId !== dto.businessId) throw new DomainError('Başka işletmenin çalışanına maaş ödenemez (pilot kuralı)', 'PAYROLL_CROSS_BUSINESS');
+      employeeId = e.id;
+    }
+
+    switch (dto.type) {
+      case 'CASH_SALE':
+        draft = core.cashSale({ ...dim, moneyAccount: needMoney(), amount: dto.amount, category: dto.category ?? 'Satış' });
+        if (dto.vehicleCount !== undefined) memo = [memo, `Araç sayısı: ${dto.vehicleCount}`].filter(Boolean).join(' · ');
+        break;
+      case 'CARD_SALE':
+        if (acc?.kind !== 'POS_PENDING') throw new DomainError('Kartlı satış için bekleyen POS hesabı seçin', 'ACCOUNT_KIND');
+        draft = core.cardSale({ ...dim, posKey: acc.id, amount: dto.amount });
+        break;
+      case 'RETURN': {
+        const m = needMoney();
+        draft = {
+          type: 'RETURN',
+          date: dto.date,
+          lines: [
+            { accountKey: 'CONTRA_REVENUE', kind: 'CONTRA_REVENUE', ...dim, amount: core.money(dto.amount).toFixed(2), category: dto.category ?? 'İade ve indirim' },
+            { accountKey: m.key, kind: m.kind, ...dim, amount: core.money(dto.amount).neg().toFixed(2) },
+          ],
+        };
+        break;
+      }
+      case 'EXPENSE_PAID':
+      case 'COST_PAID':
+        draft = core.expensePaid({ ...dim, moneyAccount: needMoney(), amount: dto.amount, kind: dto.type === 'COST_PAID' ? 'COGS' : 'OPEX', category: dto.category! });
+        break;
+      case 'EXPENSE_ACCRUED':
+      case 'COST_ACCRUED':
+        draft = core.expenseAccrued({ ...dim, amount: dto.amount, kind: dto.type === 'COST_ACCRUED' ? 'COGS' : 'OPEX', category: dto.category! });
+        break;
+      case 'PAYABLE_PAYMENT':
+        draft = core.payablePayment({ ...dim, moneyAccount: needMoney(), amount: dto.amount });
+        break;
+      case 'RENT_ACCRUAL': {
+        const lease = await tx.leaseContract.findUnique({ where: { id: dto.leaseId! } });
+        if (!lease || lease.businessId !== dto.businessId) throw new DomainError('Kira sözleşmesi bu işletmeye ait değil', 'INVALID_REFERENCE');
+        leaseId = lease.id;
+        draft = core.rentAccrual({ ...dim, activityId: lease.activityId, amount: dto.amount });
+        break;
+      }
+      case 'COLLECTION': {
+        if (dto.leaseId) {
+          const lease = await tx.leaseContract.findUnique({ where: { id: dto.leaseId } });
+          if (!lease || lease.businessId !== dto.businessId) throw new DomainError('Kira sözleşmesi bu işletmeye ait değil', 'INVALID_REFERENCE');
+          leaseId = lease.id;
+          dim.activityId = lease.activityId;
+        }
+        draft = core.collection({ ...dim, moneyAccount: needMoney(), amount: dto.amount });
+        break;
+      }
+      case 'OPENING':
+        if (!hasPermission(ctx, 'approve')) throw new ForbiddenException({ message: 'Açılış bakiyesi onay izni gerektirir', code: 'PERMISSION_REQUIRED' });
+        draft = core.openingBalance({ businessId: dto.businessId, branchId: dto.branchId, date: dto.date, account: needMoney(), amount: dto.amount });
+        break;
+    }
+    return this.ledger.post(tx, ctx, draft, { idempotencyKey: `entry:${dto.idempotencyKey}`, memo, leaseId, employeeId, allocation: dto.allocation });
+  }
+
+  /** Gerekçeli düzeltme: ters kayıt oluşturur */
+  @CenterStaff()
+  @Post(':id/ters-kayit')
+  reverse(@Auth() ctx: AuthContext, @Param('id') id: string, @Body() body: unknown) {
+    uuid.parse(id);
+    const dto = z.object({ reason: z.string().trim().min(5, 'Gerekçe en az 5 karakter'), date: isoDate.optional() }).parse(body);
+    return this.db.tx(ctx, (tx) => this.ledger.reverse(tx, ctx, id, dto.reason, dto.date));
+  }
+}

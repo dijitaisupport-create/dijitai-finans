@@ -11,7 +11,8 @@
     "test": "vitest run",
     "db:migrate": "prisma migrate deploy",
     "db:seed": "tsx src/seed/seed.ts",
-    "db:roles": "tsx src/scripts/setup-roles.ts"
+    "db:roles": "tsx src/scripts/setup-roles.ts",
+    "db:reset-dev": "tsx src/scripts/reset-dev.ts --seed"
   },
   "dependencies": {
     "@dijitai-finans/core": "workspace:*",

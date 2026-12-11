@@ -1,0 +1,41 @@
+import { DynamicModule, Module } from '@nestjs/common';
+import { APP_FILTER, APP_GUARD } from '@nestjs/core';
+import { AppConfig, CONFIG } from './config';
+import { PrismaService } from './common/prisma.service';
+import { AllExceptionsFilter } from './common/errors';
+import { AuthService } from './auth/auth.service';
+import { AuthGuard } from './auth/auth.guard';
+import { AuthController } from './auth/auth.controller';
+import { LedgerService } from './ledger/ledger.service';
+import { OrgController } from './org/org.controller';
+import { AccountsController } from './accounts/accounts.controller';
+import { TransactionsController } from './transactions/transactions.controller';
+import { TransfersController } from './transfers/transfers.controller';
+import { ReconciliationController } from './reconciliation/reconciliation.controller';
+import { PeriodsController } from './periods/periods.controller';
+import { StockController } from './stock/stock.controller';
+import { UsersController } from './users/users.controller';
+import { ReportService } from './reports/report.service';
+import { ReportsController } from './reports/reports.controller';
+import { SummaryController } from './summary/summary.controller';
+import { ImportsController } from './imports/imports.controller';
+import { HealthController } from './health.controller';
+
+@Module({})
+export class AppModule {
+  static forRoot(config: AppConfig): DynamicModule {
+    return {
+      module: AppModule,
+      controllers: [HealthController, AuthController, OrgController, AccountsController, TransactionsController, TransfersController, ReconciliationController, PeriodsController, StockController, UsersController, ReportsController, SummaryController, ImportsController],
+      providers: [
+        { provide: CONFIG, useValue: config },
+        PrismaService,
+        AuthService,
+        LedgerService,
+        ReportService,
+        { provide: APP_GUARD, useClass: AuthGuard },
+        { provide: APP_FILTER, useClass: AllExceptionsFilter },
+      ],
+    };
+  }
+}
