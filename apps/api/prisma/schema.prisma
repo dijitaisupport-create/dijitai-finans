@@ -1,0 +1,515 @@
+// Dijitai Finans Kontrol Merkezi — veri modeli
+// Tüm iş tablolarında tenantId zorunludur ve PostgreSQL RLS ile korunur
+// (bkz. migrations/*_security). Tutarlar Decimal(18,2), tarihler takvim tarihidir.
+
+generator client {
+  provider     = "prisma-client"
+  output       = "../src/generated/prisma"
+  moduleFormat = "cjs"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum UserRole {
+  CENTER_ADMIN
+  FINANCE_STAFF
+  OWNER
+}
+
+enum UserStatus {
+  ACTIVE
+  DISABLED
+}
+
+enum VerificationStatus {
+  UNVERIFIED
+  VERIFIED
+  REJECTED
+}
+
+enum LedgerKind {
+  CASH
+  BANK
+  POS_PENDING
+  BLOCKED
+  RECEIVABLE
+  PAYABLE
+  INTERCO
+  LOAN
+  ADVANCE
+  OPENING_EQUITY
+  REVENUE
+  CONTRA_REVENUE
+  COGS
+  OPEX
+}
+
+enum MoneyAccountKind {
+  CASH
+  BANK
+  POS_PENDING
+  BLOCKED
+}
+
+enum TransferKind {
+  INTERNAL
+  INTERCO
+}
+
+enum ReviewStatus {
+  OPEN
+  RESOLVED
+}
+
+enum ImportStatus {
+  PREVIEW
+  COMMITTED
+  CANCELLED
+}
+
+enum SourceKind {
+  SALES
+  COSTS
+  BANK
+  CASH
+  RENT
+  PAYROLL
+}
+
+model Tenant {
+  id        String   @id @default(uuid()) @db.Uuid
+  name      String
+  slug      String   @unique
+  createdAt DateTime @default(now())
+
+  @@map("tenant")
+}
+
+model User {
+  id           String     @id @default(uuid()) @db.Uuid
+  tenantId     String     @db.Uuid
+  email        String     @unique
+  name         String
+  passwordHash String
+  role         UserRole
+  status       UserStatus @default(ACTIVE)
+  /// Ek izinler: approve, payroll, import, period_close
+  permissions  String[]   @default([])
+  /// Yetki/kapsam değiştiğinde artar; eski oturumlar geçersizleşir
+  scopeVersion Int        @default(1)
+  createdAt    DateTime   @default(now())
+  scopes       UserScope[]
+
+  @@unique([tenantId, id])
+  @@map("app_user")
+}
+
+/// Kullanıcının erişebildiği işletme veya şube. CENTER_ADMIN için kayıt yoksa tüm grup.
+/// Diğer roller için kayıt yoksa erişim kapalıdır.
+model UserScope {
+  id         String  @id @default(uuid()) @db.Uuid
+  tenantId   String  @db.Uuid
+  userId     String  @db.Uuid
+  businessId String? @db.Uuid
+  branchId   String? @db.Uuid
+  user       User    @relation(fields: [tenantId, userId], references: [tenantId, id], onDelete: Cascade)
+
+  @@index([tenantId, userId])
+  @@map("user_scope")
+}
+
+model Group {
+  id        String   @id @default(uuid()) @db.Uuid
+  tenantId  String   @db.Uuid
+  name      String
+  createdAt DateTime @default(now())
+
+  @@unique([tenantId, id])
+  @@map("business_group")
+}
+
+/// İşletme = yönetim birimi. Hukuki kişi eşlemesi ayrı ve doğrulama durumludur.
+model Business {
+  id        String   @id @default(uuid()) @db.Uuid
+  tenantId  String   @db.Uuid
+  groupId   String   @db.Uuid
+  name      String
+  shortName String
+  currency  String   @default("TRY")
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, name])
+  @@map("business")
+}
+
+/// Hukuki kişi eşlemesi: tarihçeli ve doğrulama durumlu. Doğrulanmamış kayıttan resmî çıktı üretilmez.
+model LegalEntityMapping {
+  id                 String             @id @default(uuid()) @db.Uuid
+  tenantId           String             @db.Uuid
+  businessId         String             @db.Uuid
+  legalName          String?
+  taxIdLast4         String?
+  verificationStatus VerificationStatus @default(UNVERIFIED)
+  validFrom          DateTime           @db.Date
+  validTo            DateTime?          @db.Date
+  note               String?
+  createdById        String?            @db.Uuid
+  createdAt          DateTime           @default(now())
+
+  @@index([tenantId, businessId])
+  @@map("legal_entity_mapping")
+}
+
+model Branch {
+  id        String   @id @default(uuid()) @db.Uuid
+  tenantId  String   @db.Uuid
+  name      String
+  code      String
+  city      String?
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, code])
+  @@map("branch")
+}
+
+/// Şube → işletme bağı. Aynı şube için çakışan dönemler veritabanında engellenir (exclusion constraint).
+model BranchAssignment {
+  id         String    @id @default(uuid()) @db.Uuid
+  tenantId   String    @db.Uuid
+  branchId   String    @db.Uuid
+  businessId String    @db.Uuid
+  validFrom  DateTime  @db.Date
+  validTo    DateTime? @db.Date
+  createdAt  DateTime  @default(now())
+
+  @@index([tenantId, branchId])
+  @@map("branch_assignment")
+}
+
+/// Faaliyet türü: şubeden bağımsız boyut (kafe, otopark, kira geliri, ...)
+model Activity {
+  id       String  @id @default(uuid()) @db.Uuid
+  tenantId String  @db.Uuid
+  code     String
+  name     String
+  active   Boolean @default(true)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, code])
+  @@map("activity")
+}
+
+/// Kiraya verilen taşınmaz
+model Property {
+  id         String  @id @default(uuid()) @db.Uuid
+  tenantId   String  @db.Uuid
+  businessId String  @db.Uuid
+  name       String
+  note       String?
+
+  @@unique([tenantId, id])
+  @@map("property")
+}
+
+/// Kira sözleşmesi (işletme kiraya veren). Ödenen işyeri kirası gider tarafında ayrı izlenir.
+model LeaseContract {
+  id          String    @id @default(uuid()) @db.Uuid
+  tenantId    String    @db.Uuid
+  propertyId  String    @db.Uuid
+  businessId  String    @db.Uuid
+  activityId  String    @db.Uuid
+  lesseeName  String
+  monthlyRent Decimal   @db.Decimal(18, 2)
+  dueDay      Int       @default(5)
+  startDate   DateTime  @db.Date
+  endDate     DateTime? @db.Date
+  active      Boolean   @default(true)
+
+  @@unique([tenantId, id])
+  @@map("lease_contract")
+}
+
+model MoneyAccount {
+  id          String           @id @default(uuid()) @db.Uuid
+  tenantId    String           @db.Uuid
+  businessId  String           @db.Uuid
+  branchId    String?          @db.Uuid
+  name        String
+  kind        MoneyAccountKind
+  currency    String           @default("TRY")
+  /// Yalnız son 4 hane saklanır
+  ibanLast4   String?
+  isAvailable Boolean          @default(true)
+  active      Boolean          @default(true)
+  createdAt   DateTime         @default(now())
+
+  @@unique([tenantId, id])
+  @@map("money_account")
+}
+
+model Employee {
+  id            String  @id @default(uuid()) @db.Uuid
+  tenantId      String  @db.Uuid
+  businessId    String  @db.Uuid
+  branchId      String? @db.Uuid
+  fullName      String
+  title         String
+  monthlySalary Decimal @db.Decimal(18, 2)
+  active        Boolean @default(true)
+
+  @@unique([tenantId, id])
+  @@index([tenantId, businessId])
+  @@map("employee")
+}
+
+/// Yevmiye kaydı. Kesinleşen kayıt silinmez; düzeltme ters kayıtla yapılır.
+model Journal {
+  id               String    @id @default(uuid()) @db.Uuid
+  tenantId         String    @db.Uuid
+  businessId       String    @db.Uuid
+  type             String
+  date             DateTime  @db.Date
+  memo             String?
+  idempotencyKey   String
+  reversalOfId     String?   @db.Uuid
+  reversedById     String?   @db.Uuid
+  correctionReason String?
+  transferId       String?   @db.Uuid
+  importRowId      String?   @db.Uuid
+  leaseId          String?   @db.Uuid
+  employeeId       String?   @db.Uuid
+  createdById      String?   @db.Uuid
+  createdAt        DateTime  @default(now())
+  lines            JournalLine[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, idempotencyKey])
+  @@index([tenantId, date])
+  @@map("journal")
+}
+
+model JournalLine {
+  id                     String     @id @default(uuid()) @db.Uuid
+  tenantId               String     @db.Uuid
+  journalId              String     @db.Uuid
+  businessId             String     @db.Uuid
+  date                   DateTime   @db.Date
+  kind                   LedgerKind
+  moneyAccountId         String?    @db.Uuid
+  branchId               String?    @db.Uuid
+  activityId             String?    @db.Uuid
+  counterpartyBusinessId String?    @db.Uuid
+  category               String?
+  /// Şubesiz satırlar için: CENTER (gerçekten merkeze ait) veya UNALLOCATED (henüz dağıtılmamış)
+  allocation             String?
+  /// borç +, alacak −
+  amount                 Decimal    @db.Decimal(18, 2)
+  journal                Journal    @relation(fields: [tenantId, journalId], references: [tenantId, id])
+
+  @@index([tenantId, date, kind])
+  @@index([tenantId, businessId, date])
+  @@index([tenantId, moneyAccountId, date])
+  @@map("journal_line")
+}
+
+model Transfer {
+  id                 String             @id @default(uuid()) @db.Uuid
+  tenantId           String             @db.Uuid
+  kind               TransferKind
+  fromAccountId      String             @db.Uuid
+  toAccountId        String             @db.Uuid
+  fromBusinessId     String             @db.Uuid
+  toBusinessId       String             @db.Uuid
+  amount             Decimal            @db.Decimal(18, 2)
+  date               DateTime           @db.Date
+  purpose            String?
+  verificationStatus VerificationStatus @default(UNVERIFIED)
+  verifiedById       String?            @db.Uuid
+  createdById        String?            @db.Uuid
+  createdAt          DateTime           @default(now())
+
+  @@unique([tenantId, id])
+  @@map("transfer")
+}
+
+model CashCount {
+  id             String   @id @default(uuid()) @db.Uuid
+  tenantId       String   @db.Uuid
+  moneyAccountId String   @db.Uuid
+  date           DateTime @db.Date
+  expected       Decimal  @db.Decimal(18, 2)
+  counted        Decimal  @db.Decimal(18, 2)
+  difference     Decimal  @db.Decimal(18, 2)
+  journalId      String?  @db.Uuid
+  createdById    String?  @db.Uuid
+  createdAt      DateTime @default(now())
+
+  @@unique([tenantId, moneyAccountId, date])
+  @@map("cash_count")
+}
+
+model PeriodLock {
+  id         String   @id @default(uuid()) @db.Uuid
+  tenantId   String   @db.Uuid
+  businessId String   @db.Uuid
+  /// YYYY-MM
+  month      String
+  lockedById String?  @db.Uuid
+  lockedAt   DateTime @default(now())
+
+  @@unique([tenantId, businessId, month])
+  @@map("period_lock")
+}
+
+/// Veri kaynağı: son başarılı güncelleme ve kapsanan son tarih. Eksik veri sıfırla doldurulmaz.
+model DataSource {
+  id             String     @id @default(uuid()) @db.Uuid
+  tenantId       String     @db.Uuid
+  businessId     String     @db.Uuid
+  kind           SourceKind
+  name           String
+  lastSuccessAt  DateTime?
+  coveredFrom    DateTime?  @db.Date
+  coveredThrough DateTime?  @db.Date
+
+  @@unique([tenantId, businessId, kind])
+  @@map("data_source")
+}
+
+model ImportBatch {
+  id             String       @id @default(uuid()) @db.Uuid
+  tenantId       String       @db.Uuid
+  moneyAccountId String       @db.Uuid
+  businessId     String       @db.Uuid
+  fileName       String
+  fileSha256     String
+  fileKind       String
+  sourceLabel    String
+  mapping        Json
+  headers        Json
+  status         ImportStatus @default(PREVIEW)
+  rowCount       Int          @default(0)
+  validCount     Int          @default(0)
+  errorCount     Int          @default(0)
+  duplicateCount Int          @default(0)
+  postedCount    Int          @default(0)
+  createdById    String?      @db.Uuid
+  createdAt      DateTime     @default(now())
+  committedAt    DateTime?
+  rows           ImportRow[]
+
+  @@unique([tenantId, id])
+  @@map("import_batch")
+}
+
+model ImportRow {
+  id          String      @id @default(uuid()) @db.Uuid
+  tenantId    String      @db.Uuid
+  batchId     String      @db.Uuid
+  rowNumber   Int
+  raw         Json
+  date        DateTime?   @db.Date
+  amount      Decimal?    @db.Decimal(18, 2)
+  description String?
+  reference   String?
+  category    String?
+  fingerprint String
+  errors      String[]    @default([])
+  /// VALID | ERROR | DUPLICATE | POSTED
+  status      String
+  journalId   String?     @db.Uuid
+  batch       ImportBatch @relation(fields: [tenantId, batchId], references: [tenantId, id], onDelete: Cascade)
+
+  @@index([tenantId, batchId])
+  @@map("import_row")
+}
+
+/// Aktarılmış satır parmak izleri: aynı dosya/örtüşen dönem tekrar geldiğinde mükerrer hareketi engeller
+model ImportedFingerprint {
+  tenantId       String   @db.Uuid
+  moneyAccountId String   @db.Uuid
+  fingerprint    String
+  journalId      String   @db.Uuid
+  createdAt      DateTime @default(now())
+
+  @@id([tenantId, moneyAccountId, fingerprint])
+  @@map("imported_fingerprint")
+}
+
+model ReviewItem {
+  id           String       @id @default(uuid()) @db.Uuid
+  tenantId     String       @db.Uuid
+  businessId   String?      @db.Uuid
+  branchId     String?      @db.Uuid
+  kind         String
+  title        String
+  amount       Decimal?     @db.Decimal(18, 2)
+  refType      String?
+  refId        String?      @db.Uuid
+  status       ReviewStatus @default(OPEN)
+  assignedToId String?      @db.Uuid
+  resolution   String?
+  createdAt    DateTime     @default(now())
+  resolvedAt   DateTime?
+
+  @@index([tenantId, status])
+  @@map("review_item")
+}
+
+model StockItem {
+  id       String @id @default(uuid()) @db.Uuid
+  tenantId String @db.Uuid
+  name     String
+  unit     String
+
+  @@unique([tenantId, id])
+  @@map("stock_item")
+}
+
+model Warehouse {
+  id         String  @id @default(uuid()) @db.Uuid
+  tenantId   String  @db.Uuid
+  businessId String  @db.Uuid
+  branchId   String? @db.Uuid
+  name       String
+
+  @@unique([tenantId, id])
+  @@map("warehouse")
+}
+
+/// Stok hareketi para hareketinden ayrıdır. Depolar arası taşıma gider oluşturmaz.
+model StockMovement {
+  id          String   @id @default(uuid()) @db.Uuid
+  tenantId    String   @db.Uuid
+  itemId      String   @db.Uuid
+  warehouseId String   @db.Uuid
+  quantity    Decimal  @db.Decimal(18, 3)
+  type        String
+  groupId     String   @db.Uuid
+  date        DateTime @db.Date
+  createdById String?  @db.Uuid
+  createdAt   DateTime @default(now())
+
+  @@index([tenantId, itemId])
+  @@map("stock_movement")
+}
+
+model AuditLog {
+  id        String   @id @default(uuid()) @db.Uuid
+  tenantId  String   @db.Uuid
+  userId    String?  @db.Uuid
+  action    String
+  entity    String
+  entityId  String?
+  data      Json?
+  createdAt DateTime @default(now())
+
+  @@index([tenantId, createdAt])
+  @@map("audit_log")
+}

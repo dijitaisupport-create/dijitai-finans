@@ -1,0 +1,89 @@
+import { Decimal, money, MoneyInput, percentChange } from './money';
+import { LedgerKind } from './ledger';
+
+/** Dönem içindeki satır toplamları (borç +, alacak −) */
+export type KindTotals = Partial<Record<LedgerKind, MoneyInput>>;
+
+export type MetricStatus = 'final' | 'provisional' | 'missing';
+
+export interface Metric {
+  value: string | null;
+  status: MetricStatus;
+  /** dönem toplamı mı, anlık bakiye mi */
+  measure: 'period_total' | 'point_balance';
+  note?: string;
+}
+
+export interface CoverageInput {
+  /** Kapsamdaki gelir üreten işletmeler için maliyet kaynağı dönemin tamamında var mı */
+  costsComplete: boolean;
+  /** Banka ve kasa kaynakları güncel mi (son başarılı güncelleme dönem sonunu kapsıyor) */
+  cashSourcesComplete: boolean;
+  missingSources?: string[];
+}
+
+export interface SummaryMetrics {
+  grossRevenue: Metric;
+  returnsAndDiscounts: Metric;
+  netRevenue: Metric;
+  cogs: Metric;
+  opex: Metric;
+  costsAndExpenses: Metric;
+  managementResult: Metric;
+  availableCash: Metric;
+  posPending: Metric;
+  blocked: Metric;
+  receivables: Metric;
+  payables: Metric;
+}
+
+const d = (v: MoneyInput | undefined) => money(v ?? 0);
+
+/**
+ * Yönetimsel faaliyet sonucu = net faaliyet gelirleri − SMM − faaliyet giderleri.
+ * flows: dönem içindeki satır toplamları; balances: dönem sonu itibarıyla bakiyeler.
+ */
+export function computeSummary(flows: KindTotals, balances: KindTotals, coverage: CoverageInput): SummaryMetrics {
+  const gross = d(flows.REVENUE).neg();
+  const contra = d(flows.CONTRA_REVENUE);
+  const net = gross.minus(contra);
+  const cogs = d(flows.COGS);
+  const opex = d(flows.OPEX);
+  const result = net.minus(cogs).minus(opex);
+  const pt = (v: Decimal, status: MetricStatus = 'final', note?: string): Metric => ({ value: v.toFixed(2), status, measure: 'period_total', note });
+  const pb = (v: Decimal, status: MetricStatus = 'final', note?: string): Metric => ({ value: v.toFixed(2), status, measure: 'point_balance', note });
+
+  const costStatus: MetricStatus = coverage.costsComplete ? 'final' : 'provisional';
+  const cashStatus: MetricStatus = coverage.cashSourcesComplete ? 'final' : 'provisional';
+  const missingNote = coverage.missingSources?.length ? `Eksik kaynak: ${coverage.missingSources.join(', ')}` : undefined;
+
+  return {
+    grossRevenue: pt(gross),
+    returnsAndDiscounts: pt(contra),
+    netRevenue: pt(net),
+    cogs: coverage.costsComplete ? pt(cogs) : { value: cogs.toFixed(2), status: 'provisional', measure: 'period_total', note: 'Maliyet verisi eksik' },
+    opex: pt(opex),
+    costsAndExpenses: pt(cogs.plus(opex), costStatus),
+    managementResult: coverage.costsComplete
+      ? pt(result)
+      : { value: result.toFixed(2), status: 'provisional', measure: 'period_total', note: missingNote ?? 'Maliyet verisi eksik: sonuç kesin değil' },
+    availableCash: pb(d(balances.CASH).plus(d(balances.BANK)), cashStatus, cashStatus === 'final' ? undefined : missingNote),
+    posPending: pb(d(balances.POS_PENDING)),
+    blocked: pb(d(balances.BLOCKED)),
+    receivables: pb(d(balances.RECEIVABLE)),
+    payables: pb(d(balances.PAYABLE).neg()),
+  };
+}
+
+export interface ComparedValue {
+  current: string;
+  previous: string;
+  difference: string;
+  percent: string | null;
+}
+
+export function compare(current: MoneyInput, previous: MoneyInput): ComparedValue {
+  const c = money(current);
+  const p = money(previous);
+  return { current: c.toFixed(2), previous: p.toFixed(2), difference: c.minus(p).toFixed(2), percent: percentChange(c, p) };
+}

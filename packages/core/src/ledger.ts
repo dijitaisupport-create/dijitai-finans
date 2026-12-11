@@ -1,0 +1,273 @@
+import { Decimal, money, MoneyInput, sum } from './money';
+
+/**
+ * Hesap türleri. İşaret kuralı: satır tutarı pozitifse borç (debit),
+ * negatifse alacak (credit). Her yevmiye kaydı sıfıra dengelenir.
+ */
+export const LEDGER_KINDS = [
+  'CASH', // kasa (kullanılabilir nakit)
+  'BANK', // banka (kullanılabilir nakit)
+  'POS_PENDING', // bekleyen POS (henüz bankaya geçmemiş kart satışı)
+  'BLOCKED', // bloke tutarlar (kullanılabilir nakde dahil değil)
+  'RECEIVABLE', // alacak
+  'PAYABLE', // borç
+  'INTERCO', // grup içi cari (işletmeler arası)
+  'LOAN', // kredi anaparası (faaliyet sonucuna girmez)
+  'ADVANCE', // personel avansı (faaliyet sonucuna girmez)
+  'OPENING_EQUITY', // açılış bakiyesi karşılığı (gelir değildir)
+  'REVENUE', // faaliyet geliri
+  'CONTRA_REVENUE', // iade ve indirim
+  'COGS', // satılan ürün/hizmet maliyeti
+  'OPEX', // faaliyet gideri
+] as const;
+export type LedgerKind = (typeof LEDGER_KINDS)[number];
+
+export const CASH_KINDS: LedgerKind[] = ['CASH', 'BANK'];
+export const RESULT_KINDS: LedgerKind[] = ['REVENUE', 'CONTRA_REVENUE', 'COGS', 'OPEX'];
+
+export interface LineDraft {
+  /** Hesap anahtarı: para hesapları için hesap kimliği, diğerleri için tür + kategori */
+  accountKey: string;
+  kind: LedgerKind;
+  businessId: string;
+  amount: string;
+  branchId?: string | null;
+  activityId?: string | null;
+  counterpartyBusinessId?: string | null;
+  category?: string | null;
+}
+
+export interface JournalDraft {
+  type: string;
+  date: string;
+  lines: LineDraft[];
+  memo?: string;
+}
+
+export class UnbalancedJournalError extends Error {}
+
+/** Her işletmenin satırları kendi içinde dengelenmeli (işletmeler arası işlemlerde INTERCO ile). */
+export function assertBalanced(j: JournalDraft): void {
+  if (j.lines.length < 2) throw new UnbalancedJournalError('Kayıt en az iki satır içermeli');
+  const byBiz = new Map<string, Decimal>();
+  for (const l of j.lines) {
+    const a = money(l.amount);
+    if (a.isZero()) throw new UnbalancedJournalError('Sıfır tutarlı satır olamaz');
+    if (a.decimalPlaces() > 2) throw new UnbalancedJournalError('Tutar en fazla 2 ondalık içerebilir');
+    byBiz.set(l.businessId, (byBiz.get(l.businessId) ?? new Decimal(0)).plus(a));
+  }
+  for (const [biz, total] of byBiz) {
+    if (!total.isZero()) throw new UnbalancedJournalError(`Kayıt dengesiz (işletme ${biz}): ${total.toFixed(2)}`);
+  }
+}
+
+const pos = (v: MoneyInput) => {
+  const d = money(v);
+  if (d.lte(0)) throw new Error('Tutar sıfırdan büyük olmalı');
+  return d;
+};
+
+interface Dim {
+  businessId: string;
+  branchId?: string | null;
+  activityId?: string | null;
+}
+
+/** Nakit satış: kasa/banka borç, gelir alacak */
+export function cashSale(p: Dim & { date: string; moneyAccount: { key: string; kind: 'CASH' | 'BANK' }; amount: MoneyInput; category?: string }): JournalDraft {
+  const a = pos(p.amount);
+  return {
+    type: 'SALE',
+    date: p.date,
+    lines: [
+      { accountKey: p.moneyAccount.key, kind: p.moneyAccount.kind, businessId: p.businessId, branchId: p.branchId, activityId: p.activityId, amount: a.toFixed(2) },
+      { accountKey: 'REVENUE', kind: 'REVENUE', businessId: p.businessId, branchId: p.branchId, activityId: p.activityId, amount: a.neg().toFixed(2), category: p.category ?? 'Satış' },
+    ],
+  };
+}
+
+/** Kartlı satış: bekleyen POS borç, gelir alacak */
+export function cardSale(p: Dim & { date: string; posKey: string; amount: MoneyInput }): JournalDraft {
+  const a = pos(p.amount);
+  return {
+    type: 'SALE',
+    date: p.date,
+    lines: [
+      { accountKey: p.posKey, kind: 'POS_PENDING', businessId: p.businessId, branchId: p.branchId, activityId: p.activityId, amount: a.toFixed(2) },
+      { accountKey: 'REVENUE', kind: 'REVENUE', businessId: p.businessId, branchId: p.branchId, activityId: p.activityId, amount: a.neg().toFixed(2), category: 'Kartlı satış' },
+    ],
+  };
+}
+
+/**
+ * POS banka geçişi: banka borç (net), komisyon gideri borç (bir kez),
+ * bekleyen POS alacak (brüt). İkinci satış geliri oluşmaz.
+ */
+export function posSettlement(p: Dim & { date: string; posKey: string; bankKey: string; gross: MoneyInput; net: MoneyInput }): JournalDraft {
+  const g = pos(p.gross);
+  const n = pos(p.net);
+  if (n.gt(g)) throw new Error('Banka girişi brüt POS tutarından büyük olamaz');
+  const commission = g.minus(n);
+  const lines: LineDraft[] = [
+    { accountKey: p.bankKey, kind: 'BANK', businessId: p.businessId, branchId: p.branchId, amount: n.toFixed(2) },
+    { accountKey: p.posKey, kind: 'POS_PENDING', businessId: p.businessId, branchId: p.branchId, amount: g.neg().toFixed(2) },
+  ];
+  if (!commission.isZero()) {
+    lines.push({ accountKey: 'OPEX', kind: 'OPEX', businessId: p.businessId, branchId: p.branchId, activityId: p.activityId, amount: commission.toFixed(2), category: 'POS komisyonu' });
+  }
+  return { type: 'POS_SETTLEMENT', date: p.date, lines };
+}
+
+/** Peşin gider ödemesi veya maliyet */
+export function expensePaid(p: Dim & { date: string; moneyAccount: { key: string; kind: 'CASH' | 'BANK' }; amount: MoneyInput; kind?: 'OPEX' | 'COGS'; category: string }): JournalDraft {
+  const a = pos(p.amount);
+  const k = p.kind ?? 'OPEX';
+  return {
+    type: k === 'COGS' ? 'COST' : 'EXPENSE',
+    date: p.date,
+    lines: [
+      { accountKey: k, kind: k, businessId: p.businessId, branchId: p.branchId, activityId: p.activityId, amount: a.toFixed(2), category: p.category },
+      { accountKey: p.moneyAccount.key, kind: p.moneyAccount.kind, businessId: p.businessId, branchId: p.branchId, amount: a.neg().toFixed(2) },
+    ],
+  };
+}
+
+/** Vadeli gider tahakkuku: gider borç, borçlar alacak */
+export function expenseAccrued(p: Dim & { date: string; amount: MoneyInput; kind?: 'OPEX' | 'COGS'; category: string }): JournalDraft {
+  const a = pos(p.amount);
+  const k = p.kind ?? 'OPEX';
+  return {
+    type: k === 'COGS' ? 'COST_ACCRUAL' : 'EXPENSE_ACCRUAL',
+    date: p.date,
+    lines: [
+      { accountKey: k, kind: k, businessId: p.businessId, branchId: p.branchId, activityId: p.activityId, amount: a.toFixed(2), category: p.category },
+      { accountKey: 'PAYABLE', kind: 'PAYABLE', businessId: p.businessId, branchId: p.branchId, amount: a.neg().toFixed(2) },
+    ],
+  };
+}
+
+/** Borç ödemesi */
+export function payablePayment(p: Dim & { date: string; moneyAccount: { key: string; kind: 'CASH' | 'BANK' }; amount: MoneyInput }): JournalDraft {
+  const a = pos(p.amount);
+  return {
+    type: 'PAYMENT',
+    date: p.date,
+    lines: [
+      { accountKey: 'PAYABLE', kind: 'PAYABLE', businessId: p.businessId, branchId: p.branchId, amount: a.toFixed(2) },
+      { accountKey: p.moneyAccount.key, kind: p.moneyAccount.kind, businessId: p.businessId, branchId: p.branchId, amount: a.neg().toFixed(2) },
+    ],
+  };
+}
+
+/** Dönemsel kira tahakkuku: alacak borç, kira geliri alacak */
+export function rentAccrual(p: Dim & { date: string; amount: MoneyInput }): JournalDraft {
+  const a = pos(p.amount);
+  return {
+    type: 'RENT_ACCRUAL',
+    date: p.date,
+    lines: [
+      { accountKey: 'RECEIVABLE', kind: 'RECEIVABLE', businessId: p.businessId, branchId: p.branchId, activityId: p.activityId, amount: a.toFixed(2) },
+      { accountKey: 'REVENUE', kind: 'REVENUE', businessId: p.businessId, branchId: p.branchId, activityId: p.activityId, amount: a.neg().toFixed(2), category: 'Kira geliri' },
+    ],
+  };
+}
+
+/** Alacak tahsilatı (kısmi olabilir) */
+export function collection(p: Dim & { date: string; moneyAccount: { key: string; kind: 'CASH' | 'BANK' }; amount: MoneyInput }): JournalDraft {
+  const a = pos(p.amount);
+  return {
+    type: 'COLLECTION',
+    date: p.date,
+    lines: [
+      { accountKey: p.moneyAccount.key, kind: p.moneyAccount.kind, businessId: p.businessId, branchId: p.branchId, activityId: p.activityId, amount: a.toFixed(2) },
+      { accountKey: 'RECEIVABLE', kind: 'RECEIVABLE', businessId: p.businessId, branchId: p.branchId, activityId: p.activityId, amount: a.neg().toFixed(2) },
+    ],
+  };
+}
+
+/** Aynı işletmede hesaplar arası transfer: karşılıklı iki hareket */
+export function internalTransfer(p: { businessId: string; date: string; from: { key: string; kind: 'CASH' | 'BANK' }; to: { key: string; kind: 'CASH' | 'BANK' }; amount: MoneyInput; branchId?: string | null; toBranchId?: string | null }): JournalDraft {
+  const a = pos(p.amount);
+  if (p.from.key === p.to.key) throw new Error('Kaynak ve hedef hesap aynı olamaz');
+  return {
+    type: 'TRANSFER',
+    date: p.date,
+    lines: [
+      { accountKey: p.to.key, kind: p.to.kind, businessId: p.businessId, branchId: p.toBranchId ?? null, amount: a.toFixed(2) },
+      { accountKey: p.from.key, kind: p.from.kind, businessId: p.businessId, branchId: p.branchId ?? null, amount: a.neg().toFixed(2) },
+    ],
+  };
+}
+
+/**
+ * İşletmeler arası fon transferi: her iki işletmede ayrı dengeli satırlar,
+ * grup içi cari (INTERCO) karşı taraf bilgisiyle. Gelir oluşmaz.
+ */
+export function intercoTransfer(p: { date: string; fromBusinessId: string; toBusinessId: string; from: { key: string; kind: 'CASH' | 'BANK' }; to: { key: string; kind: 'CASH' | 'BANK' }; amount: MoneyInput }): JournalDraft {
+  const a = pos(p.amount);
+  if (p.fromBusinessId === p.toBusinessId) throw new Error('İşletmeler arası transferde iki farklı işletme gerekir');
+  return {
+    type: 'INTERCO_TRANSFER',
+    date: p.date,
+    lines: [
+      { accountKey: p.from.key, kind: p.from.kind, businessId: p.fromBusinessId, amount: a.neg().toFixed(2) },
+      { accountKey: 'INTERCO', kind: 'INTERCO', businessId: p.fromBusinessId, counterpartyBusinessId: p.toBusinessId, amount: a.toFixed(2) },
+      { accountKey: p.to.key, kind: p.to.kind, businessId: p.toBusinessId, amount: a.toFixed(2) },
+      { accountKey: 'INTERCO', kind: 'INTERCO', businessId: p.toBusinessId, counterpartyBusinessId: p.fromBusinessId, amount: a.neg().toFixed(2) },
+    ],
+  };
+}
+
+/** Açılış bakiyesi: gelir değildir, açılış özkaynağı karşılığıyla girilir */
+export function openingBalance(p: { businessId: string; date: string; account: { key: string; kind: 'CASH' | 'BANK' }; amount: MoneyInput; branchId?: string | null }): JournalDraft {
+  const a = pos(p.amount);
+  return {
+    type: 'OPENING',
+    date: p.date,
+    lines: [
+      { accountKey: p.account.key, kind: p.account.kind, businessId: p.businessId, branchId: p.branchId ?? null, amount: a.toFixed(2) },
+      { accountKey: 'OPENING_EQUITY', kind: 'OPENING_EQUITY', businessId: p.businessId, amount: a.neg().toFixed(2) },
+    ],
+  };
+}
+
+/** Kasa sayım farkı: sayım − beklenen. Eksikse gider, fazlaysa gider azalışı olarak kaydedilir. */
+export function cashCountDifference(p: Dim & { date: string; cashKey: string; expected: MoneyInput; counted: MoneyInput }): { difference: string; journal: JournalDraft | null } {
+  const diff = money(p.counted).minus(money(p.expected));
+  if (diff.isZero()) return { difference: '0.00', journal: null };
+  return {
+    difference: diff.toFixed(2),
+    journal: {
+      type: 'CASH_COUNT_DIFF',
+      date: p.date,
+      lines: [
+        { accountKey: p.cashKey, kind: 'CASH', businessId: p.businessId, branchId: p.branchId, amount: diff.toFixed(2) },
+        { accountKey: 'OPEX', kind: 'OPEX', businessId: p.businessId, branchId: p.branchId, amount: diff.neg().toFixed(2), category: 'Kasa sayım farkı' },
+      ],
+    },
+  };
+}
+
+/** Ters kayıt: kesinleşmiş kayıt silinmez, işaretleri ters çevrilmiş yeni kayıt oluşur */
+export function reversal(original: JournalDraft, date: string): JournalDraft {
+  return {
+    type: 'REVERSAL',
+    date,
+    lines: original.lines.map((l) => ({ ...l, amount: money(l.amount).neg().toFixed(2) })),
+  };
+}
+
+/** Basit bellek içi defter: testlerde ve doğrulamada kullanılır */
+export class MemoryLedger {
+  readonly journals: JournalDraft[] = [];
+  post(j: JournalDraft): void {
+    assertBalanced(j);
+    this.journals.push(j);
+  }
+  lines(filter: (l: LineDraft, j: JournalDraft) => boolean = () => true): LineDraft[] {
+    return this.journals.flatMap((j) => j.lines.filter((l) => filter(l, j)));
+  }
+  balance(filter: (l: LineDraft, j: JournalDraft) => boolean): Decimal {
+    return sum(this.lines(filter).map((l) => l.amount));
+  }
+}

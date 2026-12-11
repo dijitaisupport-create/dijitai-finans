@@ -1,0 +1,176 @@
+import { createHash } from 'node:crypto';
+import { money } from './money';
+import { isValidDate } from './period';
+
+/** Türkçe veya uluslararası sayı biçimini kanonik "1234.56" biçimine çevirir. */
+export function parseAmount(raw: unknown): string | null {
+  if (raw === null || raw === undefined) return null;
+  if (typeof raw === 'number') return Number.isFinite(raw) ? money(raw).toFixed(2) : null;
+  let s = String(raw).trim().replace(/\s|₺|TL|TRY/gi, '');
+  if (!s) return null;
+  let neg = false;
+  if (/^\(.*\)$/.test(s)) {
+    neg = true;
+    s = s.slice(1, -1);
+  }
+  if (s.startsWith('-')) {
+    neg = !neg;
+    s = s.slice(1);
+  }
+  const lastComma = s.lastIndexOf(',');
+  const lastDot = s.lastIndexOf('.');
+  if (lastComma > -1 && lastDot > -1) {
+    // Son görünen ayraç ondalıktır
+    if (lastComma > lastDot) s = s.replace(/\./g, '').replace(',', '.');
+    else s = s.replace(/,/g, '');
+  } else if (lastComma > -1) {
+    const decimals = s.length - lastComma - 1;
+    if ((s.match(/,/g) ?? []).length > 1 || decimals === 3) return null; // belirsiz: 1,234 binlik mi ondalık mı?
+    s = s.replace(',', '.');
+  } else if (lastDot > -1) {
+    const dots = (s.match(/\./g) ?? []).length;
+    const decimals = s.length - lastDot - 1;
+    if (dots > 1) s = s.replace(/\./g, ''); // 1.234.567 → binlik ayraç
+    else if (decimals === 3) return null; // 1.234 belirsiz
+  }
+  if (!/^\d+(\.\d{1,2})?$/.test(s)) return null;
+  const v = money(s);
+  return (neg ? v.neg() : v).toFixed(2);
+}
+
+/** dd.MM.yyyy, dd/MM/yyyy, yyyy-MM-dd veya Excel Date → YYYY-MM-DD */
+export function parseDate(raw: unknown): string | null {
+  if (raw === null || raw === undefined || raw === '') return null;
+  if (raw instanceof Date) {
+    if (isNaN(raw.getTime())) return null;
+    return `${raw.getUTCFullYear()}-${String(raw.getUTCMonth() + 1).padStart(2, '0')}-${String(raw.getUTCDate()).padStart(2, '0')}`;
+  }
+  const s = String(raw).trim();
+  let m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s);
+  let out: string | null = null;
+  if (m) out = `${m[1]}-${m[2]}-${m[3]}`;
+  m = /^(\d{1,2})[./](\d{1,2})[./](\d{4})$/.exec(s);
+  if (m) out = `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
+  return out && isValidDate(out) ? out : null;
+}
+
+export const IMPORT_FIELDS = ['date', 'amount', 'direction', 'description', 'reference', 'category', 'branch', 'activity'] as const;
+export type ImportField = (typeof IMPORT_FIELDS)[number];
+
+const SYNONYMS: Record<ImportField, string[]> = {
+  date: ['tarih', 'islem tarihi', 'işlem tarihi', 'date', 'valor', 'valör', 'belge tarihi'],
+  amount: ['tutar', 'miktar', 'amount', 'islem tutari', 'işlem tutarı', 'tutar (tl)', 'borç/alacak'],
+  direction: ['yon', 'yön', 'tip', 'tür', 'tur', 'borc/alacak', 'b/a', 'direction'],
+  description: ['aciklama', 'açıklama', 'description', 'detay'],
+  reference: ['referans', 'dekont no', 'fis no', 'fiş no', 'belge no', 'reference', 'ref', 'islem no', 'işlem no'],
+  category: ['kategori', 'gider turu', 'gider türü', 'hesap', 'category'],
+  branch: ['sube', 'şube', 'branch'],
+  activity: ['faaliyet', 'activity'],
+};
+
+function norm(s: string): string {
+  return s.toLocaleLowerCase('tr-TR').trim().replace(/\s+/g, ' ');
+}
+
+/** Başlıklara göre sütun eşleme önerisi (kullanıcı onaylar veya değiştirir) */
+export function suggestMapping(headers: string[]): Partial<Record<ImportField, string>> {
+  const out: Partial<Record<ImportField, string>> = {};
+  for (const f of IMPORT_FIELDS) {
+    const hit = headers.find((h) => SYNONYMS[f].includes(norm(h)));
+    if (hit) out[f] = hit;
+  }
+  return out;
+}
+
+export interface ParsedRow {
+  rowNumber: number;
+  date: string | null;
+  amount: string | null;
+  description: string | null;
+  reference: string | null;
+  category: string | null;
+  branch: string | null;
+  activity: string | null;
+  errors: string[];
+  fingerprint: string;
+}
+
+const str = (v: unknown) => (v === null || v === undefined || String(v).trim() === '' ? null : String(v).trim());
+
+/**
+ * Satırları eşlemeye göre doğrular. Yön sütunu varsa "Borç/Gider/Çıkış" negatif,
+ * "Alacak/Gelir/Giriş" pozitif kabul edilir (hesabın bakış açısından giriş +).
+ * Parmak izi: hesap + tarih + tutar + referans + açıklama + aynı içerikteki sıra.
+ * Yalnızca tarih ve tutar ile eşleştirme yapılmaz.
+ */
+export function parseRows(records: Record<string, unknown>[], mapping: Partial<Record<ImportField, string>>, accountScope: string): ParsedRow[] {
+  const seen = new Map<string, number>();
+  return records.map((rec, i) => {
+    const errors: string[] = [];
+    const get = (f: ImportField) => (mapping[f] ? rec[mapping[f] as string] : undefined);
+    const date = parseDate(get('date'));
+    if (!date) errors.push('Tarih okunamadı (GG.AA.YYYY veya YYYY-AA-GG bekleniyor)');
+    let amount = parseAmount(get('amount'));
+    if (amount === null) errors.push('Tutar okunamadı (örn. 1.234,56)');
+    else if (money(amount).isZero()) errors.push('Tutar sıfır olamaz');
+    const dir = str(get('direction'));
+    if (amount && dir) {
+      const n = norm(dir);
+      if (/(borç|borc|gider|çıkış|cikis|ödeme|odeme|^b$)/.test(n)) amount = money(amount).abs().neg().toFixed(2);
+      else if (/(alacak|gelir|giriş|giris|tahsilat|^a$)/.test(n)) amount = money(amount).abs().toFixed(2);
+      else errors.push(`Yön anlaşılamadı: ${dir}`);
+    }
+    const description = str(get('description'));
+    const reference = str(get('reference'));
+    if (!reference && !description) errors.push('Referans veya açıklama gerekli (yalnız tarih ve tutarla eşleştirme yapılmaz)');
+    const base = [accountScope, date, amount, reference ?? '', (description ?? '').toLocaleLowerCase('tr-TR')].join('|');
+    const occ = (seen.get(base) ?? 0) + 1;
+    seen.set(base, occ);
+    const fingerprint = createHash('sha256').update(`${base}|${occ}`).digest('hex');
+    return { rowNumber: i + 2, date, amount, description, reference, category: str(get('category')), branch: str(get('branch')), activity: str(get('activity')), errors, fingerprint };
+  });
+}
+
+export function fileDigest(buf: Buffer | Uint8Array): string {
+  return createHash('sha256').update(buf).digest('hex');
+}
+
+/** Basit RFC4180 CSV ayrıştırıcı; ; veya , ayracını otomatik algılar */
+export function parseCsv(text: string): { headers: string[]; records: Record<string, string>[] } {
+  const clean = text.replace(/^﻿/, '');
+  const firstLine = clean.split(/\r?\n/, 1)[0] ?? '';
+  const delim = (firstLine.match(/;/g) ?? []).length > (firstLine.match(/,/g) ?? []).length ? ';' : ',';
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let field = '';
+  let q = false;
+  for (let i = 0; i < clean.length; i++) {
+    const c = clean[i];
+    if (q) {
+      if (c === '"') {
+        if (clean[i + 1] === '"') {
+          field += '"';
+          i++;
+        } else q = false;
+      } else field += c;
+    } else if (c === '"') q = true;
+    else if (c === delim) {
+      row.push(field);
+      field = '';
+    } else if (c === '\n' || c === '\r') {
+      if (c === '\r' && clean[i + 1] === '\n') i++;
+      row.push(field);
+      rows.push(row);
+      row = [];
+      field = '';
+    } else field += c;
+  }
+  if (field !== '' || row.length) {
+    row.push(field);
+    rows.push(row);
+  }
+  const nonEmpty = rows.filter((r) => r.some((c) => c.trim() !== ''));
+  const headers = (nonEmpty.shift() ?? []).map((h) => h.trim());
+  const records = nonEmpty.map((r) => Object.fromEntries(headers.map((h, i) => [h, r[i] ?? ''])));
+  return { headers, records };
+}
