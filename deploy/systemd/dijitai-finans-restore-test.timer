@@ -1,0 +1,9 @@
+[Unit]
+Description=Dijitai Finans haftalık geri yükleme testi
+
+[Timer]
+OnCalendar=Sun *-*-* 05:00:00 Europe/Istanbul
+Persistent=true
+
+[Install]
+WantedBy=timers.target

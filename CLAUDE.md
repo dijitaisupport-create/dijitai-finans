@@ -55,6 +55,10 @@ Luca, Genresman, banka ve e-Fatura verileri için önce salt okunur aktarım sö
 
 Sunucu satın alma veya yayın yapma. DEPLOYMENT.md içinde bağımsız servis, işletim sistemi kullanıcısı, veritabanı ve rolü, bağlantı sınırı, disk ve kaynak limitleri, kapalı iç portlar, TLS, izleme, şifreli sunucu dışı yedek, geri yükleme testi ve geri dönüş planı hazırla. Mevcut sunucuda CPU, RAM, disk gecikmesi, boş alan ve yedekleme saatleri ölçülmeden kapasiteyi yeterli kabul etme.
 
+### Üretim ortamı hedefi (kullanıcı kararı, 2026-12)
+
+Bağımsız bir sunucu satın alındı ve kurulum aşamasında. Hedefler: alan adı `finans.dijitai.tr`; Ubuntu 24.04 LTS; Nginx; NestJS backend; Next.js frontend; PostgreSQL; Let's Encrypt SSL; panelsiz kurulum; bağımsız systemd uygulama servisleri; günlük şifreli, sunucu dışı yedekleme. Ayrıntılar `DEPLOYMENT.md` ve `deploy/` klasöründedir. Sunucu erişimi verilene ve yayın açıkça istenene kadar canlı sunucuya bağlanma ve yayın yapma; geliştirmeye yerelde devam et.
+
 ## 6. Uygulama sırası
 
 1. Temel yapıyı, ortak Dijitai bileşenlerini, kimlik ve kapsam kontrolünü kur. Pilot verisini ve izolasyon testleri için ikinci sentetik müşteriyi yalnız geliştirme ortamında oluştur.

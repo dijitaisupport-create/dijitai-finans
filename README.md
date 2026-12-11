@@ -1,0 +1,77 @@
+# Dijitai | Finans Kontrol Merkezi
+
+Grup finans paneli ve Patron Özeti. Yönetim amaçlıdır; Luca ve Genresman kullanımının yerini almaz. Çalışma talimatı `CLAUDE.md`,
+gösterge tanımları `FINANCIAL_RULES.md`, yayın planı `DEPLOYMENT.md`, ilerleme `PROGRESS.md`, kararlar `DECISIONS.md`.
+
+## Yapı
+
+```
+packages/core   Saf TypeScript finans motoru (decimal.js): dönemler, kayıt şablonları, göstergeler, içe aktarım ayrıştırma
+apps/api        NestJS 11 + Prisma 7 + PostgreSQL 16 (RLS, kısıtlı uygulama rolü)
+apps/web        Next.js 16 + React 19, Dijitai tasarım tokenları ve ortak bileşenler
+deploy/         systemd, Nginx, ortam şablonları, yedek/geri yükleme/kapasite betikleri (yayın yapılmadı)
+docs/           Sentetik örnek aktarım dosyaları
+```
+
+## Gereksinimler
+
+Node.js 22, pnpm 10 (`corepack enable`), PostgreSQL 16 (`btree_gist` eklentisi), uçtan uca testler için Chrome/Chromium.
+
+## Yerel kurulum
+
+```bash
+pnpm install
+# 1) Yerel roller (yalnız geliştirme makinesinde, örnek parolalar)
+sudo -u postgres psql <<'SQL'
+CREATE ROLE finans_owner LOGIN PASSWORD 'dev_owner_pw' CREATEDB;
+CREATE ROLE finans_app   LOGIN PASSWORD 'dev_app_pw' NOBYPASSRLS CONNECTION LIMIT 40;
+SQL
+sudo -u postgres psql -d template1 -c 'CREATE EXTENSION IF NOT EXISTS btree_gist'
+# 2) Ortam dosyası
+cp apps/api/.env.example apps/api/.env
+# 3) Geliştirme veritabanını sıfırdan kur + 12 aylık sentetik veri (yalnız localhost *_dev / *_test hedefinde çalışır)
+pnpm --filter @dijitai-finans/core build
+pnpm --filter @dijitai-finans/api db:reset-dev
+```
+
+### Ortam değişkenleri (`apps/api/.env.example`)
+
+| Değişken | Açıklama |
+|---|---|
+| `DATABASE_URL` | Uygulamanın kısıtlı rolü (`finans_app`); RLS uygulanır |
+| `DATABASE_OWNER_URL` | Yalnız migration ve sentetik veri için sahip rolü |
+| `DB_POOL_MAX` | Bağlantı havuzu üst sınırı |
+| `JWT_SECRET` | En az 32 karakter; gerçek değer depoya yazılmaz |
+| `SESSION_HOURS`, `COOKIE_SECURE` | Oturum süresi; üretimde `COOKIE_SECURE=true` zorunlu |
+| `ALLOW_TEST_LOGIN` | Üretimde `true` ise uygulama başlamaz |
+| `APP_TIMEZONE` | `Europe/Istanbul` |
+| `SEED_PASSWORD` | (isteğe bağlı) sentetik kullanıcıların parolası |
+
+Web: `API_INTERNAL_URL` (varsayılan `http://127.0.0.1:4000`). Tarayıcı yalnız aynı kökene konuşur.
+
+## Çalıştırma
+
+```bash
+pnpm --filter @dijitai-finans/api dev      # API  http://127.0.0.1:4000/api/saglik
+pnpm --filter @dijitai-finans/web dev      # Web  http://localhost:3000
+```
+
+Sentetik kullanıcılar (yalnız geliştirme): `yonetici@pilot-sentetik.test`, `finans1@…`, `finans2@…`, `patron@…`,
+`patron3@…` (kapsamsız, giriş reddedilir). Varsayılan parola seed betiğindedir (`SEED_PASSWORD` ile değiştirilebilir);
+üretimde sentetik veri yüklenmez. İzolasyon testi için ikinci müşteri: `@ikinci-sentetik.test`.
+
+## Testler
+
+```bash
+pnpm --filter @dijitai-finans/core test    # finans motoru birim testleri
+pnpm --filter @dijitai-finans/api test     # gerçek PostgreSQL: §7 kabul + güvenlik/izolasyon (finans_test her çalıştırmada yeniden kurulur)
+pnpm typecheck && pnpm lint && pnpm build
+# Uçtan uca (API ve web üretim derlemesi çalışırken; masaüstü 1440×900 + mobil 375×812)
+CHROME_PATH=/usr/bin/google-chrome pnpm test:e2e
+```
+
+Ekran görüntüleri `artifacts/ekran/` altına yazılır (depoya alınmaz).
+
+## Yedek ve yayın
+
+Bkz. `DEPLOYMENT.md`. Bu depodan canlı sunucuya bağlanılmaz; yayın yetkili kişi tarafından sunucuda `deploy/scripts/release.sh` ile yapılır.

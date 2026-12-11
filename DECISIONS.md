@@ -1,0 +1,31 @@
+# Kararlar
+
+Her karar: tarih, karar, gerekçe, geri dönüş koşulu. Geçici kararlar "geçici" olarak işaretlidir.
+
+## 2026-12-11
+
+1. **Bağımsız depo ve veritabanı.** `dijitaisupport-create/dijitai-finans` özel deposu, ayrı PostgreSQL veritabanı ve rolleri. Diğer Dijitai ürünleriyle kod, veritabanı, port veya servis paylaşılmaz.
+2. **Yığın:** pnpm monorepo; NestJS 11 + Prisma 7.10 (`prisma-client` üreticisi, `@prisma/adapter-pg`), Next.js 16 + React 19, PostgreSQL 16, Node 22. Finans hesapları çerçeveden bağımsız `packages/core` içinde (birim test edilebilir, panel ve özet aynı motoru kullanır).
+3. **Çok müşterili güvenlik:** tüm müşteri tablolarında `tenantId` zorunlu, bileşik `(tenantId, id)` yabancı anahtarlar, RLS politikaları. RLS `ENABLE` (FORCE değil): uygulama `NOBYPASSRLS` rolüyle çalışır, sahip rolü yalnız migration/sentetik veri içindir. Müşteri bağlamı `set_config(..., true)` ile **işlem kapsamlı**; havuzda taşınmadığı testle doğrulandı.
+4. **Bütünlük veritabanında:** şube bağı çakışması (btree_gist exclusion), işletme bazında dengeli yevmiye (ertelenmiş tetikleyici), satır tarihi = yevmiye tarihi ve dönem kilidi, yevmiye/satır değişmezliği, başka işletmeden maaş engeli, şubesiz satırda `CENTER/UNALLOCATED` zorunluluğu. Uygulama rolünden `journal_line` UPDATE/DELETE hakkı alındı.
+5. **Migration'lar elle yazılan SQL ile tamamlanır.** Prisma ilişkileri bileşik FK'leri modellemediğinden `prisma migrate dev` otomatik farkı SQL ile eklenen FK'leri silebilir. Yeni migration `--create-only` ile üretilir ve gözden geçirilir. Geliştirme veritabanı `db:reset-dev` ile kurulur (`prisma migrate reset` kullanılmaz).
+6. **Defter modeli:** tek yönlü işaret (borç +, alacak −), sınırlı hesap türleri (FINANCIAL_RULES.md §2). Düzeltme yalnız ters kayıt; her kayıt idempotency anahtarı taşır.
+7. **Kimlik:** merkezi Dijitai kimliği henüz yok → yerel e-posta/parola (scrypt), httpOnly JWT çerezi. Her istekte kullanıcı durumu ve `scopeVersion` yeniden okunur; kapsam değişince eski oturum geçersizdir. Merkezi kimlik sözleşmesi gelince sağlayıcı değiştirilecek (beklemede).
+8. **Patron (OWNER):** hiçbir işlem izni yok; yalnız `/api/ozet` ucu, sabit boyut/ölçü kümesi, katı şema (bilinmeyen parametre reddedilir). Kapsamsız hesap girişte reddedilir. Arayüz doğrudan `/ozet`'e yönlendirir; merkez sayfaları sunucu tarafında da kapalıdır.
+9. **Görev ayrımı:** işletmeler arası transferi giren kişi doğrulayamaz.
+10. **Banka içe aktarım varsayılanı:** giriş = tahsilat (alacak kapatma), çıkış = borç ödemesi. Satış zaten kayıtlıysa ikinci gelir oluşmasın diye. Satır bazında değiştirilebilir.
+11. **Otopark araç sayısı** pilotta satış kaydının notunda tutuluyor (geçici). Ayrı ölçü alanı paket 3'te.
+12. **Sentetik veri:** yalnız geliştirme/test veritabanında; `pilot-sentetik` (5 işletme, 10 şube, 70 personel, 6 kira sözleşmesi, 12 ay) ve izolasyon için `ikinci-sentetik`. Hukuki kişi eşlemeleri "doğrulanmadı" durumunda; vergi kimliği/unvan uydurulmadı. Seed parolası yalnız geliştirme içindir.
+13. **Veri kaynağı güncelliği:** `data_source.coveredThrough` işletme × kaynak türü (COSTS, BANK...). Maliyet kaynağı dönem sonunu kapsamıyorsa sonuç geçici.
+
+## Tasarım (geçici görsel kararlar)
+
+14. Onaylı ortak Dijitai bileşen paketi depoda yok → küçük yerel tema: `apps/web/styles/tokens.css` (renk, tipografi, boşluk, köşe, gölge) ve `components/ui`. Ortak paket gelince değiştirilecek.
+15. Yalnız açık tema. Koyu tema yapılmadı (grafik paleti koyu yüzeyde ayrıca doğrulanmalı).
+16. Grafik paleti: seri-1 `#257de0`, seri-2 `#f47230`; doğrulayıcıdan geçti, turuncunun kontrast uyarısı nedeniyle her grafikte tablo görünümü ve değer etiketleri var. Tek eksen, çift eksen yok.
+17. Tutarlar sağa hizalı, `tabular-nums`; durum her zaman metin + ikonla (renk tek başına değil). Mobilde tablolar kontrollü yatay kaydırma kullanır.
+
+## Yayın
+
+18. Üretim hedefi kullanıcı kararıdır (CLAUDE.md §5 alt bölüm). Portlar 4100 (API) / 3100 (web), yalnız 127.0.0.1. Yedek: `age` + `rclone`; sunucu dışı sağlayıcı seçimi beklemede.
+19. Web üretimde Next.js `standalone` çıktısıyla `node server.js` olarak çalışır; yerel testte `next start` kullanılır.

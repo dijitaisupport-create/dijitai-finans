@@ -1,0 +1,13 @@
+[Unit]
+Description=Dijitai Finans geri yükleme testi (geçici veritabanına)
+After=postgresql.service
+
+[Service]
+Type=oneshot
+User=dijitai-finans-backup
+Group=dijitai-finans-backup
+EnvironmentFile=/etc/dijitai-finans/backup.env
+ExecStart=/opt/dijitai-finans/current/deploy/scripts/restore-test.sh
+NoNewPrivileges=true
+PrivateTmp=true
+UMask=0077

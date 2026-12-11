@@ -1,0 +1,11 @@
+[Unit]
+Description=Dijitai Finans günlük yedek zamanlayıcısı
+
+[Timer]
+# Saat, diğer servislerin yedek saatleri ölçüldükten sonra kesinleştirilir (DEPLOYMENT.md §8)
+OnCalendar=*-*-* 03:30:00 Europe/Istanbul
+RandomizedDelaySec=10m
+Persistent=true
+
+[Install]
+WantedBy=timers.target

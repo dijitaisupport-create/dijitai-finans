@@ -1,0 +1,18 @@
+[Unit]
+Description=Dijitai Finans günlük şifreli yedek
+After=postgresql.service
+
+[Service]
+Type=oneshot
+User=dijitai-finans-backup
+Group=dijitai-finans-backup
+EnvironmentFile=/etc/dijitai-finans/backup.env
+ExecStart=/opt/dijitai-finans/current/deploy/scripts/backup.sh
+Nice=10
+IOSchedulingClass=idle
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/var/backups/dijitai-finans
+UMask=0077

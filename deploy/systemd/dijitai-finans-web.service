@@ -1,0 +1,30 @@
+[Unit]
+Description=Dijitai Finans Web (Next.js standalone)
+After=network-online.target dijitai-finans-api.service
+
+[Service]
+Type=simple
+User=dijitai-finans
+Group=dijitai-finans
+WorkingDirectory=/opt/dijitai-finans/current/apps/web/.next/standalone/apps/web
+EnvironmentFile=/etc/dijitai-finans/web.env
+ExecStart=/usr/bin/node server.js
+Restart=on-failure
+RestartSec=5
+MemoryMax=512M
+CPUQuota=100%
+TasksMax=256
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

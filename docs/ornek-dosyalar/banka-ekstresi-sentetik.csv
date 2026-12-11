@@ -1,0 +1,7 @@
+Tarih;Açıklama;Tutar;Dekont No;Kategori
+02.12.2026;Kira tahsilatı (sentetik);12.500,00;SNT-0001;Kira
+03.12.2026;Elektrik faturası (sentetik);-3.250,40;SNT-0002;Enerji
+04.12.2026;POS geçişi (sentetik);9.750,00;SNT-0003;POS
+05.12.2026;Tedarikçi ödemesi (sentetik);-18.400,00;SNT-0004;Mal alımı
+06.12.2026;Hatalı tutar örneği;12,345;SNT-0005;
+hatalı-tarih;Hatalı tarih örneği;100,00;SNT-0006;

@@ -1,0 +1,68 @@
+# İlerleme
+
+Son güncelleme: 2026-12-11 (UTC). Çalışma dalı: `claude/ilk-surum`.
+
+## Paket durumu (kullanıcının geliştirme sırası)
+
+| # | Paket | Durum | Kanıt |
+|---|---|---|---|
+| 1 | Proje altyapısı ve bağımsız veritabanı | Tamam | Migration'lar, RLS, kısıtlı rol; güvenlik testleri |
+| 2 | Dijitai Tasarım Dili ve ortak UI bileşenleri | Tamam (geçici tema) | `styles/tokens.css`, `components/ui`; DECISIONS §14–17 |
+| 3 | Kullanıcı giriş ve yetkilendirme | Tamam (yerel sağlayıcı) | Kapsam, oturum geçersizleştirme, rol/izin testleri |
+| 4 | Şirket, şube ve faaliyet yönetimi | Tamam | Çakışan şube bağı DB'de reddediliyor; hukuki eşleme doğrulama durumlu |
+| 5 | Grup Finans Paneli | Tamam | Gerçek veri; bu ay/önceki ay aynı gün + tam ay; rakamdan kaynağa iniş |
+| 6 | Patron Özeti | Tamam | `/api/ozet`; detay/dışa aktarım uçları kapalı; olumsuz testler |
+| 7 | Gelir ve gider yönetimi | Tamam | Hareket formu (11 tür), ters kayıt |
+| 8 | Banka ve kasa hareketleri | Tamam | Hesaplar, POS geçişi, kasa sayımı |
+| 9 | Para transferleri | Tamam | İç transfer, işletmeler arası bağlı kayıt + doğrulama |
+| 10 | Excel ve CSV aktarımı | Tamam (sentetik örnekle) | Ön izleme, eşleme önerisi, hatalı satır raporu, mükerrer engeli |
+| 11 | Aylık karşılaştırmalar | Tamam | 12 aylık seri, eksik ay sıfırlanmaz |
+| 12 | Finansal kontrol ve mutabakat altyapısı | Temel hazır | İnceleme kuyruğu, sorumlu atama, kasa sayım farkı, dönem kilidi |
+| — | Yayın hazırlığı | Hazırlandı, yayın yok | DEPLOYMENT.md, `deploy/` |
+
+## Test sonuçları (2026-12-11)
+
+| Komut | Sonuç |
+|---|---|
+| `pnpm --filter @dijitai-finans/core test` | 40/40 geçti |
+| `pnpm --filter @dijitai-finans/api test` (gerçek PostgreSQL 16, `finans_app` rolüyle) | 28/28 geçti: §7 kabul 10/10, güvenlik/izolasyon 18/18 |
+| `pnpm typecheck` / `pnpm lint` / `pnpm build` | Temiz / temiz / başarılı |
+| `CHROME_PATH=/usr/bin/google-chrome pnpm test:e2e` | 12/12 geçti (6 akış × masaüstü 1440×900 + mobil 375×812) |
+| Yedek → şifreli döküm → özet → geri yükleme testi (`deploy/scripts`, DRY_RUN, yerel) | Geçti: 14.139 yevmiye, dengesiz 0, çakışan bağ 0, ≈1 sn |
+
+Masaüstü ve mobil ekran görüntüleri gözle kontrol edildi (panel, özet, hareketler, form, aktarım, hesaplar, transferler,
+karşılaştırma, mutabakat, işletmeler): yatay taşma yok (otomatik kontrol), geniş tablolar kontrollü yatay kaydırmalı.
+
+## Dijitai UX kabul listesi (ilk sürüm ekranları)
+
+| Kriter | Durum |
+|---|---|
+| Ana görev ve sonraki adım anlaşılır, ana eylem görünür | Geçti (otomasyon ve inceleme; gerçek kullanıcı testi yapılmadı) |
+| Gereksiz tekrar/tıklama azaltıldı | Geçti (varsayılan dönem, eşleme önerisi) |
+| Öneri/ön doldurma gerekçeli, düzenlenebilir, uydurma yok | Geçti |
+| Normal/boş/yükleme/hata/izin durumları | Geçti |
+| Geçersiz giriş, mükerrer işlem, çakışma, kritik onay | Geçti (testli) |
+| Veri, güvenlik, mahremiyet, yetki sınırları | Geçti (testli) |
+| Klavye/odak/etiket/kontrast ve ekran boyutları | Kısmen: etiket ve boyutlar testli; kontrast ölçümü yalnız grafik paleti için yapıldı, ekran okuyucu ile elle test edilmedi |
+| Testler çalıştırıldı, riskler bildirildi | Geçti |
+
+Gerçek kullanıcı testi yapılmadı (otomasyonla yapılmış sayılmaz). **Yayın durumu: değerlendirilmedi** (sunucu ve kapasite ölçümü yok).
+
+## Beklemedeki dış bağımlılıklar
+
+- Canlı sunucu erişimi, kapasite ölçümü (`deploy/scripts/capacity-check.sh`), sunucu dışı yedek hedefi seçimi.
+- Gerçek Luca, Genresman, banka ve e-Fatura örnek dosyaları (adaptörler şimdilik sentetik örnekle sınandı).
+- Merkezi Dijitai kimlik sözleşmesi (şimdilik yerel sağlayıcı).
+- Hukuki yapı doğrulaması (vergi kimliği, unvan, konsolidasyon kapsamı).
+
+## Sonraki iş
+
+1. Paket 3 (CLAUDE.md §6): kayıtlı aktarım şablonları, Luca/Genresman adaptör sözleşmeleri, cari ve borç/alacak yaşlandırma, eksik belge kuyruğu.
+2. Paket 4: gün sonu POS/banka mutabakat ekranı, düzeltme geçmişi görünümü, dönem kapanış akışı.
+3. İlk müşteri ve merkez yöneticisi hesabını üretimde oluşturan yönetim betiği.
+4. Erişilebilirlik: axe ile otomatik tarama, koyu tema.
+5. Kullanıcı yönetimi arayüzü (API hazır), bordro ekranı (API kuralı hazır).
+
+## Yerel ortam notu
+
+Geliştirme veritabanı: `pnpm --filter @dijitai-finans/api db:reset-dev` (yalnız localhost `*_dev`/`*_test`). Seed ≈ 90 sn.
