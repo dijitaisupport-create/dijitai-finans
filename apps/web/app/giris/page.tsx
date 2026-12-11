@@ -1,0 +1,58 @@
+'use client';
+import { FormEvent, Suspense, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
+import { api, ApiError } from '@/lib/api';
+import type { Me } from '@/lib/hooks';
+import { Alert, Button, Field } from '@/components/ui';
+
+const REASONS: Record<string, string> = {
+  SCOPE_CHANGED: 'Yetkileriniz değiştiği için oturumunuz kapatıldı. Lütfen tekrar giriş yapın.',
+  SESSION_EXPIRED: 'Oturum süreniz doldu. Lütfen tekrar giriş yapın.',
+  ACCOUNT_DISABLED: 'Hesabınız kapalı. Merkez yöneticisine başvurun.',
+};
+
+function LoginForm() {
+  const params = useSearchParams();
+  const reason = params.get('neden');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const r = await api<Me>('/auth/giris', { method: 'POST', json: { email, password } });
+      window.location.replace(r.home);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Sunucuya ulaşılamadı');
+      setBusy(false);
+    }
+  }
+  return (
+    <main style={{ minHeight: '100vh', display: 'grid', placeItems: 'center', padding: 'var(--dj-space-4)' }}>
+      <form onSubmit={submit} className="dj-card stack" style={{ width: 'min(420px, 100%)', padding: 'var(--dj-space-6)' }} aria-labelledby="giris-baslik" noValidate>
+        <div>
+          <p className="muted" style={{ margin: 0, fontSize: 'var(--dj-text-sm)' }}>Dijitai</p>
+          <h1 id="giris-baslik" style={{ fontSize: 'var(--dj-text-2xl)' }}>Finans Kontrol Merkezi</h1>
+          <p className="muted" style={{ margin: 'var(--dj-space-2) 0 0' }}>Kendi hesabınızla giriş yapın. Ortak parola kullanılmaz.</p>
+        </div>
+        {reason && REASONS[reason] ? <Alert tone="warning" title="Tekrar giriş gerekli">{REASONS[reason]}</Alert> : null}
+        {error ? <Alert tone="critical" title="Giriş yapılamadı">{error}</Alert> : null}
+        <Field label="E-posta">{(id) => <input id={id} type="email" autoComplete="username" required value={email} onChange={(e) => setEmail(e.target.value)} />}</Field>
+        <Field label="Parola">{(id) => <input id={id} type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} />}</Field>
+        <Button variant="primary" type="submit" busy={busy}>Giriş yap</Button>
+      </form>
+    </main>
+  );
+}
+
+export default function LoginPage() {
+  return (
+    <Suspense>
+      <LoginForm />
+    </Suspense>
+  );
+}

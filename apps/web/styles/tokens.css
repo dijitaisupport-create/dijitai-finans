@@ -1,0 +1,72 @@
+/*
+ * Dijitai Tasarım Dili — geçici ortak token seti (v0.1, Dijitai Finans).
+ * Depoda onaylı Dijitai bileşeni olmadığı için küçük bir set tanımlandı; kararlar DECISIONS.md'de.
+ * Ekranlar keyfi değer kullanmaz, yalnız bu tokenları kullanır.
+ */
+:root {
+  /* Yüzeyler */
+  --dj-surface-0: #f6f7f9; /* sayfa düzlemi */
+  --dj-surface-1: #ffffff; /* kart */
+  --dj-surface-2: #eef1f5; /* vurgu alanı, tablo başlığı */
+  --dj-border: #dde2e9;
+  --dj-border-strong: #c2c9d3;
+
+  /* Metin (kontrast beyaz üzerinde ölçüldü: primary 15.9:1, secondary 6.4:1, muted 4.6:1) */
+  --dj-text: #17202b;
+  --dj-text-secondary: #4b5767;
+  --dj-text-muted: #637083;
+  --dj-text-inverse: #ffffff;
+
+  /* Marka ve eylem */
+  --dj-brand: #1c4fc4; /* 6.9:1 beyaz üzerinde */
+  --dj-brand-hover: #163f9e;
+  --dj-brand-soft: #e7eefc;
+  --dj-focus: #1c4fc4;
+
+  /* Durum (renk tek başına anlam taşımaz; ikon + metinle kullanılır) */
+  --dj-good: #0b6e1c;
+  --dj-good-soft: #e4f4e7;
+  --dj-warning: #8a5a00;
+  --dj-warning-soft: #fff3d6;
+  --dj-critical: #b42324;
+  --dj-critical-soft: #fde8e8;
+  --dj-info: #1c4fc4;
+  --dj-info-soft: #e7eefc;
+
+  /* Grafik (dataviz referans paleti; doğrulayıcıdan geçti) */
+  --dj-series-1: #257de0;
+  --dj-series-2: #f47230;
+  --dj-series-3: #00b894;
+  --dj-grid: #e7e7e7;
+  --dj-axis: #c2c2c2;
+
+  /* Tipografi */
+  --dj-font: system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans', sans-serif;
+  --dj-text-xs: 0.75rem;
+  --dj-text-sm: 0.875rem;
+  --dj-text-md: 1rem;
+  --dj-text-lg: 1.125rem;
+  --dj-text-xl: 1.375rem;
+  --dj-text-2xl: 1.75rem;
+  --dj-weight-regular: 400;
+  --dj-weight-medium: 500;
+  --dj-weight-bold: 650;
+
+  /* Boşluk (4px ölçek) */
+  --dj-space-1: 4px;
+  --dj-space-2: 8px;
+  --dj-space-3: 12px;
+  --dj-space-4: 16px;
+  --dj-space-5: 24px;
+  --dj-space-6: 32px;
+  --dj-space-7: 48px;
+
+  /* Köşe ve gölge */
+  --dj-radius-sm: 6px;
+  --dj-radius-md: 10px;
+  --dj-radius-lg: 14px;
+  --dj-shadow-1: 0 1px 2px rgba(16, 24, 40, 0.06), 0 1px 3px rgba(16, 24, 40, 0.08);
+
+  /* Dokunma hedefi */
+  --dj-touch: 44px;
+}

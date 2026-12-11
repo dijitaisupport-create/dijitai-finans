@@ -1,0 +1,41 @@
+'use client';
+
+export class ApiError extends Error {
+  constructor(
+    public status: number,
+    public code: string,
+    message: string,
+    public details?: { field?: string; message: string }[] | unknown,
+  ) {
+    super(message);
+  }
+}
+
+export async function api<T>(path: string, init?: RequestInit & { json?: unknown }): Promise<T> {
+  const headers: Record<string, string> = { Accept: 'application/json' };
+  let body = init?.body;
+  if (init?.json !== undefined) {
+    headers['Content-Type'] = 'application/json';
+    body = JSON.stringify(init.json);
+  }
+  const res = await fetch(`/api${path}`, { ...init, body, headers: { ...headers, ...(init?.headers as Record<string, string>) }, credentials: 'same-origin', cache: 'no-store' });
+  if (res.status === 401 && typeof window !== 'undefined' && !path.startsWith('/auth/')) {
+    const data = await res.json().catch(() => ({}));
+    const reason = data.code ? `?neden=${encodeURIComponent(data.code)}` : '';
+    // Oturum düşünce tüm istemci durumu bilerek sıfırlanır (eski kapsamdaki veri bellekte kalmasın)
+    // eslint-disable-next-line @next/next/no-location-assign-relative-destination
+    window.location.href = `/giris${reason}`;
+    throw new ApiError(401, data.code ?? 'UNAUTHORIZED', data.message ?? 'Oturum gerekli');
+  }
+  const ct = res.headers.get('content-type') ?? '';
+  const data = ct.includes('application/json') ? await res.json() : await res.text();
+  if (!res.ok) {
+    const d = (typeof data === 'object' ? data : {}) as { code?: string; message?: string | string[]; details?: unknown };
+    throw new ApiError(res.status, d.code ?? 'ERROR', Array.isArray(d.message) ? d.message.join(', ') : (d.message ?? 'İşlem tamamlanamadı'), d.details);
+  }
+  return data as T;
+}
+
+export function newKey(): string {
+  return typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+}

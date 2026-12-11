@@ -1,0 +1,44 @@
+const nf = new Intl.NumberFormat('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const nf0 = new Intl.NumberFormat('tr-TR', { maximumFractionDigits: 0 });
+const df = new Intl.DateTimeFormat('tr-TR', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'UTC' });
+const mf = new Intl.DateTimeFormat('tr-TR', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+const mfs = new Intl.DateTimeFormat('tr-TR', { month: 'short', timeZone: 'UTC' });
+const dtf = new Intl.DateTimeFormat('tr-TR', { dateStyle: 'short', timeStyle: 'short', timeZone: 'Europe/Istanbul' });
+
+/** Tutarlar sunucudan string gelir; yalnız gösterim için sayıya çevrilir (hesap yapılmaz) */
+export function tl(v: string | number | null | undefined, opts: { sign?: boolean } = {}): string {
+  if (v === null || v === undefined || v === '') return '—';
+  const n = Number(v);
+  const s = nf.format(Math.abs(n));
+  const sign = n < 0 ? '−' : opts.sign && n > 0 ? '+' : '';
+  return `${sign}${s} ₺`;
+}
+export function compactTl(v: string | number | null | undefined): string {
+  if (v === null || v === undefined) return '—';
+  const n = Number(v);
+  const a = Math.abs(n);
+  const sign = n < 0 ? '−' : '';
+  if (a >= 1_000_000) return `${sign}${(a / 1_000_000).toLocaleString('tr-TR', { maximumFractionDigits: 1 })} Mn ₺`;
+  if (a >= 10_000) return `${sign}${nf0.format(a / 1000)} B ₺`;
+  return `${sign}${nf0.format(a)} ₺`;
+}
+export const date = (d: string | null | undefined) => (d ? df.format(new Date(`${d.slice(0, 10)}T00:00:00Z`)) : '—');
+export const monthName = (m: string) => mf.format(new Date(`${m}-01T00:00:00Z`));
+export const monthShort = (m: string) => mfs.format(new Date(`${m}-01T00:00:00Z`));
+export const dateTime = (d: string | Date) => dtf.format(new Date(d));
+export const pct = (p: string | null | undefined) => (p === null || p === undefined ? null : `${Number(p) > 0 ? '+' : Number(p) < 0 ? '−' : ''}${Math.abs(Number(p)).toLocaleString('tr-TR', { maximumFractionDigits: 1 })}%`);
+
+export const TYPE_LABEL: Record<string, string> = {
+  SALE: 'Satış', RETURN: 'İade/indirim', EXPENSE: 'Gider', EXPENSE_ACCRUAL: 'Vadeli gider', COST: 'Maliyet', COST_ACCRUAL: 'Vadeli maliyet', PAYMENT: 'Borç ödemesi',
+  RENT_ACCRUAL: 'Kira tahakkuku', COLLECTION: 'Tahsilat', TRANSFER: 'Hesaplar arası transfer', INTERCO_TRANSFER: 'İşletmeler arası transfer', OPENING: 'Açılış bakiyesi',
+  POS_SETTLEMENT: 'POS banka geçişi', CASH_COUNT_DIFF: 'Kasa sayım farkı', REVERSAL: 'Ters kayıt',
+};
+export const KIND_LABEL: Record<string, string> = {
+  CASH: 'Kasa', BANK: 'Banka', POS_PENDING: 'Bekleyen POS', BLOCKED: 'Bloke', RECEIVABLE: 'Alacak', PAYABLE: 'Borç', INTERCO: 'Grup içi cari', LOAN: 'Kredi', ADVANCE: 'Avans',
+  OPENING_EQUITY: 'Açılış karşılığı', REVENUE: 'Gelir', CONTRA_REVENUE: 'İade ve indirim', COGS: 'Satılan ürün/hizmet maliyeti', OPEX: 'Faaliyet gideri',
+};
+export const ROLE_LABEL: Record<string, string> = { CENTER_ADMIN: 'Merkez yöneticisi', FINANCE_STAFF: 'Finans çalışanı', OWNER: 'Patron' };
+export const REVIEW_LABEL: Record<string, string> = {
+  CASH_COUNT_DIFF: 'Kasa sayım farkı', INTERCO_UNVERIFIED: 'Doğrulanmamış grup içi transfer', IMPORT_ERRORS: 'Aktarım hatası', INTERCO_STOCK: 'İşletmeler arası sevk',
+  POS_UNSETTLED: 'Bankaya geçmemiş POS', INTERCO_MISMATCH: 'Grup içi fark', SOURCE_STALE: 'Güncel olmayan kaynak',
+};

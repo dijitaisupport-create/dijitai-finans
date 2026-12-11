@@ -1,0 +1,173 @@
+'use client';
+import Link from 'next/link';
+import { FormEvent, useMemo, useState } from 'react';
+import { api, ApiError, newKey } from '@/lib/api';
+import { useApi, useSubmit } from '@/lib/hooks';
+import { tl } from '@/lib/format';
+import { Alert, Button, Card, Field, MoneyInput, normalizeAmount, PageHeader, SelectOptions } from '@/components/ui';
+import { useMeta } from '@/components/shell/meta';
+
+const TYPES = [
+  { v: 'CASH_SALE', l: 'Nakit / havale satış', d: 'Kafe nakit satışı, otopark günlük hasılatı. Gelir ve kasa/banka aynı anda oluşur.', acc: ['CASH', 'BANK'] },
+  { v: 'CARD_SALE', l: 'Kartlı satış', d: 'Gelir bugün oluşur; tutar bankaya geçene kadar “bekleyen POS” olarak izlenir.', acc: ['POS_PENDING'] },
+  { v: 'RETURN', l: 'İade / indirim', d: 'Net satıştan bir kez düşülür.', acc: ['CASH', 'BANK'] },
+  { v: 'EXPENSE_PAID', l: 'Peşin gider', d: 'Gider ve ödeme aynı gün.', acc: ['CASH', 'BANK'] },
+  { v: 'EXPENSE_ACCRUED', l: 'Vadeli gider (fatura)', d: 'Gider dönemine yazılır, ödeme sonra “borç ödemesi” ile girilir.', acc: [] },
+  { v: 'COST_PAID', l: 'Peşin maliyet (SMM)', d: 'Satılan ürün/hizmet maliyeti, peşin.', acc: ['CASH', 'BANK'] },
+  { v: 'COST_ACCRUED', l: 'Vadeli maliyet (SMM)', d: 'Tedarikçi faturası, ödeme sonra.', acc: [] },
+  { v: 'PAYABLE_PAYMENT', l: 'Borç ödemesi', d: 'Daha önce kaydedilmiş vadeli gider/maliyetin ödemesi. Yeniden gider yazılmaz.', acc: ['CASH', 'BANK'] },
+  { v: 'RENT_ACCRUAL', l: 'Kira tahakkuku (kiraya veren)', d: 'Dönem kira geliri ve alacak oluşur.', acc: [] },
+  { v: 'COLLECTION', l: 'Tahsilat', d: 'Alacak kapanır, nakit girer. Kısmi tahsilat desteklenir.', acc: ['CASH', 'BANK'] },
+  { v: 'OPENING', l: 'Açılış bakiyesi', d: 'Gelir değildir. Onay izni gerekir.', acc: ['CASH', 'BANK'] },
+] as const;
+
+const CATEGORY_SUGGESTIONS = ['Elektrik', 'Su', 'Doğalgaz', 'İşyeri kirası (ödenen)', 'Temizlik', 'Bakım ve onarım', 'Muhasebe ve danışmanlık', 'Kırtasiye', 'Kafe malzeme maliyeti', 'Pazarlama'];
+
+interface Lease { id: string; businessId: string; property: string; lesseeName: string; monthlyRent: string; outstanding: string }
+
+export default function NewEntry() {
+  const meta = useMeta();
+  const leases = useApi<Lease[]>('/kira-sozlesmeleri');
+  const [key, setKey] = useState(newKey());
+  const [type, setType] = useState<(typeof TYPES)[number]['v']>('CASH_SALE');
+  const [businessId, setBusiness] = useState(meta.businesses[0]?.id ?? '');
+  const [branchId, setBranch] = useState('');
+  const [allocation, setAllocation] = useState<'CENTER' | 'UNALLOCATED'>('CENTER');
+  const [activityId, setActivity] = useState('');
+  const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
+  const [amount, setAmount] = useState('');
+  const [accountId, setAccount] = useState('');
+  const [category, setCategory] = useState('');
+  const [leaseId, setLease] = useState('');
+  const [vehicleCount, setVehicles] = useState('');
+  const [memo, setMemo] = useState('');
+  const [done, setDone] = useState<{ id: string; created: boolean } | null>(null);
+  const t = TYPES.find((x) => x.v === type)!;
+  const accounts = useMemo(() => meta.accounts.filter((a) => a.businessId === businessId && (t.acc as readonly string[]).includes(a.kind) && (!branchId || !a.branchId || a.branchId === branchId)), [meta.accounts, businessId, t, branchId]);
+  const needsCategory = ['EXPENSE_PAID', 'EXPENSE_ACCRUED', 'COST_PAID', 'COST_ACCRUED'].includes(type);
+  const parking = meta.activities.find((a) => a.id === activityId)?.code === 'PARKING';
+  const fieldErr = (e: ApiError | null, f: string) => (Array.isArray(e?.details) ? (e!.details as { field: string; message: string }[]).find((d) => d.field === f)?.message : undefined);
+
+  const submit = useSubmit(async () => {
+    const r = await api<{ id: string; created: boolean }>('/hareketler', {
+      method: 'POST',
+      json: {
+        type, idempotencyKey: key, businessId, branchId: branchId || null, allocation: branchId ? undefined : allocation, activityId: activityId || null, date,
+        amount: normalizeAmount(amount), accountId: accountId || undefined, category: category || undefined, leaseId: leaseId || undefined,
+        vehicleCount: parking && vehicleCount ? Number(vehicleCount) : undefined, memo: memo || undefined,
+      },
+    });
+    setDone(r);
+    return r;
+  });
+  const onSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    void submit.run();
+  };
+  const again = () => {
+    setDone(null);
+    setKey(newKey());
+    setAmount('');
+    setMemo('');
+  };
+  return (
+    <>
+      <PageHeader title="Hareket kaydet" description="Kayıt dengeli yevmiye olarak işlenir. Aynı form iki kez gönderilse de tek kayıt oluşur." actions={<Link className="dj-btn" href="/hareketler">← Hareketler</Link>} />
+      {done ? (
+        <Alert tone="good" title={done.created ? 'Hareket kaydedildi' : 'Bu hareket zaten kayıtlıydı (tekrar gönderim engellendi)'} action={<div className="row"><Link className="dj-btn" href={`/hareketler/${done.id}`}>Kaydı aç</Link><Button variant="primary" onClick={again}>Yeni hareket</Button></div>} />
+      ) : (
+        <Card>
+          <form className="dj-form" onSubmit={onSubmit} noValidate>
+            <Field label="İşlem türü" hint={t.d}>
+              {(id) => (
+                <select id={id} value={type} onChange={(e) => { setType(e.target.value as typeof type); setAccount(''); }}>
+                  {TYPES.map((x) => <option key={x.v} value={x.v}>{x.l}</option>)}
+                </select>
+              )}
+            </Field>
+            <Field label="İşletme">
+              {(id) => (
+                <select id={id} value={businessId} onChange={(e) => { setBusiness(e.target.value); setBranch(''); setAccount(''); setLease(''); }} required>
+                  <SelectOptions items={meta.businesses.map((b) => ({ id: b.id, name: b.name }))} />
+                </select>
+              )}
+            </Field>
+            {type !== 'RENT_ACCRUAL' ? (
+              <Field label="Şube" optional hint="Boş bırakılırsa şubesiz kayıt olur">
+                {(id) => (
+                  <select id={id} value={branchId} onChange={(e) => { setBranch(e.target.value); setAccount(''); }}>
+                    <option value="">Şubesiz</option>
+                    {meta.branches.filter((b) => b.businessId === businessId).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+                  </select>
+                )}
+              </Field>
+            ) : null}
+            {!branchId && type !== 'RENT_ACCRUAL' ? (
+              <Field label="Şubesiz kaydın niteliği" hint="Merkez gideri ile henüz şubeye dağıtılmamış tutar ayrı izlenir">
+                {(id) => (
+                  <select id={id} value={allocation} onChange={(e) => setAllocation(e.target.value as 'CENTER' | 'UNALLOCATED')}>
+                    <option value="CENTER">Gerçekten merkeze ait</option>
+                    <option value="UNALLOCATED">Henüz dağıtılmadı</option>
+                  </select>
+                )}
+              </Field>
+            ) : null}
+            {['CASH_SALE', 'CARD_SALE', 'RETURN', 'EXPENSE_PAID', 'EXPENSE_ACCRUED', 'COST_PAID', 'COST_ACCRUED'].includes(type) ? (
+              <Field label="Faaliyet" optional>
+                {(id) => (
+                  <select id={id} value={activityId} onChange={(e) => setActivity(e.target.value)}>
+                    <SelectOptions items={meta.activities} placeholder="Faaliyet seçin" />
+                  </select>
+                )}
+              </Field>
+            ) : null}
+            {type === 'RENT_ACCRUAL' || type === 'COLLECTION' ? (
+              <Field label="Kira sözleşmesi" optional={type === 'COLLECTION'} error={fieldErr(submit.error, 'leaseId')}>
+                {(id) => (
+                  <select id={id} value={leaseId} onChange={(e) => { setLease(e.target.value); const l = leases.data?.find((x) => x.id === e.target.value); if (l && type === 'RENT_ACCRUAL') setAmount(l.monthlyRent.replace('.', ',')); }}>
+                    <option value="">{type === 'COLLECTION' ? 'Kira dışı tahsilat' : 'Sözleşme seçin'}</option>
+                    {(leases.data ?? []).filter((l) => l.businessId === businessId).map((l) => <option key={l.id} value={l.id}>{l.property} · {l.lesseeName} (açık: {tl(l.outstanding)})</option>)}
+                  </select>
+                )}
+              </Field>
+            ) : null}
+            <Field label="Tarih" hint="Satış/gider dönemi bu tarihe yazılır" error={fieldErr(submit.error, 'date')}>
+              {(id) => <input id={id} type="date" required value={date} onChange={(e) => setDate(e.target.value)} />}
+            </Field>
+            <Field label="Tutar (KDV hariç)" hint="Örn. 1.234,56" error={fieldErr(submit.error, 'amount')}>
+              {(id) => <MoneyInput id={id} value={amount} onChange={setAmount} required />}
+            </Field>
+            {t.acc.length ? (
+              <Field label={type === 'CARD_SALE' ? 'Bekleyen POS hesabı' : 'Kasa / banka hesabı'} error={fieldErr(submit.error, 'accountId')} hint={accounts.length ? undefined : 'Bu işletmede uygun hesap yok; İşletme ve şubeler sayfasından ekleyin'}>
+                {(id) => (
+                  <select id={id} value={accountId} onChange={(e) => setAccount(e.target.value)} required>
+                    <SelectOptions items={accounts} placeholder="Hesap seçin" />
+                  </select>
+                )}
+              </Field>
+            ) : null}
+            {needsCategory ? (
+              <Field label="Gider / maliyet kalemi" error={fieldErr(submit.error, 'category')} hint="Listeden seçin veya yazın. Personel maaşı bordro izniyle girilir.">
+                {(id) => (
+                  <>
+                    <input id={id} list="kalemler" value={category} onChange={(e) => setCategory(e.target.value)} required />
+                    <datalist id="kalemler">{CATEGORY_SUGGESTIONS.map((c) => <option key={c} value={c} />)}</datalist>
+                  </>
+                )}
+              </Field>
+            ) : null}
+            {type === 'CASH_SALE' && parking ? (
+              <Field label="Araç sayısı" optional>{(id) => <input id={id} inputMode="numeric" value={vehicleCount} onChange={(e) => setVehicles(e.target.value.replace(/\D/g, ''))} />}</Field>
+            ) : null}
+            <Field label="Açıklama" optional>{(id) => <input id={id} maxLength={300} value={memo} onChange={(e) => setMemo(e.target.value)} />}</Field>
+            {submit.error ? <div style={{ gridColumn: '1 / -1' }}><Alert tone="critical" title="Kaydedilemedi">{submit.error.message}</Alert></div> : null}
+            <div className="dj-form-actions">
+              <Button variant="primary" type="submit" busy={submit.busy}>Hareketi kaydet</Button>
+              <Link className="dj-btn" href="/hareketler">Vazgeç</Link>
+            </div>
+          </form>
+        </Card>
+      )}
+    </>
+  );
+}
