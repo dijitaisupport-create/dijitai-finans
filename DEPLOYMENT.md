@@ -54,8 +54,16 @@ Portlar 4100/3100 diğer ürünlerle çakışmasın diye seçildi; kapasite öl�
 /opt, /srv boş. Ubuntu 24.04.1, kernel 6.8.0-41.
 
 **Güvenlik bulgusu:** sunucunun SSH host anahtarı (ED25519 `SHA256:OBEb/6S5XuNtiQVn6sNhJrXMkE7CJkcOdCqUKhvRCNY`, 2025-02-02 tarihli)
-başka bir projenin sunucusu (153.56.184.60) ile aynı; sağlayıcı kalıbından kopyalanmış. Kurulumun ilk adımında host anahtarları yeniden üretilir
-(`rm /etc/ssh/ssh_host_*; dpkg-reconfigure openssh-server`), yeni parmak izi kaydedilir. machine-id de kalıp kopyası olabilir; diğer sunucuyla karşılaştırılmadı.
+başka bir projenin sunucusu (153.56.184.60) ile aynı; sağlayıcı kalıbından kopyalanmış. 2026-12-12'de host anahtarları yeniden üretildi; yeni ED25519 parmak izi `SHA256:sJf2D2TgAc9YAZJT9QLOGnqwoQnlJlJpoI5oHHfvgHQ`
+(eski anahtarların yedeği sunucuda `/root/ssh-hostkeys-old-2026-12-12`). machine-id de kalıp kopyası olabilir; diğer sunucuyla karşılaştırılmadı.
+
+### Uygulanan temel kurulum (2026-12-12, kullanıcı onayıyla)
+
+- `apt full-upgrade` (356 paket) + nginx 1.24.0, PostgreSQL 16.16 (`listen_addresses=localhost`), Node v22.24.0 (resmî tarball, SHA256 doğrulandı, `/usr/local`), certbot 2.9.0, age, rclone, git, fail2ban, unattended-upgrades, sysstat.
+- Servis kullanıcıları `dijitai-finans`, `dijitai-finans-backup` ve dizinler (§4 madde 3) hazır. Nginx varsayılan sitesi kapalı.
+- ufw: gelen yalnız 22, 80, 443. fail2ban sshd (5 deneme, 1 saat).
+- `PermitRootLogin prohibit-password` (`/etc/ssh/sshd_config.d/10-dijitai.conf`). `PasswordAuthentication` henüz açık.
+- Yapılmadı: veritabanı/rol, uygulama, TLS sertifikası, yeniden başlatma (yeni çekirdek 6.8.0-155 için gerekli).
 
 Referans (geliştirme ortamı, sentetik 12 ay, 14.139 yevmiye / ~31 bin satır): şifreli döküm ≈ 2 MB, yedek 0,3 sn,
 geri yükleme + kontroller ≈ 1 sn. Bu sayı canlı kapasite kanıtı değildir.
