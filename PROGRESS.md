@@ -216,3 +216,7 @@ Geliştirme veritabanı: `pnpm --filter @dijitai-finans/api db:reset-dev` (yaln�
 - Testler: API 69/69 (yeni `test/brief.test.ts`: rakamlar panelle aynı, kurallar tetiklenir, finans2 kapsamı, patron 403), core 63/63, e2e 70/70 (yeni `e2e/gunluk-ozet.spec.ts`), lint temiz. `belgeler.spec` kararsızlığının nedeni bulundu (yönlendirme sürerken yeni giriş → ERR_ABORTED), boş sayfaya çıkılarak düzeltildi, 3 tekrar 12/12.
 - Sıradaki: paket 6 (depo/sevk/reçete; Depo Operasyon ile sınır kararı kullanıcıda) veya paket 8 hazırlıkları.
 
+### 2026-12-13 — Yan menü sadeleştirme
+- `app/(merkez)/layout.tsx`: 5 grup, sekmeli bölümler (layout sayfa üstünde `dj-tabs` gösterir), Ayarlar katlanır (localStorage `dj-nav-open`). Ayrıntı DECISIONS.md.
+- Testler: yeni `e2e/menu.spec.ts` (gruplar, görünen bağlantı ≤ 16, Ayarlar hatırlanır, sekmeler, eski adres, finans2 yönetici bağlantılarını görmez); `grup-ici.spec` sekmeden gidecek şekilde, `kira-personel.spec` 'Ara' etiketi tam eşleşme ("Para" grubu ile çakışıyordu). Tam e2e 71/74 → düzeltmeler sonrası ilgili dosyalar 8/8, menü 4/4. Lint temiz.
+

@@ -23,6 +23,12 @@ h1, h2, h3 { font-family: var(--dj-font-heading); line-height: 1.25; margin: 0; 
 .nav .brand-product { display: block; font-family: var(--dj-font-heading); font-weight: var(--dj-weight-bold); font-size: var(--dj-text-sm); color: var(--dj-nav-text); margin-top: var(--dj-space-3); }
 .nav .brand small { display: block; font-size: var(--dj-text-xs); color: var(--dj-nav-muted); padding-left: 2px; }
 .nav-group { font-size: var(--dj-text-xs); font-weight: var(--dj-weight-medium); letter-spacing: 0.04em; text-transform: uppercase; color: var(--dj-nav-muted); padding: var(--dj-space-3) var(--dj-space-3) var(--dj-space-1); }
+/* Katlanır menü grupları */
+.nav .nav-section + .nav-section { margin-top: 2px; }
+.nav .nav-toggle { width: 100%; display: flex; justify-content: space-between; align-items: center; background: none; border: 0; cursor: pointer; border-radius: var(--dj-radius-md); min-height: 36px; font-family: inherit; text-align: left; }
+.nav .nav-toggle:hover:not(:disabled) { background: var(--dj-nav-hover); color: var(--dj-nav-text); }
+.nav .nav-toggle:disabled { cursor: default; color: var(--dj-nav-text); }
+.nav .nav-chevron { font-size: 0.75rem; }
 .nav a { color: var(--dj-nav-text); text-decoration: none; padding: 10px var(--dj-space-3); border-radius: var(--dj-radius-md); min-height: 40px; display: flex; align-items: center; border-left: 3px solid transparent; }
 .nav a:hover { background: var(--dj-nav-hover); }
 .nav a[aria-current='page'] { background: var(--dj-nav-active-bg); border-left-color: var(--dj-nav-active-indicator); font-weight: var(--dj-weight-medium); }

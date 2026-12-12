@@ -9,40 +9,74 @@ import { Button, ErrorState, Loading } from '@/components/ui';
 import { Meta, MetaContext, MetaReloadContext } from '@/components/shell/meta';
 import { Brandmark, ThemeSelect } from '@/components/brand';
 
-const NAV: { group: string; items: { href: string; label: string; adminOnly?: boolean }[] }[] = [
-  { group: 'Genel bakış', items: [{ href: '/gunluk-ozet', label: 'Günlük özet' }, 
+/**
+ * Yan menü işe göre gruplanır. Aynı işin parçaları tek menü bağlantısında toplanır ve sayfanın üstünde sekme olarak
+ * görünür (adresler değişmez, eski bağlantılar çalışır). Ayarlar grubu katlanır; açık bırakılması tarayıcıda hatırlanır.
+ */
+type Tab = { href: string; label: string; adminOnly?: boolean };
+type NavItem = Tab & { tabs?: Tab[] };
+const NAV: { group: string; collapsible?: boolean; items: NavItem[] }[] = [
+  { group: 'Özet', items: [
+    { href: '/gunluk-ozet', label: 'Günlük özet' },
     { href: '/panel', label: 'Grup Finans Paneli' },
-    { href: '/karsilastirma', label: 'Aylık karşılaştırma' },
-    { href: '/butce', label: 'Bütçe' },
-    { href: '/sube-karliligi', label: 'Şube kârlılığı' },
-    { href: '/ozet', label: 'Patron Özeti önizleme', adminOnly: true },
+    { href: '/karsilastirma', label: 'Raporlar', tabs: [
+      { href: '/karsilastirma', label: 'Aylık karşılaştırma' },
+      { href: '/butce', label: 'Bütçe' },
+      { href: '/sube-karliligi', label: 'Şube kârlılığı' },
+      { href: '/nakit-tahmini', label: 'Nakit tahmini' },
+      { href: '/ozet', label: 'Patron Özeti önizleme', adminOnly: true },
+    ] },
   ] },
-  { group: 'İşlemler', items: [
+  { group: 'Para', items: [
+    { href: '/hesaplar', label: 'Banka ve kasa', tabs: [
+      { href: '/hesaplar', label: 'Hesaplar' },
+      { href: '/transferler', label: 'Para transferleri' },
+    ] },
     { href: '/hareketler', label: 'Gelir ve gider' },
-    { href: '/hesaplar', label: 'Banka ve kasa' },
     { href: '/borc-alacak', label: 'Borç ve alacak' },
-    { href: '/kiralar', label: 'Kiralar' },
-    { href: '/masraf-kartlari', label: 'Masraf kartları' },
-    { href: '/e-fatura', label: 'e-Fatura' },
-    { href: '/nakit-tahmini', label: 'Nakit tahmini' },
     { href: '/krediler', label: 'Krediler' },
-    { href: '/transferler', label: 'Para transferleri' },
-    { href: '/aktarim', label: 'Veri aktarımı' },
   ] },
-  { group: 'Kontrol', items: [{ href: '/mutabakat', label: 'Kontrol ve mutabakat' }, { href: '/gun-sonu', label: 'Gün sonu' }, { href: '/grup-ici', label: 'Grup içi işlemler' }, { href: '/belgeler', label: 'Eksik belgeler' }, { href: '/duzeltmeler', label: 'Düzeltme geçmişi' }, { href: '/kapanis', label: 'Ay kapanışı' }] },
-  { group: 'Tanımlar', items: [
+  { group: 'Ödemeler ve faturalar', items: [
+    { href: '/e-fatura', label: 'e-Fatura' },
+    { href: '/masraf-kartlari', label: 'Masraf kartları' },
+    { href: '/kiralar', label: 'Kiralar' },
+    { href: '/personel', label: 'Personel ve maaş' },
+  ] },
+  { group: 'Kontrol', items: [
+    { href: '/gun-sonu', label: 'Gün sonu' },
+    { href: '/mutabakat', label: 'Ay sonu', tabs: [
+      { href: '/mutabakat', label: 'Kontrol ve mutabakat' },
+      { href: '/grup-ici', label: 'Grup içi işlemler' },
+      { href: '/belgeler', label: 'Eksik belgeler' },
+      { href: '/kapanis', label: 'Ay kapanışı' },
+    ] },
+    { href: '/duzeltmeler', label: 'Düzeltme geçmişi' },
+  ] },
+  { group: 'Ayarlar', collapsible: true, items: [
     { href: '/kurulum', label: 'Kurulum rehberi' },
     { href: '/isletmeler', label: 'İşletme ve şubeler' },
     { href: '/cariler', label: 'Cariler' },
-    { href: '/personel', label: 'Personel' },
     { href: '/gider-kalemleri', label: 'Gider kalemleri' },
+    { href: '/aktarim', label: 'Veri aktarımı' },
     { href: '/kullanicilar', label: 'Kullanıcılar', adminOnly: true },
   ] },
 ];
+const NAV_KEY = 'dj-nav-open';
+const isActive = (path: string, href: string) => path === href || path.startsWith(`${href}/`);
+const itemActive = (path: string, n: NavItem) => (n.tabs ? n.tabs.some((t) => isActive(path, t.href)) : isActive(path, n.href));
 
 export default function CenterLayout({ children }: { children: React.ReactNode }) {
   const path = usePathname();
   const [open, setOpen] = useState(false);
+  const [expanded, setExpanded] = useState<string[]>(() => {
+    if (typeof window === 'undefined') return [];
+    try { return JSON.parse(window.localStorage.getItem(NAV_KEY) ?? '[]') as string[]; } catch { return []; }
+  });
+  const toggle = (g: string) => setExpanded((cur) => {
+    const next = cur.includes(g) ? cur.filter((x) => x !== g) : [...cur, g];
+    try { window.localStorage.setItem(NAV_KEY, JSON.stringify(next)); } catch { /* tarayıcı depolamayı engelliyorsa yalnız bu oturumda hatırlanır */ }
+    return next;
+  });
   const me = useApi<Me>('/auth/ben');
   const meta = useApi<Meta>(me.data && me.data.user.role !== 'OWNER' ? '/meta' : null);
   useEffect(() => {
@@ -51,6 +85,8 @@ export default function CenterLayout({ children }: { children: React.ReactNode }
   if (me.error) return <main className="main"><ErrorState error={me.error} onRetry={me.reload} /></main>;
   if (!me.data || me.data.user.role === 'OWNER' || (!meta.data && !meta.error)) return <Loading />;
   if (meta.error) return <main className="main"><ErrorState error={meta.error} onRetry={meta.reload} /></main>;
+  const isAdmin = me.data.user.role === 'CENTER_ADMIN';
+  const section = NAV.flatMap((g) => g.items).find((n) => n.tabs && n.tabs.some((t) => isActive(path, t.href)));
   const logout = async () => {
     await api('/auth/cikis', { method: 'POST' });
     window.location.replace('/giris');
@@ -69,15 +105,26 @@ export default function CenterLayout({ children }: { children: React.ReactNode }
             <small>{meta.data!.group?.name ?? 'Grup tanımlanmadı'}</small>
           </div>
           {NAV.map((g) => {
-            const items = g.items.filter((n) => !n.adminOnly || me.data!.user.role === 'CENTER_ADMIN');
-            return items.length ? (
-              <div key={g.group} role="group" aria-label={g.group}>
-                <div className="nav-group" aria-hidden>{g.group}</div>
-                {items.map((n) => (
-                  <Link key={n.href} href={n.href} onClick={() => setOpen(false)} aria-current={path === n.href || path.startsWith(`${n.href}/`) ? 'page' : undefined}>{n.label}</Link>
-                ))}
+            const items = g.items.filter((n) => !n.adminOnly || isAdmin);
+            if (!items.length) return null;
+            const current = items.some((n) => itemActive(path, n));
+            const isOpen = !g.collapsible || current || expanded.includes(g.group);
+            const id = `menu-${g.group.toLocaleLowerCase('tr-TR').replace(/\s+/g, '-')}`;
+            return (
+              <div key={g.group} role="group" aria-label={g.group} className="nav-section">
+                {g.collapsible ? (
+                  <button type="button" className="nav-group nav-toggle" aria-expanded={isOpen} aria-controls={id} onClick={() => toggle(g.group)} disabled={current} title={current ? 'Açık sayfa bu grupta' : undefined}>
+                    <span>{g.group}</span>
+                    <span aria-hidden className="nav-chevron">{isOpen ? '▾' : '▸'}</span>
+                  </button>
+                ) : <div className="nav-group" aria-hidden>{g.group}</div>}
+                <div id={id} hidden={!isOpen}>
+                  {items.map((n) => (
+                    <Link key={n.href} href={n.href} onClick={() => setOpen(false)} aria-current={itemActive(path, n) ? 'page' : undefined}>{n.label}</Link>
+                  ))}
+                </div>
               </div>
-            ) : null;
+            );
           })}
           <div className="spacer" />
           <details className="who">
@@ -91,7 +138,16 @@ export default function CenterLayout({ children }: { children: React.ReactNode }
             </div>
           </details>
         </nav>
-        <main className="main" id="icerik">{children}</main>
+        <main className="main" id="icerik">
+          {section ? (
+            <nav className="dj-tabs" aria-label={`${section.label} bölümleri`}>
+              {section.tabs!.filter((t) => !t.adminOnly || isAdmin).map((t) => (
+                <Link key={t.href} href={t.href} aria-current={isActive(path, t.href) ? 'page' : undefined}>{t.label}</Link>
+              ))}
+            </nav>
+          ) : null}
+          {children}
+        </main>
       </div>
       </MetaReloadContext.Provider>
     </MetaContext.Provider>

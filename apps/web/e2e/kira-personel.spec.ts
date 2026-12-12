@@ -62,7 +62,7 @@ test('personel: yönetici personel ekler ve maaşını kaydeder; bordro izni olm
   await dlg.getByLabel('Aylık net maaş').fill('28000');
   await dlg.getByRole('button', { name: 'Personeli kaydet' }).click();
   await expect(dlg).toBeHidden();
-  await page.getByLabel('Ara').fill(name);
+  await page.getByLabel('Ara', { exact: true }).fill(name);
   const row = page.getByRole('row', { name: new RegExp(name) });
   await expect(row.getByText('Ödenmedi')).toBeVisible();
   await shots('personel', page);

@@ -82,3 +82,8 @@ Kaynak: kullanıcının yüklediği `docs/DIJITAI-KURUMSAL-TASARIM-STANDARDI-V1.
 ## 2026-12-12 — Günlük özette dil modeli yok
 - Paket 7'nin "yapay zekâ önerileri" kısmı bu sürümde kurala dayalı yapıldı. Bir dil modeli API'sine finansal veri göndermek "dışarı veri aktarımı" sayılır ve CLAUDE.md'ye göre kullanıcı kararı gerektirir. Rakamlar hesap motorundan gelir; öneriler neden ve kaynak gösterir; işlem yapmaz. Dil modeli eklenirse yalnız toplulaştırılmış rakamlarla, kullanıcı onayı ve sağlayıcı seçimiyle eklenecek.
 
+## 2026-12-13 — Yan menü sadeleştirildi (kullanıcı isteği)
+- 27 bağlantı 5 gruba indirildi: Özet (Günlük özet, Grup Finans Paneli, Raporlar), Para (Banka ve kasa, Gelir ve gider, Borç ve alacak, Krediler), Ödemeler ve faturalar (e-Fatura, Masraf kartları, Kiralar, Personel ve maaş), Kontrol (Gün sonu, Ay sonu, Düzeltme geçmişi), Ayarlar (katlanır, açık kalması tarayıcıda hatırlanır).
+- Aynı işin sayfaları menüde tek bağlantı, sayfanın üstünde sekme: Raporlar (Aylık karşılaştırma, Nakit tahmini, Bütçe, Şube kârlılığı, Patron Özeti önizleme), Banka ve kasa (Hesaplar, Para transferleri), Ay sonu (Kontrol ve mutabakat, Grup içi işlemler, Eksik belgeler, Ay kapanışı). Adresler değişmedi. Veri aktarımı Ayarlar'a taşındı.
+- Henüz yapılmadı: sekmelerde bekleyen iş rozeti, "Hızlı ekle" düğmesi, kurulum bitince Kurulum rehberinin menüden kalkması.
+

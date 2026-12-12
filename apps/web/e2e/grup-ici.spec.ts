@@ -32,8 +32,10 @@ test('grup içi: bankada ayrı görünen virman önerilir, açıklamayla eşleş
   expect((await post({ type: 'EXPENSE_PAID', businessId: a.id, date: d, amount, accountId: bankA, category: 'Temizlik', memo: `Virman ${b.shortName}` })).status()).toBe(201);
   expect((await post({ type: 'CASH_SALE', businessId: b.id, activityId: act, date: d, amount, accountId: bankB })).status()).toBe(201);
 
-  await expect(page.locator('a[href="/grup-ici"]').first()).toBeAttached();
-  await page.goto('/grup-ici');
+  // Menüde "Ay sonu" altında sekme olarak
+  await page.goto('/mutabakat');
+  await page.getByRole('navigation', { name: 'Ay sonu bölümleri' }).getByRole('link', { name: 'Grup içi işlemler' }).click();
+  await page.waitForURL(/\/grup-ici$/);
   await expect(page.getByRole('heading', { level: 1, name: 'Grup içi işlemler' })).toBeVisible();
   const item = page.locator('.dj-interco-list > li').filter({ hasText: shown });
   await expect(item).toHaveCount(1);

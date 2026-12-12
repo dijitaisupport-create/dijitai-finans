@@ -213,3 +213,9 @@ html[data-saving] button[type='submit'], html[data-saving] .dj-btn[data-variant=
 .dj-brief-list > li[data-severity='info'] { border-left-color: var(--dj-border-strong, var(--dj-border)); }
 .dj-brief-title { margin: 0; font-size: var(--dj-text-md, 1rem); font-weight: var(--dj-weight-semibold, 600); }
 .dj-section-title { margin: 0; font-size: var(--dj-text-lg, 1.125rem); font-weight: var(--dj-weight-bold, 700); }
+
+/* Bölüm sekmeleri (menüde tek bağlantıda toplanan sayfalar) */
+.dj-tabs { display: flex; gap: var(--dj-space-1); overflow-x: auto; border-bottom: 1px solid var(--dj-border); margin-bottom: var(--dj-space-4); scrollbar-width: thin; }
+.dj-tabs a, .dj-tabs a:visited { flex: 0 0 auto; padding: var(--dj-space-2) var(--dj-space-3); min-height: 44px; display: flex; align-items: center; color: var(--dj-text-secondary); font-weight: var(--dj-weight-medium); border-bottom: 3px solid transparent; margin-bottom: -1px; white-space: nowrap; }
+.dj-tabs a:hover { color: var(--dj-text); text-decoration: none; background: var(--dj-surface-2); }
+.dj-tabs a[aria-current='page'] { color: var(--dj-text); border-bottom-color: var(--dj-brand); }
