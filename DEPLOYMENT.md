@@ -84,6 +84,7 @@ Sunucu hazırlığı (SSH, paketler, güvenlik duvarı, servis kullanıcıları)
 | 5 | `install-app.sh surum <ref>` | systemd birimleri, `release.sh`: derleme (pnpm, standalone web), migration, servis başlatma, sağlık kontrolü, başarısızsa geri dönüş | 2, 4 |
 | 6 | `sudo provision-admin.sh` (kişi kendi terminalinde, `ssh -t`) | İlk müşteri + merkez yöneticisi; parola etkileşimli, ekrana/günlüğe yazılmaz. Test/sentetik kimlik ve geliştirme parolası reddedilir | 5 |
 | 7 | `install-app.sh nginx-http` → `tls` → `nginx` | ACME için geçici HTTP sitesi, Let's Encrypt (DNS kontrolü), tam HTTPS sitesi | DNS A kaydı = 212.21.100.124 |
+| 7b | `setup-offsite-r2.sh` (etkileşimli) | Cloudflare R2 erişimini klavyeden alır, `rclone.conf` yazar, yazma/silme dener, age sahip + test anahtarlarını üretir. Sahip özel anahtarı sunucudan alınıp silinir | R2 kovası ve kovaya sınırlı API token |
 | 8 | `install-app.sh yedek` | İlk yedeği alır, günlük yedek ve haftalık geri yükleme testi zamanlayıcılarını açar | `backup-recipients.txt`, `rclone.conf` |
 
 Sentetik veri üretimde **yüklenmez**. Üretimde `ALLOW_TEST_LOGIN=true`, `COOKIE_SECURE!=true` veya sahip/postgres rolüyle API başlamaz.
