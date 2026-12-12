@@ -96,3 +96,10 @@
 button.dj-hbar-row { font: inherit; color: inherit; text-align: left; background: none; border: 0; cursor: pointer; }
 button.dj-hbar-row:hover, button.dj-hbar-row[aria-pressed='true'] { background: var(--dj-brand-soft); }
 details.dj-tableview summary { cursor: pointer; font-size: var(--dj-text-sm); color: var(--dj-brand); margin-top: var(--dj-space-2); min-height: 32px; display: flex; align-items: center; }
+
+/* Kurulum rehberi */
+.dj-checks { border: 0; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--dj-space-2) var(--dj-space-4); }
+.dj-checks label { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; }
+.dj-steps { margin: var(--dj-space-3) 0 0; padding-left: 20px; columns: 2; column-gap: var(--dj-space-5); }
+.dj-steps li { break-inside: avoid; padding: 2px 0; }
+@media (max-width: 640px) { .dj-steps { columns: 1; } }

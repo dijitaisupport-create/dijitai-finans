@@ -72,3 +72,10 @@ Gerçek kullanıcı testi yapılmadı (otomasyonla yapılmış sayılmaz). **Yay
 ## Yerel ortam notu
 
 Geliştirme veritabanı: `pnpm --filter @dijitai-finans/api db:reset-dev` (yalnız localhost `*_dev`/`*_test`). Seed ≈ 90 sn.
+
+### 2026-12-12 — Kurulum rehberi (/kurulum)
+- API: `GET /api/kurulum/durum` (adım durumu yalnız gerçek kayıtlardan), `GET/POST /api/veri-kaynaklari` (kaynağın tam olduğu son gün beyanı; gelecek tarih 422, kapsam dışı 403, denetim kaydı). Faaliyet kodu addan üretilir (`activityCode`), aynı ada sahip ikinci faaliyet 409.
+- Web: 9 adımlı rehber (işletme, şube, faaliyet, banka/kasa, açılış bakiyesi, kira, ilk aktarım, veri kaynakları, ekip/patron) satır içi formlarla; menüde "Kurulum rehberi"; boş panel buraya yönlendirir. Örnek CSV `apps/web/public/ornek/`.
+- E2E için `apps/api/src/scripts/e2e-empty-tenant.ts` (yalnız localhost *_dev/_test) her çalıştırmada boş sentetik müşteri açar.
+- Test: api 35/35, tip kontrolü ve lint temiz, Playwright 14/14 (masaüstü 1440 + mobil 375; yeni kurulum senaryosu dahil).
+- Sıradaki: kurumsal görsel kimlik (logo dosyası bekleniyor), sunucuya yayın (kullanıcı onayıyla).

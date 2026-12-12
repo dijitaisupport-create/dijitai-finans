@@ -6,10 +6,11 @@ import { api } from '@/lib/api';
 import { useApi, type Me } from '@/lib/hooks';
 import { ROLE_LABEL } from '@/lib/format';
 import { Button, ErrorState, Loading } from '@/components/ui';
-import { Meta, MetaContext } from '@/components/shell/meta';
+import { Meta, MetaContext, MetaReloadContext } from '@/components/shell/meta';
 
 const NAV = [
   { href: '/panel', label: 'Grup Finans Paneli' },
+  { href: '/kurulum', label: 'Kurulum rehberi' },
   { href: '/hareketler', label: 'Gelir ve gider' },
   { href: '/hesaplar', label: 'Banka ve kasa' },
   { href: '/transferler', label: 'Para transferleri' },
@@ -37,6 +38,7 @@ export default function CenterLayout({ children }: { children: React.ReactNode }
   };
   return (
     <MetaContext.Provider value={meta.data}>
+      <MetaReloadContext.Provider value={() => void meta.reload()}>
       <div className="topbar">
         <strong>Dijitai Finans</strong>
         <Button size="sm" onClick={() => setOpen((o) => !o)} aria-expanded={open} aria-controls="ana-menu">{open ? 'Menüyü kapat' : 'Menü'}</Button>
@@ -57,6 +59,7 @@ export default function CenterLayout({ children }: { children: React.ReactNode }
         </nav>
         <main className="main" id="icerik">{children}</main>
       </div>
+      </MetaReloadContext.Provider>
     </MetaContext.Provider>
   );
 }

@@ -20,13 +20,14 @@ import { ReportsController } from './reports/reports.controller';
 import { SummaryController } from './summary/summary.controller';
 import { ImportsController } from './imports/imports.controller';
 import { HealthController } from './health.controller';
+import { SetupController } from './setup/setup.controller';
 
 @Module({})
 export class AppModule {
   static forRoot(config: AppConfig): DynamicModule {
     return {
       module: AppModule,
-      controllers: [HealthController, AuthController, OrgController, AccountsController, TransactionsController, TransfersController, ReconciliationController, PeriodsController, StockController, UsersController, ReportsController, SummaryController, ImportsController],
+      controllers: [HealthController, AuthController, OrgController, AccountsController, TransactionsController, TransfersController, ReconciliationController, PeriodsController, StockController, UsersController, ReportsController, SummaryController, ImportsController, SetupController],
       providers: [
         { provide: CONFIG, useValue: config },
         PrismaService,

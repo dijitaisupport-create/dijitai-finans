@@ -10,7 +10,13 @@ import { amount, dateOf, fmtDate, isoDate, uuid } from '../common/validate';
 const BusinessDto = z.object({ name: z.string().trim().min(2).max(120), shortName: z.string().trim().min(1).max(30) });
 const BranchDto = z.object({ name: z.string().trim().min(2).max(120), code: z.string().trim().min(1).max(20), city: z.string().trim().max(60).optional(), businessId: uuid, validFrom: isoDate });
 const AssignDto = z.object({ businessId: uuid, validFrom: isoDate });
-const ActivityDto = z.object({ code: z.string().trim().min(2).max(30).regex(/^[A-Z_]+$/, 'Kod büyük harf ve _ içermeli'), name: z.string().trim().min(2).max(60) });
+const ActivityDto = z.object({ code: z.string().trim().min(2).max(30).regex(/^[A-Z_]+$/, 'Kod büyük harf ve _ içermeli').optional(), name: z.string().trim().min(2).max(60) });
+/** Faaliyet adından okunur kod: "Kira geliri" → KIRA_GELIRI */
+export function activityCode(name: string): string {
+  const map: Record<string, string> = { ç: 'C', ğ: 'G', ı: 'I', i: 'I', ö: 'O', ş: 'S', ü: 'U' };
+  const c = name.toLocaleLowerCase('tr-TR').replace(/[çğıiöşü]/g, (ch) => map[ch]).toUpperCase().replace(/[^A-Z]+/g, '_').replace(/^_|_$/g, '').slice(0, 26);
+  return c.length >= 2 ? c : 'FAALIYET';
+}
 const LegalDto = z.object({
   legalName: z.string().trim().max(200).optional(),
   taxIdLast4: z.string().regex(/^\d{4}$/).optional(),
@@ -168,7 +174,14 @@ export class OrgController {
   @Post('faaliyetler')
   createActivity(@Auth() ctx: AuthContext, @Body() body: unknown) {
     const dto = ActivityDto.parse(body);
-    return this.db.tx(ctx, async (tx) => ({ id: (await tx.activity.create({ data: { tenantId: ctx.tenantId, ...dto } })).id }));
+    return this.db.tx(ctx, async (tx) => {
+      if ((await tx.activity.findMany({ select: { name: true } })).some((a) => activityCode(a.name) === activityCode(dto.name))) throw new DomainError('Bu adla bir faaliyet zaten var', 'DUPLICATE', 409);
+      let code = dto.code ?? activityCode(dto.name);
+      for (let i = 2; await tx.activity.findFirst({ where: { code } }); i++) code = `${(dto.code ?? activityCode(dto.name)).slice(0, 26)}_${i}`;
+      const a = await tx.activity.create({ data: { tenantId: ctx.tenantId, code, name: dto.name } });
+      await tx.auditLog.create({ data: { tenantId: ctx.tenantId, userId: ctx.userId, action: 'activity.create', entity: 'activity', entityId: a.id } });
+      return { id: a.id, code };
+    });
   }
 
   /** Kira sözleşmeleri (kiraya veren olarak). Kiracı adı yalnız merkez ekibine görünür. */

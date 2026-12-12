@@ -12,6 +12,9 @@ export interface Meta {
 }
 
 export const MetaContext = createContext<Meta | null>(null);
+/** Tanım ekranları yeni işletme/hesap ekleyince menü verisini tazeler */
+export const MetaReloadContext = createContext<() => void>(() => {});
+export const useMetaReload = () => useContext(MetaReloadContext);
 export function useMeta(): Meta {
   const m = useContext(MetaContext);
   if (!m) throw new Error('MetaContext yok');

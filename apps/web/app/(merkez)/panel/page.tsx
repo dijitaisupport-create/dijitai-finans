@@ -67,7 +67,7 @@ export default function PanelPage() {
             <EmptyState
               title="Bu kapsamda henüz kayıt yok"
               reason="Göstergeler sıfır değil, eksik olarak gösterilir. Başlamak için işletme ve şubeleri tanımlayın, ardından açılış bakiyelerini girin veya banka/kasa dosyası aktarın."
-              action={<div className="row"><Link className="dj-btn" data-variant="primary" href="/isletmeler">İşletmeleri tanımla</Link><Link className="dj-btn" href="/aktarim">Dosya aktar</Link></div>}
+              action={<div className="row"><Link className="dj-btn" data-variant="primary" href="/kurulum">Kurulum rehberini aç</Link><Link className="dj-btn" href="/aktarim">Dosya aktar</Link></div>}
             />
           ) : null}
           {data.coverage.missingSources.length ? (
