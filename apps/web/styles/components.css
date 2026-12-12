@@ -163,3 +163,13 @@ html[data-saving] button[type='submit'], html[data-saving] .dj-btn[data-variant=
 .dj-doc-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--dj-space-2); }
 .dj-doc-list li { display: flex; justify-content: space-between; align-items: center; gap: var(--dj-space-3); padding: var(--dj-space-2) 0; border-bottom: 1px solid var(--dj-border); }
 .dj-doc-list li > div { min-width: 0; overflow-wrap: anywhere; }
+
+/* Ay kapanışı */
+.dj-closing-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: var(--dj-space-4); }
+@media (max-width: 480px) { .dj-closing-grid { grid-template-columns: 1fr; } }
+.dj-check-list { list-style: none; margin: 0; padding: 0; }
+.dj-check-list li { display: grid; grid-template-columns: 22px 1fr auto; gap: var(--dj-space-2); align-items: baseline; padding: 6px 0; border-bottom: 1px solid var(--dj-border); }
+.dj-check-list li:last-child { border-bottom: 0; }
+.dj-check-icon { font-weight: 700; color: var(--dj-good); text-align: center; }
+.dj-check-list li[data-open] .dj-check-icon { color: var(--dj-warning); }
+.dj-check-list .num { text-align: right; font-variant-numeric: tabular-nums; }

@@ -157,3 +157,9 @@ Geliştirme veritabanı: `pnpm --filter @dijitai-finans/api db:reset-dev` (yaln�
 - Migration `20261212230000_documents` (document + document_content, RLS, silme yetkisi yok). API: GET/POST /belgeler, GET /belgeler/:id/indir, POST /belgeler/:id/kaldir, GET /belgeler/eksik. Web: hareket ayrıntısında Belgeler kartı, Kontrol › Eksik belgeler ekranı, Kullanıcılar ekranında "Belgeler" izni.
 - Testler: API 57/57 (vitest), Playwright 35/36 tam koşuda; belge testi tekrar koşuya dayanıklı hale getirildi ve ayrıca iki kez 4/4 geçti. Lint temiz, tip kontrolü ve derleme temiz.
 - Sıradaki: e-Fatura ve kira sözleşmesi ekranlarına da belge kartı; dönem kapanışı ekranı; avans/kesinti.
+
+### 2026-12-12 — Yayın 344521b, ay kapanışı ekranı, e-Fatura/kira belgeleri
+- 344521b canlıya alındı (yayın öncesi şifreli yedek R2'de, 5 migration uygulandı, servisler ve sayfalar doğrulandı).
+- GET /donemler/kapanis + Kontrol › Ay kapanışı ekranı (işletme başına açık işler, ayı kilitle). Eksik belge sorgusu `missingDocuments` yardımcısına taşındı. e-Fatura ayrıntısı ve kira sözleşmesi düzenleme penceresine Belgeler kartı. Eksik belgeler ekranı ?month= parametresini okur.
+- Testler: API 58/58 (closing.test.ts yeni), Playwright 42/42 (kapanis.spec.ts yeni), lint/tip/derleme temiz. Bu değişiklikler yayında değil (migration yok).
+- Sıradaki: avans/kesinti, düzenli ödemeler, nakit tahmini (paket 5).

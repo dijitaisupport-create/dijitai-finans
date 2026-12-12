@@ -5,6 +5,7 @@ import { api, newKey } from '@/lib/api';
 import { useApi, useSubmit } from '@/lib/hooks';
 import { date, monthName, tl } from '@/lib/format';
 import { Alert, Button, Card, Dialog, EmptyState, ErrorState, Field, Loading, Money, MoneyInput, normalizeAmount, PageHeader, ProcedureNote, SearchSelect, SelectOptions, StatusBadge, Tone, useConfirm } from '@/components/ui';
+import { DocumentsCard } from '@/components/documents';
 import { bizName, branchName, useMeta } from '@/components/shell/meta';
 
 type RStatus = 'NOT_ACCRUED' | 'NOT_ACCRUED_LATE' | 'UNPAID' | 'UNPAID_LATE' | 'PARTIAL' | 'PARTIAL_LATE' | 'PAID';
@@ -229,6 +230,7 @@ function LeaseForm({ lease, onDone }: { lease: Lease | null; onDone: () => Promi
     await onDone();
   });
   return (
+    <>
     <form className="dj-form" onSubmit={(e: FormEvent) => { e.preventDefault(); void save.run(); }}>
       {!lease ? <Field label="İşletme" hint="Kiraya veren işletme">{(id) => <select id={id} value={f.businessId} onChange={(e) => set('businessId', e.target.value)}><SelectOptions items={meta.businesses.map((b) => ({ id: b.id, name: b.name }))} /></select>}</Field> : null}
       <Field label="Taşınmaz" hint="ör. Çarşı üst kat dükkân">{(id) => <input id={id} value={f.propertyName} onChange={(e) => set('propertyName', e.target.value)} required minLength={2} maxLength={120} />}</Field>
@@ -244,5 +246,7 @@ function LeaseForm({ lease, onDone }: { lease: Lease | null; onDone: () => Promi
       {save.error ? <div style={{ gridColumn: '1 / -1' }}><Alert tone="critical" title="Sözleşme kaydedilemedi">{save.error.message}</Alert></div> : null}
       <div className="dj-form-actions"><Button variant="primary" type="submit" busy={save.busy} disabled={!f.propertyName.trim() || !f.lesseeName.trim() || !f.monthlyRent || !f.dueDay || (!lease && !f.startDate)}>{lease ? 'Değişiklikleri kaydet' : 'Sözleşmeyi kaydet'}</Button></div>
     </form>
+    {lease ? <div style={{ marginTop: 16 }}><DocumentsCard target={{ leaseId: lease.id }} defaultKind="CONTRACT" /></div> : null}
+    </>
   );
 }

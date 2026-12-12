@@ -1,6 +1,7 @@
 'use client';
 import Link from 'next/link';
-import { useState } from 'react';
+import { Suspense, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { useApi } from '@/lib/hooks';
 import { date, TYPE_LABEL } from '@/lib/format';
 import { Button, Card, EmptyState, ErrorState, Field, Loading, Money, PageHeader, ProcedureNote, SelectOptions } from '@/components/ui';
@@ -19,8 +20,18 @@ const shiftMonth = (m: string, d: number) => {
 };
 
 export default function MissingDocumentsPage() {
+  return (
+    <Suspense fallback={<Loading />}>
+      <MissingDocuments />
+    </Suspense>
+  );
+}
+
+function MissingDocuments() {
   const meta = useMeta();
-  const [month, setMonth] = useState('');
+  // Ay kapanışı ekranından gelen ?month=YYYY-MM bağlantısı
+  const initial = useSearchParams().get('month');
+  const [month, setMonth] = useState(initial && /^\d{4}-\d{2}$/.test(initial) ? initial : '');
   const [businessId, setBusiness] = useState('');
   const qs = new URLSearchParams();
   if (month) qs.set('month', month);

@@ -126,6 +126,10 @@ Bakiye göstergelerinde faaliyet filtresi uygulanmaz (nakit faaliyete bölünmez
 - Görme, ekleme, indirme ve kaldırma ayrı **Belgeler** izni ister (merkez yöneticisinde varsayılan açık). Maaş kayıtlarının belgeleri ayrıca bordro izni ister. Patron belgelere ve listeye erişemez.
 - Eksik belge listesi: seçilen aydaki gider, gider tahakkuku, maliyet, maliyet tahakkuku, ödeme ve veresiye satış kayıtlarından etkin belgesi olmayanlar. Ters kayıtla düzeltilenler ve e-Fatura'dan onaylananlar (fatura zaten kaynakta) sayılmaz. Tutar = kaydın borç satırları toplamı. Liste finansal toplamları değiştirmez.
 
+## 4g. Ay kapanışı kontrol listesi
+- Seçilen ay için kapsamdaki her işletmede sayılır: açık inceleme kaydı, belgesi eksik kayıt (§4f), kasa sayımı yapılmamış gün (kasa × aydaki gün, bugüne kadar), ay bitmişse ay sonu sayımı olmayan kasa, ay sonu itibarıyla bankaya geçmemiş POS bakiyesi, vadesi o ayda olup tahakkuk edilmemiş kira, o ay vadesi gelip kaydedilmemiş masraf kartı, ay sonuna kadar düzenlenmiş ve onay bekleyen e-Fatura, ay içindeki doğrulanmamış para transferi, verisi ay sonuna (veya bugüne) ulaşmamış kaynak.
+- Liste yalnız sayı ve toplam verir, finansal toplamları değiştirmez ve kilitlemeyi engellemez. Kilit yalnız merkez yöneticisinde ve dönem kapanışı izniyle; kilit ekrandan açılamaz.
+
 ## 5. Merkez ve dağıtım
 
 - Şube zorunlu değildir. Şubesiz satırlar `allocation` alanıyla **CENTER** (gerçekten merkeze ait) veya **UNALLOCATED** (henüz dağıtılmamış) olarak işaretlenir ve panelde ayrı satırlarda görünür.

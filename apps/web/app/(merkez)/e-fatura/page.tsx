@@ -4,6 +4,7 @@ import { FormEvent, useMemo, useRef, useState } from 'react';
 import { api, ApiError, newKey } from '@/lib/api';
 import { useApi, useSubmit } from '@/lib/hooks';
 import { date, tl } from '@/lib/format';
+import { DocumentsCard } from '@/components/documents';
 import { Alert, Button, Card, Dialog, EmptyState, ErrorState, Field, Loading, Money, PageHeader, ProcedureNote, SearchSelect, Segmented, SelectOptions, StatusBadge, useConfirm } from '@/components/ui';
 import { bizName, branchName, useMeta } from '@/components/shell/meta';
 
@@ -216,6 +217,7 @@ function DetailBody({ d, canImport, onDone }: { d: Detail; canImport: boolean; o
         </details>
       ) : null}
       {d.warnings.map((w, i) => <Alert key={i} tone="warning" title="Kontrol edin">{w}</Alert>)}
+      <DocumentsCard target={{ eInvoiceId: d.id }} defaultKind="INVOICE" />
 
       {d.status === 'PENDING' && canImport ? (
         <>

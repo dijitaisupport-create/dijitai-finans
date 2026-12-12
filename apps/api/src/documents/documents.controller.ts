@@ -22,6 +22,23 @@ const KIND_LABEL = { INVOICE: 'Fatura', RECEIPT: 'Dekont / makbuz', CONTRACT: 'S
 /** Belge beklenen hareket türleri (gider/maliyet, borç ödemesi, vadeli satış) */
 const NEEDS_DOC = ['EXPENSE', 'EXPENSE_ACCRUAL', 'COST', 'COST_ACCRUAL', 'PAYMENT', 'CREDIT_SALE'];
 
+/** Belgesi eksik hareketler (kapsam ve maaş gizliliği uygulanmış). Ay kapanışı da bunu kullanır. */
+export async function missingDocuments(tx: Tx, ctx: AuthContext, from: string, to: string, businessId?: string) {
+  const payroll = hasPermission(ctx, 'payroll');
+  const rows = await tx.$queryRaw<{ id: string; businessId: string; type: string; date: Date; memo: string | null; employeeId: string | null; amount: core.Decimal; branchId: string | null }[]>`
+    SELECT j.id, j."businessId", j.type, j.date, j.memo, j."employeeId",
+           (SELECT SUM(l.amount) FROM journal_line l WHERE l."journalId" = j.id AND l."tenantId" = j."tenantId" AND l.amount > 0) AS amount,
+           (SELECT l."branchId" FROM journal_line l WHERE l."journalId" = j.id AND l."tenantId" = j."tenantId" AND l."branchId" IS NOT NULL LIMIT 1) AS "branchId"
+    FROM journal j
+    WHERE j.type = ANY(${NEEDS_DOC}) AND j.date BETWEEN ${from}::date AND ${to}::date
+      AND j."reversedById" IS NULL AND j."reversalOfId" IS NULL
+      AND NOT EXISTS (SELECT 1 FROM document d WHERE d."journalId" = j.id AND d."tenantId" = j."tenantId" AND d."removedAt" IS NULL)
+      AND NOT EXISTS (SELECT 1 FROM e_invoice e WHERE e."journalId" = j.id AND e."tenantId" = j."tenantId")
+    ORDER BY j.date DESC
+    LIMIT 5000`;
+  return rows.filter((r) => (!businessId || r.businessId === businessId) && inScope(ctx.scope, r.businessId, r.branchId) && (payroll || !r.employeeId));
+}
+
 const UploadDto = z
   .object({
     journalId: uuid.optional(),
@@ -130,20 +147,8 @@ export class DocumentsController {
     const [y, mm] = m.split('-').map(Number);
     const from = `${m}-01`;
     const to = new Date(Date.UTC(y, mm, 0)).toISOString().slice(0, 10);
-    const payroll = hasPermission(ctx, 'payroll');
     return this.db.tx(ctx, async (tx) => {
-      const rows = await tx.$queryRaw<{ id: string; businessId: string; type: string; date: Date; memo: string | null; employeeId: string | null; amount: core.Decimal; branchId: string | null }[]>`
-        SELECT j.id, j."businessId", j.type, j.date, j.memo, j."employeeId",
-               (SELECT SUM(l.amount) FROM journal_line l WHERE l."journalId" = j.id AND l."tenantId" = j."tenantId" AND l.amount > 0) AS amount,
-               (SELECT l."branchId" FROM journal_line l WHERE l."journalId" = j.id AND l."tenantId" = j."tenantId" AND l."branchId" IS NOT NULL LIMIT 1) AS "branchId"
-        FROM journal j
-        WHERE j.type = ANY(${NEEDS_DOC}) AND j.date BETWEEN ${from}::date AND ${to}::date
-          AND j."reversedById" IS NULL AND j."reversalOfId" IS NULL
-          AND NOT EXISTS (SELECT 1 FROM document d WHERE d."journalId" = j.id AND d."tenantId" = j."tenantId" AND d."removedAt" IS NULL)
-          AND NOT EXISTS (SELECT 1 FROM e_invoice e WHERE e."journalId" = j.id AND e."tenantId" = j."tenantId")
-        ORDER BY j.date DESC
-        LIMIT 1000`;
-      const visible = rows.filter((r) => (!f.businessId || r.businessId === f.businessId) && inScope(ctx.scope, r.businessId, r.branchId) && (payroll || !r.employeeId));
+      const visible = await missingDocuments(tx, ctx, from, to, f.businessId);
       const tally = new Map<string, number>();
       for (const r of visible) tally.set(r.businessId, (tally.get(r.businessId) ?? 0) + 1);
       return {
