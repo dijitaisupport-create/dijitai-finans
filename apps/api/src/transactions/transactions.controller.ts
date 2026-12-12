@@ -8,6 +8,7 @@ import { amount, fmtDate, isoDate, uuid } from '../common/validate';
 import { Auth, CenterStaff } from '../auth/decorators';
 import { AuthContext, hasPermission, inScope, scopeFilter } from '../auth/context';
 import { LedgerService } from '../ledger/ledger.service';
+import { normalizeName } from '@dijitai-finans/core/import';
 
 export const ENTRY_TYPES = [
   'CASH_SALE', // nakit/havale satış (kafe nakit, otopark günlük hasılat)
@@ -203,6 +204,17 @@ export class TransactionsController {
       if (!e) throw new DomainError('Personel bulunamadı', 'INVALID_REFERENCE');
       if (e.businessId !== dto.businessId) throw new DomainError('Başka işletmenin çalışanına maaş ödenemez (pilot kuralı)', 'PAYROLL_CROSS_BUSINESS');
       employeeId = e.id;
+    }
+
+    // Gider/maliyet kalemi yönetilen listeden olmalı (ad farkları raporu bölmesin)
+    if (['EXPENSE_PAID', 'EXPENSE_ACCRUED', 'COST_PAID', 'COST_ACCRUED'].includes(dto.type)) {
+      const want = normalizeName(dto.category!);
+      const cat = (await tx.expenseCategory.findMany({ where: { active: true } })).find((c) => normalizeName(c.name) === want);
+      if (!cat) throw new DomainError(`"${dto.category}" gider kalemi listede yok. Listeden seçin; yeni kalemi merkez yöneticisi Gider kalemleri sayfasından ekler.`, 'UNKNOWN_CATEGORY');
+      const isCost = dto.type.startsWith('COST');
+      if (isCost && cat.kind !== 'COGS') throw new DomainError(`"${cat.name}" bir gider kalemi; maliyet (SMM) için maliyet kalemi seçin`, 'CATEGORY_KIND');
+      if (!isCost && cat.kind !== 'OPEX') throw new DomainError(`"${cat.name}" bir maliyet (SMM) kalemi; gider için gider kalemi seçin`, 'CATEGORY_KIND');
+      dto.category = cat.name;
     }
 
     switch (dto.type) {

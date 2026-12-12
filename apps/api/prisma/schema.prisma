@@ -75,6 +75,16 @@ enum CounterpartyKind {
   BOTH
 }
 
+enum ExpenseKind {
+  OPEX
+  COGS
+}
+
+enum AmountMode {
+  FIXED
+  ESTIMATED
+}
+
 enum SourceKind {
   SALES
   COSTS
@@ -288,6 +298,9 @@ model Journal {
   correctionReason String?
   /// Vade tarihi (alacak/borç doğuran kayıtlarda; yaşlandırma bu tarihe göre yapılır)
   dueDate          DateTime? @db.Date
+  /// Masraf kartından girilen kayıt ve dönemi (YYYY-AA)
+  recurringExpenseId String? @db.Uuid
+  recurringPeriod    String?
   transferId       String?   @db.Uuid
   importRowId      String?   @db.Uuid
   leaseId          String?   @db.Uuid
@@ -490,6 +503,44 @@ model Counterparty {
 
   @@unique([tenantId, id])
   @@map("counterparty")
+}
+
+/// Yönetilen gider/maliyet kalemi. Hareketteki kalem adı bu listeden seçilir.
+model ExpenseCategory {
+  id        String      @id @default(uuid()) @db.Uuid
+  tenantId  String      @db.Uuid
+  name      String
+  kind      ExpenseKind
+  active    Boolean     @default(true)
+  createdAt DateTime    @default(now())
+
+  @@unique([tenantId, id])
+  @@map("expense_category")
+}
+
+/// Masraf kartı: düzenli gider (elektrik, su, ödenen kira…). Tahmini tutar gerçekleşmiş gider sayılmaz.
+model RecurringExpense {
+  id             String     @id @default(uuid()) @db.Uuid
+  tenantId       String     @db.Uuid
+  businessId     String     @db.Uuid
+  branchId       String?    @db.Uuid
+  allocation     String?
+  activityId     String?    @db.Uuid
+  categoryId     String     @db.Uuid
+  counterpartyId String?    @db.Uuid
+  name           String
+  intervalMonths Int        @default(1)
+  dueDay         Int
+  amountMode     AmountMode
+  amount         Decimal?   @db.Decimal(18, 2)
+  startMonth     String
+  endMonth       String?
+  note           String?
+  active         Boolean    @default(true)
+  createdAt      DateTime   @default(now())
+
+  @@unique([tenantId, id])
+  @@map("recurring_expense")
 }
 
 model ReviewItem {

@@ -53,3 +53,10 @@ Kaynak: kullanıcının yüklediği `docs/DIJITAI-KURUMSAL-TASARIM-STANDARDI-V1.
 - Aktarımda cari adı yalnız birebir (normalleştirilmiş) eşleşir; benzer ad önerisi bilinçli olarak yok.
 - Şablon otomatik seçimi yalnız başlık kümesi birebir aynıysa; aksi halde başlık önerisi.
 - Sentetik veride kiracılar cari olarak açıldı (kira tahakkuk/tahsilat bağlı, vade ayın 5'i); gider tahakkuklarına 20/30 gün sentetik vade verildi, tedarikçi carisi yok (cari atanmamış görünür).
+
+## 2026-12-12 — Masraf kartları ve yönetilen gider kalemleri
+- Kullanıcı isteği: kira, elektrik, su gibi düzenli giderler için masraf kartı. Kart yalnız hatırlatma ve tahmin; gider gerçek fatura tutarıyla kaydedilince oluşur (tahmini gider rakamlara girmez).
+- Kalemler serbest metinden yönetilen listeye geçti (kullanıcıya bildirildi). Geçmiş satırlardaki metin değiştirilmedi; migration kullanılmış kalemleri listeye ekledi, yeni kalemi yalnız merkez yöneticisi açar.
+- Ödenen kira ayrı sözleşme modeli yerine sabit tutarlı masraf kartı (bitiş ayı = sözleşme bitişi). Kira artış/endeks kuralı yok; gerekirse ayrı paket.
+- Maaş kalemi karta bağlanmaz (bordro izni ve personel kuralı korunur).
+- Gecikmiş masraflar henüz inceleme kuyruğuna düşmüyor; takvimde "Vadesi geçti" olarak görünüyor.

@@ -85,3 +85,20 @@ describe('Aktarım: başlık satırı ve cari sütunu', () => {
     expect(normalizeName('Örnek Gıda')).not.toBe(normalizeName('Örnek Gıdaa'));
   });
 });
+
+import { isDueInMonth, dueDateOf, occurrenceStatus } from '../src';
+describe('Masraf kartı takvimi', () => {
+  it('aylık, üç aylık, başlangıç/bitiş ayı', () => {
+    const q = { startMonth: '2026-01', intervalMonths: 3, dueDay: 20 };
+    expect(['2026-01', '2026-02', '2026-04', '2026-07', '2027-01'].map((m) => isDueInMonth(q, m))).toEqual([true, false, true, true, true]);
+    expect(isDueInMonth({ startMonth: '2026-05', endMonth: '2026-08', intervalMonths: 1, dueDay: 5 }, '2026-09')).toBe(false);
+    expect(isDueInMonth({ startMonth: '2026-05', intervalMonths: 1, dueDay: 5 }, '2026-04')).toBe(false);
+    expect(dueDateOf(q, '2026-04')).toBe('2026-04-20');
+  });
+  it('durum: kayıtlı, gecikmiş, yaklaşan, ileride', () => {
+    expect(occurrenceStatus('2026-12-10', '2026-12-12', true)).toBe('RECORDED');
+    expect(occurrenceStatus('2026-12-10', '2026-12-12', false)).toBe('OVERDUE');
+    expect(occurrenceStatus('2026-12-19', '2026-12-12', false)).toBe('DUE_SOON');
+    expect(occurrenceStatus('2026-12-20', '2026-12-12', false)).toBe('UPCOMING');
+  });
+});

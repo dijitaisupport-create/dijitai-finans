@@ -304,6 +304,11 @@ export class ImportsController {
         const rows = await tx.importRow.findMany({ where: { batchId: id, status: 'VALID' }, orderBy: { rowNumber: 'asc' } });
         const m = { key: acc.id, kind: acc.kind as 'CASH' | 'BANK' };
         // Eşleşen cari, türü uygun değilse (ör. tedarikçiden gelen iade) bağlanmaz; satır cari atanmamış kalır
+        // Gider olarak aktarılan satırın kalemi yönetilen listeden alınır; listede yoksa varsayılan kaleme yazılır
+        const cats = (await tx.expenseCategory.findMany({ where: { active: true, kind: 'OPEX' } }));
+        const catOf = (raw: string | null) => (raw ? cats.find((c) => normalizeName(c.name) === normalizeName(raw))?.name : undefined) ?? defaultCat;
+        const defaultCat = cats.find((c) => normalizeName(c.name) === normalizeName(opts.defaultExpenseCategory))?.name;
+        if (opts.outflowAs === 'EXPENSE' && !defaultCat) throw new DomainError(`Varsayılan gider kalemi "${opts.defaultExpenseCategory}" listede yok`, 'UNKNOWN_CATEGORY');
         const cpKinds = new Map((await tx.counterparty.findMany({ select: { id: true, kind: true } })).map((c) => [c.id, c.kind]));
         const cpFor = async (id: string | null, side: 'RECEIVABLE' | 'PAYABLE') => {
           if (!id) return null;
@@ -330,7 +335,7 @@ export class ImportsController {
               ? core.cashSale({ ...dim, activityId: opts.activityId, moneyAccount: m, amount: amt, category: 'Aktarılan satış' })
               : core.collection({ ...dim, moneyAccount: m, amount: amt })
             : opts.outflowAs === 'EXPENSE'
-              ? core.expensePaid({ ...dim, moneyAccount: m, amount: amt.abs(), category: r.category ?? opts.defaultExpenseCategory })
+              ? core.expensePaid({ ...dim, moneyAccount: m, amount: amt.abs(), category: catOf(r.category)! })
               : core.payablePayment({ ...dim, moneyAccount: m, amount: amt.abs() });
           const j = await this.ledger.post(tx, ctx, draft, { idempotencyKey: `import:${acc.id}:${r.fingerprint}`, memo: [r.reference, r.description].filter(Boolean).join(' · ').slice(0, 300), importRowId: r.id, allocation: 'UNALLOCATED', counterpartyId: await cpFor(r.counterpartyId, amt.gt(0) ? 'RECEIVABLE' : 'PAYABLE') });
           await tx.importedFingerprint.create({ data: { tenantId: ctx.tenantId, moneyAccountId: acc.id, fingerprint: r.fingerprint, journalId: j.id } });

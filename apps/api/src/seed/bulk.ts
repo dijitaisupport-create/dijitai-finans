@@ -14,6 +14,8 @@ export interface BulkJournal {
   /** Cari (RECEIVABLE/PAYABLE satırlarına) ve vade */
   counterpartyId?: string;
   dueDate?: string;
+  recurringExpenseId?: string;
+  recurringPeriod?: string;
   key: string;
 }
 
@@ -30,7 +32,7 @@ export async function bulkPost(db: PrismaClient, tenantId: string, items: BulkJo
     assertBalanced(it.draft);
     const id = randomUUID();
     const date = new Date(`${it.draft.date}T00:00:00Z`);
-    journals.push({ id, tenantId, businessId: it.draft.lines[0].businessId, type: it.draft.type, date, memo: it.memo ?? null, idempotencyKey: `seed:${it.key}`, leaseId: it.leaseId ?? null, employeeId: it.employeeId ?? null, transferId: it.transferId ?? null, dueDate: it.dueDate ? new Date(`${it.dueDate}T00:00:00Z`) : null });
+    journals.push({ id, tenantId, businessId: it.draft.lines[0].businessId, type: it.draft.type, date, memo: it.memo ?? null, idempotencyKey: `seed:${it.key}`, leaseId: it.leaseId ?? null, employeeId: it.employeeId ?? null, transferId: it.transferId ?? null, dueDate: it.dueDate ? new Date(`${it.dueDate}T00:00:00Z`) : null, recurringExpenseId: it.recurringExpenseId ?? null, recurringPeriod: it.recurringPeriod ?? null });
     for (const l of it.draft.lines) {
       const isMoney = MONEY.has(l.kind);
       const branchId = l.branchId ?? (isMoney ? accountBranch.get(l.accountKey) ?? null : null);

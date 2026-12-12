@@ -23,6 +23,9 @@ export interface PostMeta {
   counterpartyId?: string | null;
   /** Vade tarihi (alacak/borç doğuran kayıtlarda) */
   dueDate?: string | null;
+  /** Masraf kartı ve dönemi (YYYY-AA) */
+  recurringExpenseId?: string | null;
+  recurringPeriod?: string | null;
   /** Kapsam kontrolünü sistem işlemleri için atla (ör. seed) */
   system?: boolean;
 }
@@ -100,6 +103,8 @@ export class LedgerService {
         reversalOfId: meta.reversalOfId ?? null,
         correctionReason: meta.correctionReason ?? null,
         dueDate: meta.dueDate ? dateOf(meta.dueDate) : null,
+        recurringExpenseId: meta.recurringExpenseId ?? null,
+        recurringPeriod: meta.recurringExpenseId ? (meta.recurringPeriod ?? null) : null,
         createdById: ctx.userId || null,
       },
       select: { id: true },

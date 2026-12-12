@@ -85,6 +85,14 @@ Bakiye göstergelerinde faaliyet filtresi uygulanmaz (nakit faaliyete bölünmez
 - Cari atanmamış satırlar işletme bazında tek havuz olarak yaşlandırılır; kimden/kime olduğu bilinmediğinden yaklaşık kabul edilir.
 - Patron rolü cari ve borç/alacak ayrıntı uçlarına erişemez; Patron Özeti'nde yalnız toplam borç ve alacak görünür.
 
+## 4b. Gider kalemleri ve masraf kartları
+
+- Gider (OPEX) ve maliyet (COGS) hareketinin kalemi yönetilen listeden seçilir; ad farkı (büyük/küçük harf, boşluk, noktalama) kanonik ada çevrilir, listede olmayan kalem reddedilir. Gider türünde maliyet kalemi, maliyet türünde gider kalemi kullanılamaz. Kalem adı değiştirilmez, pasife alınır. Aktarımda gider olarak işlenen satırın kalemi listede yoksa varsayılan kaleme yazılır.
+- **Masraf kartı** düzenli giderin tanımıdır (işletme/şube, kalem, tedarikçi, sıklık 1/2/3/6/12 ay, vade günü 1–28, sabit veya tahmini tutar, başlangıç/bitiş ayı). Kart hiçbir göstergeye gider olarak girmez.
+- **Beklenen tutar** = sabit kartta tutar; tahmini kartta girilen tahmin, yoksa önceki son 3 kaydın ortalaması; hiç kayıt yoksa "bilinmiyor". Beklenen tutar tahmindir, gerçekleşmiş gider değildir.
+- **Kayıt:** faturanın gerçek tutarıyla; peşin ödendiyse gider + kasa/banka çıkışı, vadeliyse gider + borç (karttaki tedarikçi carisine, vade varsayılan olarak kart vadesi). Bir kartın bir dönemi için yalnız bir geçerli kayıt olur (veritabanı tekilliği); ters kayıttan sonra yeniden girilebilir.
+- **Durum:** kaydedildi / vadesi geçti (vade < bugün) / 7 gün içinde / ileride. Fark = gerçekleşen − beklenen; beklenen sıfır veya bilinmiyorsa yüzde üretilmez.
+
 ## 5. Merkez ve dağıtım
 
 - Şube zorunlu değildir. Şubesiz satırlar `allocation` alanıyla **CENTER** (gerçekten merkeze ait) veya **UNALLOCATED** (henüz dağıtılmamış) olarak işaretlenir ve panelde ayrı satırlarda görünür.

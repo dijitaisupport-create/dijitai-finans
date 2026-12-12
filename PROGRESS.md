@@ -122,3 +122,11 @@ Geliştirme veritabanı: `pnpm --filter @dijitai-finans/api db:reset-dev` (yaln�
 - Test: core 49/49, API 41/41 (yeni 6: yaşlandırma, kira, kurallar, patron/kapsam/başka müşteri, XLSX+şablon, hatalı dosyalar), tip/lint temiz, Playwright masaüstü+mobil (yeni cariler senaryosu dahil).
 - Gerçek Luca/Genresman/banka örneği yok: şablon ve başlık bulma sentetik XLSX/CSV ile sınandı.
 - Sıradaki: Luca/Genresman adaptör sütun önerileri (gerçek örnekle), e-Fatura listesi, eksik belge kuyruğu.
+
+### 2026-12-12 — Toparlama ve masraf kartları
+- Sunucu: şifresiz elle dökümler silindi (R2 yedeği doğrulandı), nginx ayarı depoyla eşitlendi, `claude/kurumsal-kimlik` dalı silindi (not `docs/arsiv`'de).
+- Migration `20261212170000_recurring_expenses`: `expense_category` (yönetilen kalemler), `recurring_expense` (masraf kartı), `journal.recurringExpenseId/recurringPeriod` + dönem tekilliği; RLS, bileşik FK, silme yetkisi yok.
+- API: `/gider-kalemleri`, `/masraf-kartlari` (liste/ekle/düzenle), `/masraf-kartlari/takvim`, `/masraf-kartlari/:id/kaydet`. Hareket girişinde kalem listeden zorunlu.
+- Ekranlar: Masraf kartları (ay takvimi, beklenen/gerçekleşen/fark, tek adımda fatura kaydı, kart ekle/düzenle/pasife al), Gider kalemleri; hareket formunda kalem seçici.
+- Sentetik veri: şube elektrik/su/ödenen kira ve işletme muhasebe kartları, mevcut aylık kayıtlar kartlara bağlı.
+- Test: core 51/51, API 45/45, Playwright 22/22 (masaüstü + mobil), tip ve lint temiz.

@@ -22,7 +22,6 @@ const TYPES = [
   { v: 'OPENING', l: 'Açılış bakiyesi', d: 'Gelir değildir. Onay izni gerekir.', acc: ['CASH', 'BANK'] },
 ] as const;
 
-const CATEGORY_SUGGESTIONS = ['Elektrik', 'Su', 'Doğalgaz', 'İşyeri kirası (ödenen)', 'Temizlik', 'Bakım ve onarım', 'Muhasebe ve danışmanlık', 'Kırtasiye', 'Kafe malzeme maliyeti', 'Pazarlama'];
 
 const CP_TYPES = ['CREDIT_SALE', 'EXPENSE_ACCRUED', 'COST_ACCRUED', 'PAYABLE_PAYMENT', 'RENT_ACCRUAL', 'COLLECTION'];
 const DUE_TYPES = ['CREDIT_SALE', 'EXPENSE_ACCRUED', 'COST_ACCRUED', 'RENT_ACCRUAL'];
@@ -35,6 +34,7 @@ export default function NewEntry() {
   const meta = useMeta();
   const leases = useApi<Lease[]>('/kira-sozlesmeleri');
   const cps = useApi<{ items: Cp[] }>('/cariler');
+  const cats = useApi<{ items: { id: string; name: string; kind: 'OPEX' | 'COGS'; active: boolean }[] }>('/gider-kalemleri');
   const [counterpartyId, setCounterparty] = useState('');
   const [dueDate, setDueDate] = useState('');
   const [key, setKey] = useState(newKey());
@@ -55,6 +55,7 @@ export default function NewEntry() {
   const accounts = useMemo(() => meta.accounts.filter((a) => a.businessId === businessId && (t.acc as readonly string[]).includes(a.kind) && (!branchId || !a.branchId || a.branchId === branchId)), [meta.accounts, businessId, t, branchId]);
   const cpSide = RECEIVABLE_TYPES.includes(type) ? 'CUSTOMER' : 'SUPPLIER';
   const cpOptions = (cps.data?.items ?? []).filter((c) => c.kind === 'BOTH' || c.kind === cpSide).map((c) => ({ id: c.id, name: c.name }));
+  const catOptions = (cats.data?.items ?? []).filter((c) => c.active && c.kind === (type.startsWith('COST') ? 'COGS' : 'OPEX')).map((c) => ({ id: c.name, name: c.name }));
   const needsCategory = ['EXPENSE_PAID', 'EXPENSE_ACCRUED', 'COST_PAID', 'COST_ACCRUED'].includes(type);
   const parking = meta.activities.find((a) => a.id === activityId)?.code === 'PARKING';
   const fieldErr = (e: ApiError | null, f: string) => (Array.isArray(e?.details) ? (e!.details as { field: string; message: string }[]).find((d) => d.field === f)?.message : undefined);
@@ -92,7 +93,7 @@ export default function NewEntry() {
           <form className="dj-form" onSubmit={onSubmit} noValidate>
             <Field label="İşlem türü" hint={t.d}>
               {(id) => (
-                <select id={id} value={type} onChange={(e) => { setType(e.target.value as typeof type); setAccount(''); setCounterparty(''); }}>
+                <select id={id} value={type} onChange={(e) => { setType(e.target.value as typeof type); setAccount(''); setCounterparty(''); setCategory(''); }}>
                   {TYPES.map((x) => <option key={x.v} value={x.v}>{x.l}</option>)}
                 </select>
               )}
@@ -164,13 +165,8 @@ export default function NewEntry() {
               </Field>
             ) : null}
             {needsCategory ? (
-              <Field label="Gider / maliyet kalemi" error={fieldErr(submit.error, 'category')} hint="Listeden seçin veya yazın. Personel maaşı bordro izniyle girilir.">
-                {(id) => (
-                  <>
-                    <input id={id} list="kalemler" value={category} onChange={(e) => setCategory(e.target.value)} required />
-                    <datalist id="kalemler">{CATEGORY_SUGGESTIONS.map((c) => <option key={c} value={c} />)}</datalist>
-                  </>
-                )}
+              <Field label="Gider / maliyet kalemi" error={fieldErr(submit.error, 'category')} hint={meta.role === 'CENTER_ADMIN' ? 'Listede yoksa Gider kalemleri sayfasından ekleyin. Personel maaşı bordro izniyle girilir.' : 'Listede yoksa merkez yöneticisinden eklemesini isteyin. Personel maaşı bordro izniyle girilir.'}>
+                {(id) => <SearchSelect id={id} label="Kalem" value={category} onChange={setCategory} placeholder="Kalem seçin" options={catOptions} />}
               </Field>
             ) : null}
             {type === 'CASH_SALE' && parking ? (

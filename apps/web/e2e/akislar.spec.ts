@@ -76,7 +76,7 @@ test('finans çalışanı: hareket kaydeder, tekrar gönderim tek kayıt üretir
   await page.getByLabel('İşletme').selectOption({ label: 'Grup Dağıtım Merkezi' });
   await page.getByLabel('Tutar (KDV hariç)').fill('1.234,56');
   await page.getByLabel('Kasa / banka hesabı').selectOption({ label: 'Dağıtım Merkezi Banka (TL)' });
-  await page.getByLabel('Gider / maliyet kalemi').fill('Kırtasiye');
+  await page.getByLabel('Gider / maliyet kalemi').selectOption({ label: 'Kırtasiye' });
   const memo = `e2e-${randomUUID().slice(0, 8)}`;
   await page.getByLabel(/Açıklama/).fill(memo);
   await noHorizontalOverflow(page);

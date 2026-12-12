@@ -39,7 +39,7 @@ describe('Cariler ve borç/alacak', () => {
     expect((await a.post('/api/hareketler').send({ type: 'COLLECTION', idempotencyKey: key(), businessId: biz, date: '2026-11-10', amount: '18000', accountId: accountId(t, BANK_A), counterpartyId: cust })).status).toBe(201);
     // Cari atanmamış vadeli gider ve cariye bağlı vadeli gider
     expect((await a.post('/api/hareketler').send({ type: 'EXPENSE_ACCRUED', idempotencyKey: key(), businessId: biz, date: '2026-11-05', amount: '700', category: 'Temizlik' })).status).toBe(201);
-    expect((await a.post('/api/hareketler').send({ type: 'COST_ACCRUED', idempotencyKey: key(), businessId: biz, date: '2026-12-01', dueDate: '2027-01-15', amount: '4000', category: 'Ambalaj', counterpartyId: supp })).status).toBe(201);
+    expect((await a.post('/api/hareketler').send({ type: 'COST_ACCRUED', idempotencyKey: key(), businessId: biz, date: '2026-12-01', dueDate: '2027-01-15', amount: '4000', category: 'Satılan ürün maliyeti', counterpartyId: supp })).status).toBe(201);
 
     const card = (await a.get(`/api/cariler/${cust}?asOf=2026-12-12`)).body;
     expect(card.receivable.balance).toBe('22000.00');
