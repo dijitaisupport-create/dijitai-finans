@@ -169,3 +169,8 @@ Geliştirme veritabanı: `pnpm --filter @dijitai-finans/api db:reset-dev` (yaln�
 - core: `openQueue` (FIFO açık kalemler), `forecastCash`, `addDays` + testler. API GET /nakit-tahmini (kesin/tahmini ayrımı, eksik kaynak bildirimi, maaş yalnız bordro izniyle). Web: İşlemler › Nakit tahmini.
 - Testler: core 57/57, API 59/59, Playwright 46/46, lint temiz. Yayında değil (migration yok).
 - Sıradaki: personel avansı ve kesinti; kredi ve bütçe.
+
+### 2026-12-12 — Personel avansı ve kesinti
+- core: employeeAdvance, advanceRepayment, salaryPaid (kesintili maaş). API: POST /personel/:id/avans, /avans-iade, GET /personel/:id/avanslar, maaşta `deduction`; liste açık avansı (bordro izniyle) döner. Web: Personel ekranında Avans ver / Avans iadesi, maaş penceresinde avans kesintisi ve hesaptan çıkacak tutar.
+- Testler: core 58/58, API 60/60, Playwright 46/46, lint temiz. Yayında değil (migration yok; LedgerKind ADVANCE zaten vardı).
+- Sıradaki: kredi ve bütçe (paket 5 kalanı).

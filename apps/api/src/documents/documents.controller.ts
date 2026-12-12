@@ -20,7 +20,7 @@ const SIGNATURES: { mime: string; ext: string; test: (b: Buffer) => boolean }[] 
 ];
 const KIND_LABEL = { INVOICE: 'Fatura', RECEIPT: 'Dekont / makbuz', CONTRACT: 'Sözleşme', OTHER: 'Diğer' } as const;
 /** Belge beklenen hareket türleri (gider/maliyet, borç ödemesi, vadeli satış) */
-const NEEDS_DOC = ['EXPENSE', 'EXPENSE_ACCRUAL', 'COST', 'COST_ACCRUAL', 'PAYMENT', 'CREDIT_SALE'];
+const NEEDS_DOC = ['EXPENSE', 'EXPENSE_ACCRUAL', 'COST', 'COST_ACCRUAL', 'PAYMENT', 'CREDIT_SALE', 'EMPLOYEE_ADVANCE'];
 
 /** Belgesi eksik hareketler (kapsam ve maaş gizliliği uygulanmış). Ay kapanışı da bunu kullanır. */
 export async function missingDocuments(tx: Tx, ctx: AuthContext, from: string, to: string, businessId?: string) {

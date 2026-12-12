@@ -118,7 +118,11 @@ Bakiye göstergelerinde faaliyet filtresi uygulanmaz (nakit faaliyete bölünmez
 
 - Personel kartı (ad, unvan, işletme, şube, aylık net maaş, giriş/çıkış) kullanıcı hesabı açmaz. İşletme değiştirilemez; başka işletmeye geçişte çıkış + yeni kart.
 - Maaş ödemesi: gider “Personel maaşı” (personelin şubesi) + kasa/banka çıkışı; hesap personelin işletmesine ait olmalı (veritabanı tetikleyicisi de korur). Bir personelin bir ayı için tek geçerli ödeme (dönem işaretli); elle girilmiş dönemsiz maaş kayıtları ödeme tarihinin ayına sayılır.
-- Maaş tutarları ve ödemeler yalnız bordro izniyle görünür; denetim kaydına maaş tutarı yazılmaz. Patron kişi bazında bilgi göremez. Avans, kesinti ve SGK maliyeti henüz yok (paket 5).
+- Maaş tutarları ve ödemeler yalnız bordro izniyle görünür; denetim kaydına maaş tutarı yazılmaz. Patron kişi bazında bilgi göremez. SGK ve işveren maliyeti henüz yok.
+
+- Personel avansı: avans alacağı (ADVANCE) + kasa/banka çıkışı; gider değildir, faaliyet sonucuna girmez. Yalnız personelin işletmesinin hesabından ve bordro izniyle.
+- Maaşta avans kesintisi: gider maaş tutarı kadar bir kez yazılır; hesaptan çıkan = maaş − kesinti; kesinti avans alacağını kapatır. Kesinti açık avansı ve maaşı aşamaz.
+- Avans iadesi (nakit): kasa/banka girişi, avans alacağı kapanır; gelir değildir, açık avansı aşamaz. Açık avans = ters kaydı olmayan avans, kesinti ve iade satırlarının toplamı.
 
 ## 4f. Belgeler ve eksik belge listesi
 - Belge (fatura, dekont, sözleşme) tek bir kayda bağlanır: hareket, e-Fatura veya kira sözleşmesi. PDF/JPEG/PNG/WEBP, en fazla 10 MB; tür dosya imzasından denetlenir, uzantıya güvenilmez.

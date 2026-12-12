@@ -70,4 +70,37 @@ describe('Personel', () => {
     expect((await other.put(`/api/personel/${id}`).send({ title: 'Değişti' })).status).toBe(404);
     expect((await other.get('/api/personel')).body.items.some((e: { id: string }) => e.id === id)).toBe(false);
   });
+  it('avans gider değildir; maaşta kesinti gideri değiştirmez, ödenen azalır; kesinti ve iade açık avansı aşamaz; bordro izni gerekir', async () => {
+    const t = await freshTenant('avans');
+    const y = await login(app, `yonetici@${t.slug}.test`);
+    const f2 = await login(app, `finans2@${t.slug}.test`);
+    const id = (await y.post('/api/personel').send({ businessId: t.businesses.A, fullName: 'Avans Personel (sentetik)', title: 'Garson', monthlySalary: '30000', startDate: '2026-01-01' })).body.id;
+    const bankA = bankOf(t, t.businesses.A);
+    expect((await y.post(`/api/personel/${id}/avans`).send({ date: '2026-11-10', amount: '5000', accountId: bankOf(t, t.businesses.B), idempotencyKey: key() })).body.code).toBe('PAYROLL_CROSS_BUSINESS');
+    const k = key();
+    const adv = await y.post(`/api/personel/${id}/avans`).send({ date: '2026-11-10', amount: '5000', accountId: bankA, idempotencyKey: k });
+    expect(adv.status).toBe(201);
+    // Tekrar deneme ikinci avans yaratmaz
+    expect((await y.post(`/api/personel/${id}/avans`).send({ date: '2026-11-10', amount: '5000', accountId: bankA, idempotencyKey: k })).body.id).toBe(adv.body.id);
+    const aj = (await y.get(`/api/hareketler/${adv.body.id}`)).body;
+    expect(aj.lines.some((l: { kind: string }) => l.kind === 'OPEX')).toBe(false);
+    expect((await y.get(`/api/personel/${id}/avanslar`)).body.balance).toBe('5000.00');
+
+    expect((await y.post(`/api/personel/${id}/maas`).send({ period: '2026-11', date: '2026-11-30', deduction: '6000', accountId: bankA, idempotencyKey: key() })).body.code).toBe('DEDUCTION_EXCEEDS_ADVANCE');
+    const pay = await y.post(`/api/personel/${id}/maas`).send({ period: '2026-11', date: '2026-11-30', deduction: '3000', accountId: bankA, idempotencyKey: key() });
+    expect(pay.status).toBe(201);
+    const pj = (await y.get(`/api/hareketler/${pay.body.id}`)).body;
+    expect(pj.lines.find((l: { kind: string }) => l.kind === 'OPEX').amount).toBe('30000.00');
+    expect(pj.lines.find((l: { kind: string }) => l.kind === 'BANK').amount).toBe('-27000.00');
+    expect((await y.get(`/api/personel/${id}/avanslar`)).body.balance).toBe('2000.00');
+    expect(((await y.get('/api/personel?month=2026-11')).body.items.find((e: { id: string }) => e.id === id)).advanceBalance).toBe('2000.00');
+
+    expect((await y.post(`/api/personel/${id}/avans-iade`).send({ date: '2026-12-01', amount: '2500', accountId: bankA, idempotencyKey: key() })).body.code).toBe('REPAYMENT_EXCEEDS_ADVANCE');
+    expect((await y.post(`/api/personel/${id}/avans-iade`).send({ date: '2026-12-01', amount: '2000', accountId: bankA, idempotencyKey: key() })).status).toBe(201);
+    expect((await y.get(`/api/personel/${id}/avanslar`)).body.balance).toBe('0.00');
+
+    // Bordro izni olmayan avans veremez ve göremez
+    expect((await f2.post(`/api/personel/${id}/avans`).send({ date: '2026-11-10', amount: '100', accountId: bankA, idempotencyKey: key() })).status).toBe(403);
+    expect((await f2.get(`/api/personel/${id}/avanslar`)).status).toBe(403);
+  });
 });

@@ -9,7 +9,7 @@ import { bizName, branchName, useMeta } from '@/components/shell/meta';
 
 interface Employee {
   id: string; businessId: string; branchId: string | null; fullName: string; title: string; active: boolean; startDate: string | null; endDate: string | null; note: string | null;
-  monthlySalary?: string; paidThisMonth?: string | null; lastPayment?: { date: string; amount: string } | null;
+  monthlySalary?: string; paidThisMonth?: string | null; lastPayment?: { date: string; amount: string } | null; advanceBalance?: string;
 }
 interface List {
   month: string; canSeePayroll: boolean; items: Employee[];
@@ -29,6 +29,7 @@ export default function EmployeesPage() {
   const list = useApi<List>(`/personel${qs.size ? `?${qs}` : ''}`);
   const [editing, setEditing] = useState<Employee | 'new' | null>(null);
   const [paying, setPaying] = useState<Employee | null>(null);
+  const [advancing, setAdvancing] = useState<{ e: Employee; mode: 'ADVANCE' | 'REPAY' } | null>(null);
   const payroll = list.data?.canSeePayroll ?? meta.permissions.includes('payroll');
   const m = list.data?.month ?? month;
   const needle = q.trim().toLocaleLowerCase('tr-TR');
@@ -82,11 +83,13 @@ export default function EmployeesPage() {
                         <td>{bizName(meta, e.businessId)}<div className="muted" style={{ fontSize: 12 }}>{e.branchId ? branchName(meta, e.branchId) : 'Merkez / şubesiz'}</div></td>
                         <td>{e.startDate ? date(e.startDate) : <span className="muted">—</span>}</td>
                         {payroll ? <>
-                          <td className="num"><Money value={e.monthlySalary ?? '0'} /></td>
+                          <td className="num"><Money value={e.monthlySalary ?? '0'} />{Number(e.advanceBalance ?? 0) > 0 ? <div className="muted" style={{ fontSize: 12 }}>Açık avans <Money value={e.advanceBalance!} /></div> : null}</td>
                           <td>{e.paidThisMonth ? <StatusBadge tone="good">Ödendi · {tl(e.paidThisMonth)}</StatusBadge> : e.active ? <StatusBadge tone="warning">Ödenmedi</StatusBadge> : <span className="muted">—</span>}{e.lastPayment ? <div className="muted" style={{ fontSize: 12 }}>Son ödeme {date(e.lastPayment.date)}</div> : null}</td>
                         </> : null}
                         <td>{payroll ? <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
                           {e.active && !e.paidThisMonth ? <Button size="sm" variant="primary" onClick={() => setPaying(e)}>Maaşı kaydet</Button> : null}
+                          {e.active ? <Button size="sm" onClick={() => setAdvancing({ e, mode: 'ADVANCE' })}>Avans ver</Button> : null}
+                          {Number(e.advanceBalance ?? 0) > 0 ? <Button size="sm" onClick={() => setAdvancing({ e, mode: 'REPAY' })}>Avans iadesi</Button> : null}
                           <Button size="sm" onClick={() => setEditing(e)}>Kartı düzenle</Button>
                         </div> : null}</td>
                       </tr>
@@ -101,6 +104,9 @@ export default function EmployeesPage() {
       ) : null}
       <Dialog open={!!editing} onClose={() => setEditing(null)} title={editing === 'new' ? 'Personel ekle' : 'Personel kartını düzenle'}>
         {editing ? <EmployeeForm employee={editing === 'new' ? null : editing} onDone={async () => { setEditing(null); await list.reload(); }} /> : null}
+      </Dialog>
+      <Dialog open={!!advancing} onClose={() => setAdvancing(null)} title={advancing ? `${advancing.mode === 'ADVANCE' ? 'Avans' : 'Avans iadesi'} · ${advancing.e.fullName}` : ''}>
+        {advancing ? <AdvanceForm e={advancing.e} mode={advancing.mode} onDone={async () => { setAdvancing(null); await list.reload(); }} /> : null}
       </Dialog>
       <Dialog open={!!paying} onClose={() => setPaying(null)} title={paying ? `Maaş · ${paying.fullName}` : ''}>
         {paying && list.data ? <PayForm e={paying} period={list.data.month} onDone={async () => { setPaying(null); await list.reload(); }} /> : null}
@@ -146,20 +152,61 @@ function PayForm({ e, period, onDone }: { e: Employee; period: string; onDone: (
   const [amount, setAmount] = useState((e.monthlySalary ?? '').replace('.', ','));
   const [d, setDate] = useState(new Date().toISOString().slice(0, 10));
   const [accountId, setAccount] = useState('');
+  const [deduction, setDeduction] = useState('');
+  const open = Number(e.advanceBalance ?? 0);
+  const net = Number(normalizeAmount(amount) || 0) - Number(normalizeAmount(deduction) || 0);
   const accounts = meta.accounts.filter((a) => a.businessId === e.businessId && (a.kind === 'BANK' || a.kind === 'CASH'));
   const save = useSubmit(async () => {
-    await api(`/personel/${e.id}/maas`, { method: 'POST', json: { period, date: d, amount: normalizeAmount(amount), accountId, idempotencyKey: key } });
+    await api(`/personel/${e.id}/maas`, { method: 'POST', json: { period, date: d, amount: normalizeAmount(amount), deduction: deduction ? normalizeAmount(deduction) : undefined, accountId, idempotencyKey: key } });
     await onDone();
   });
   return (
     <form className="dj-form" onSubmit={(ev: FormEvent) => { ev.preventDefault(); void save.run(); }}>
       <p className="muted" style={{ gridColumn: '1 / -1', margin: 0 }}>{monthName(period)} maaşı · {bizName(meta, e.businessId)}{e.branchId ? ` · ${branchName(meta, e.branchId)}` : ''}. Gider “Personel maaşı” kalemine ve personelin şubesine yazılır.</p>
-      <Field label="Ödenen tutar">{(id) => <MoneyInput id={id} value={amount} onChange={setAmount} required />}</Field>
+      <Field label="Maaş tutarı" hint="Gidere bu tutar yazılır">{(id) => <MoneyInput id={id} value={amount} onChange={setAmount} required />}</Field>
+      {open > 0 ? (
+        <Field label="Avans kesintisi" optional hint={`Açık avans ${tl(e.advanceBalance!)}. Kesinti gideri değiştirmez, ödenen tutarı azaltır.`}>{(id) => (
+          <div className="row" style={{ gap: 6 }}>
+            <MoneyInput id={id} value={deduction} onChange={setDeduction} />
+            <Button size="sm" type="button" onClick={() => setDeduction(String(Math.min(open, Number(normalizeAmount(amount) || 0))).replace('.', ','))}>Tamamını kes</Button>
+          </div>
+        )}</Field>
+      ) : null}
+      {deduction ? <p style={{ gridColumn: '1 / -1', margin: 0 }}>Hesaptan çıkacak: <strong><Money value={net.toFixed(2)} /></strong></p> : null}
       <Field label="Ödeme tarihi">{(id) => <input id={id} type="date" value={d} onChange={(ev) => setDate(ev.target.value)} required />}</Field>
       <Field label="Ödenen hesap" hint="Yalnız personelin işletmesinin hesapları">{(id) => <SearchSelect id={id} label="Hesap" value={accountId} onChange={setAccount} placeholder="Kasa / banka seçin" options={accounts.map((a) => ({ id: a.id, name: a.name }))} />}</Field>
       {save.error ? <div style={{ gridColumn: '1 / -1' }}><Alert tone="critical" title="Kaydedilemedi">{save.error.message}</Alert></div> : null}
       <div className="dj-form-actions"><Button variant="primary" type="submit" busy={save.busy} disabled={!amount || !accountId || !d}>Maaşı kaydet</Button></div>
       <p className="muted" style={{ gridColumn: '1 / -1', margin: 0, fontSize: 12 }}>Kayıt sonrası <Link href="/hareketler">Gelir ve gider</Link> listesinde görünür.</p>
+    </form>
+  );
+}
+
+function AdvanceForm({ e, mode, onDone }: { e: Employee; mode: 'ADVANCE' | 'REPAY'; onDone: () => Promise<void> }) {
+  const meta = useMeta();
+  const [key] = useState(newKey());
+  const [amount, setAmount] = useState(mode === 'REPAY' ? (e.advanceBalance ?? '').replace('.', ',') : '');
+  const [d, setDate] = useState(new Date().toISOString().slice(0, 10));
+  const [accountId, setAccount] = useState('');
+  const [memo, setMemo] = useState('');
+  const accounts = meta.accounts.filter((a) => a.businessId === e.businessId && (a.kind === 'BANK' || a.kind === 'CASH'));
+  const save = useSubmit(async () => {
+    await api(`/personel/${e.id}/${mode === 'ADVANCE' ? 'avans' : 'avans-iade'}`, { method: 'POST', json: { date: d, amount: normalizeAmount(amount), accountId, memo: memo || undefined, idempotencyKey: key } });
+    await onDone();
+  });
+  return (
+    <form className="dj-form" onSubmit={(ev: FormEvent) => { ev.preventDefault(); void save.run(); }}>
+      <p className="muted" style={{ gridColumn: '1 / -1', margin: 0 }}>
+        {mode === 'ADVANCE'
+          ? 'Avans gider değildir; personelden alacak olarak izlenir ve sonraki maaştan kesilebilir.'
+          : `Personelin nakit olarak geri ödediği avans. Gelir yazılmaz. Açık avans ${tl(e.advanceBalance ?? '0')}.`}
+      </p>
+      <Field label={mode === 'ADVANCE' ? 'Avans tutarı' : 'İade tutarı'}>{(id) => <MoneyInput id={id} value={amount} onChange={setAmount} required />}</Field>
+      <Field label="Tarih">{(id) => <input id={id} type="date" value={d} onChange={(ev) => setDate(ev.target.value)} required />}</Field>
+      <Field label={mode === 'ADVANCE' ? 'Ödenen hesap' : 'Giren hesap'} hint="Yalnız personelin işletmesinin hesapları">{(id) => <SearchSelect id={id} label="Hesap" value={accountId} onChange={setAccount} placeholder="Kasa / banka seçin" options={accounts.map((a) => ({ id: a.id, name: a.name }))} />}</Field>
+      <Field label="Not" optional>{(id) => <input id={id} value={memo} maxLength={200} onChange={(ev) => setMemo(ev.target.value)} />}</Field>
+      {save.error ? <div style={{ gridColumn: '1 / -1' }}><Alert tone="critical" title="Kaydedilemedi">{save.error.message}</Alert></div> : null}
+      <div className="dj-form-actions"><Button variant="primary" type="submit" busy={save.busy} disabled={!amount || !accountId || !d}>{mode === 'ADVANCE' ? 'Avansı kaydet' : 'İadeyi kaydet'}</Button></div>
     </form>
   );
 }

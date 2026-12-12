@@ -66,12 +66,24 @@ test('personel: yönetici personel ekler ve maaşını kaydeder; bordro izni olm
   const row = page.getByRole('row', { name: new RegExp(name) });
   await expect(row.getByText('Ödenmedi')).toBeVisible();
   await shots('personel', page);
+  // Avans ver: gider değildir, açık avans olarak görünür
+  await row.getByRole('button', { name: 'Avans ver' }).click();
+  const a = page.getByRole('dialog');
+  await a.getByLabel('Avans tutarı').fill('5000');
+  await a.getByLabel('Ödenen hesap').selectOption({ index: 1 });
+  await a.getByRole('button', { name: 'Avansı kaydet' }).click();
+  await expect(a).toBeHidden();
+  await expect(row.getByText(/Açık avans 5\.000,00/)).toBeVisible();
+
   await row.getByRole('button', { name: 'Maaşı kaydet' }).click();
   const p = page.getByRole('dialog');
   await p.getByLabel('Ödenen hesap').selectOption({ index: 1 });
+  await p.getByRole('button', { name: 'Tamamını kes' }).click();
+  await expect(p.getByText(/Hesaptan çıkacak: 23\.000,00/)).toBeVisible();
   await p.getByRole('button', { name: 'Maaşı kaydet' }).click();
   await expect(p).toBeHidden();
   await expect(row.getByText(/Ödendi · 28\.000,00/)).toBeVisible();
+  await expect(row.getByText(/Açık avans/)).toHaveCount(0);
 
   await page.context().clearCookies();
   await login(page, 'finans2');

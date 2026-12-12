@@ -34,3 +34,22 @@ describe('Nakit tahmini', () => {
     expect(q.advance.toFixed(2)).toBe('0.00');
   });
 });
+
+import { assertBalanced, employeeAdvance, salaryPaid } from '../src';
+describe('Personel avansı ve kesinti', () => {
+  const acc = { key: 'kasa', kind: 'CASH' as const };
+  it('avans gider değildir; maaşta kesinti gideri değiştirmez, ödenen nakdi azaltır', () => {
+    const adv = employeeAdvance({ businessId: 'A', date: '2026-12-05', moneyAccount: acc, amount: '5000' });
+    assertBalanced(adv);
+    expect(adv.lines.find((l) => l.kind === 'OPEX')).toBeUndefined();
+    const sal = salaryPaid({ businessId: 'A', date: '2026-12-31', moneyAccount: acc, gross: '30000', deduction: '5000', category: 'Personel maaşı' });
+    assertBalanced(sal);
+    expect(sal.lines.find((l) => l.kind === 'OPEX')!.amount).toBe('30000.00');
+    expect(sal.lines.find((l) => l.kind === 'CASH')!.amount).toBe('-25000.00');
+    expect(sal.lines.find((l) => l.kind === 'ADVANCE')!.amount).toBe('-5000.00');
+    expect(() => salaryPaid({ businessId: 'A', date: '2026-12-31', moneyAccount: acc, gross: '1000', deduction: '1500', category: 'x' })).toThrow();
+    const full = salaryPaid({ businessId: 'A', date: '2026-12-31', moneyAccount: acc, gross: '1000', deduction: '1000', category: 'x' });
+    assertBalanced(full);
+    expect(full.lines.some((l) => l.kind === 'CASH')).toBe(false);
+  });
+});

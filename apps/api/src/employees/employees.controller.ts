@@ -29,7 +29,8 @@ const EmployeeUpdate = z.object({
   active: z.boolean().optional(),
   note: z.string().trim().max(300).nullable().optional(),
 });
-const PayDto = z.object({ period: month, date: isoDate, amount: amount.optional(), accountId: uuid, idempotencyKey: z.string().min(8).max(80), memo: z.string().trim().max(200).optional() });
+const PayDto = z.object({ period: month, date: isoDate, amount: amount.optional(), deduction: amount.optional(), accountId: uuid, idempotencyKey: z.string().min(8).max(80), memo: z.string().trim().max(200).optional() });
+const AdvanceDto = z.object({ date: isoDate, amount, accountId: uuid, idempotencyKey: z.string().min(8).max(80), memo: z.string().trim().max(200).optional() });
 
 /**
  * Personel kartları. Kart kullanıcı hesabı açmaz. Ad ve unvan merkez ekibine (kapsamındaki işletmeler),
@@ -59,6 +60,7 @@ export class EmployeesController {
             WHERE j."employeeId" = ANY(${all.map((e) => e.id)}::uuid[]) AND j."reversedById" IS NULL AND j."reversalOfId" IS NULL
             ORDER BY j."employeeId", j.date DESC`
         : [];
+      const adv = payroll ? await this.advanceBalances(tx, all.map((e) => e.id)) : new Map<string, core.Decimal>();
       const items = all.map((e) => {
         const p = paid.filter((x) => x.employeeId === e.id);
         const l = last.find((x) => x.employeeId === e.id);
@@ -70,6 +72,7 @@ export class EmployeesController {
                 monthlySalary: e.monthlySalary.toFixed(2),
                 paidThisMonth: p.length ? p.reduce((s, x) => s.plus(x.amount.toString()), core.money(0)).toFixed(2) : null,
                 lastPayment: l ? { date: fmtDate(l.date), amount: core.money(l.amount.toString()).toFixed(2) } : null,
+                advanceBalance: (adv.get(e.id) ?? core.money(0)).toFixed(2),
               }
             : {}),
         };
@@ -150,9 +153,87 @@ export class EmployeesController {
       const acc = await tx.moneyAccount.findUnique({ where: { id: dto.accountId } });
       if (!acc || (acc.kind !== 'BANK' && acc.kind !== 'CASH')) throw new DomainError('Kasa veya banka hesabı seçin', 'ACCOUNT_KIND');
       if (acc.businessId !== e.businessId) throw new DomainError('Maaş, personelin bağlı olduğu işletmenin hesabından ödenir (pilot kuralı)', 'PAYROLL_CROSS_BUSINESS');
-      const draft = core.expensePaid({ businessId: e.businessId, branchId: e.branchId, date: dto.date, moneyAccount: { key: acc.id, kind: acc.kind }, amount: dto.amount ?? e.monthlySalary.toFixed(2), category: PAYROLL_CATEGORY });
-      return this.ledger.post(tx, ctx, draft, { idempotencyKey: key, employeeId: e.id, salaryPeriod: dto.period, memo: [`${dto.period} maaşı`, dto.memo].filter(Boolean).join(' · ').slice(0, 300), allocation: 'CENTER' });
+      const gross = core.money(dto.amount ?? e.monthlySalary.toFixed(2));
+      const deduction = core.money(dto.deduction ?? 0);
+      if (deduction.gt(0)) {
+        const open = (await this.advanceBalances(tx, [e.id])).get(e.id) ?? core.money(0);
+        if (deduction.gt(open)) throw new DomainError(`Kesinti açık avanstan (${open.toFixed(2)} TL) fazla olamaz`, 'DEDUCTION_EXCEEDS_ADVANCE');
+        if (deduction.gt(gross)) throw new DomainError('Kesinti maaştan fazla olamaz', 'DEDUCTION_EXCEEDS_SALARY');
+      }
+      const draft = core.salaryPaid({ businessId: e.businessId, branchId: e.branchId, date: dto.date, moneyAccount: { key: acc.id, kind: acc.kind }, gross: gross.toFixed(2), deduction: deduction.toFixed(2), category: PAYROLL_CATEGORY });
+      const memo = [`${dto.period} maaşı`, deduction.gt(0) ? `avans kesintisi ${deduction.toFixed(2)}` : null, dto.memo].filter(Boolean).join(' · ').slice(0, 300);
+      return this.ledger.post(tx, ctx, draft, { idempotencyKey: key, employeeId: e.id, salaryPeriod: dto.period, memo, allocation: 'CENTER' });
     });
+  }
+
+  /** Personel avansı: avans alacağı doğar, gider oluşmaz. Yalnız personelin işletmesinin kasası/bankasından. */
+  @CenterStaff()
+  @RequirePermission('payroll')
+  @Post(':id/avans')
+  advance(@Auth() ctx: AuthContext, @Param('id') id: string, @Body() body: unknown) {
+    return this.advanceMove(ctx, id, body, 'ADVANCE');
+  }
+
+  /** Avansın nakit olarak geri ödenmesi (gelir değildir); açık avansı aşamaz */
+  @CenterStaff()
+  @RequirePermission('payroll')
+  @Post(':id/avans-iade')
+  repay(@Auth() ctx: AuthContext, @Param('id') id: string, @Body() body: unknown) {
+    return this.advanceMove(ctx, id, body, 'REPAY');
+  }
+
+  /** Personelin avans hareketleri ve açık bakiyesi */
+  @CenterStaff()
+  @RequirePermission('payroll')
+  @Get(':id/avanslar')
+  advances(@Auth() ctx: AuthContext, @Param('id') id: string) {
+    uuid.parse(id);
+    return this.db.tx(ctx, async (tx) => {
+      const e = await this.load(tx, ctx, id);
+      const rows = await tx.$queryRaw<{ journalId: string; type: string; date: Date; memo: string | null; amount: core.Decimal }[]>`
+        SELECT j.id AS "journalId", j.type, j.date, j.memo, SUM(l.amount) AS amount
+        FROM journal j JOIN journal_line l ON l."journalId" = j.id AND l."tenantId" = j."tenantId" AND l.kind = 'ADVANCE'
+        WHERE j."employeeId" = ${e.id}::uuid AND j."reversedById" IS NULL AND j."reversalOfId" IS NULL
+        GROUP BY j.id ORDER BY j.date, j."createdAt"`;
+      const balance = rows.reduce((s, r) => s.plus(r.amount.toString()), core.money(0));
+      return {
+        balance: balance.toFixed(2),
+        items: rows.map((r) => ({ journalId: r.journalId, date: fmtDate(r.date), kind: r.type === 'EMPLOYEE_ADVANCE' ? 'ADVANCE' : r.type === 'ADVANCE_REPAYMENT' ? 'REPAYMENT' : 'DEDUCTION', memo: r.memo, amount: core.money(r.amount.toString()).toFixed(2) })),
+      };
+    });
+  }
+
+  private advanceMove(ctx: AuthContext, id: string, body: unknown, mode: 'ADVANCE' | 'REPAY') {
+    uuid.parse(id);
+    const dto = AdvanceDto.parse(body);
+    return this.db.tx(ctx, async (tx) => {
+      const e = await this.load(tx, ctx, id);
+      const key = `${mode === 'ADVANCE' ? 'advance' : 'advance-repay'}:${dto.idempotencyKey}`;
+      const prior = await tx.journal.findUnique({ where: { tenantId_idempotencyKey: { tenantId: ctx.tenantId, idempotencyKey: key } }, select: { id: true } });
+      if (prior) return { id: prior.id, created: false };
+      if (mode === 'ADVANCE' && !e.active) throw new DomainError('Pasif personele avans verilemez', 'EMPLOYEE_INACTIVE');
+      const acc = await tx.moneyAccount.findUnique({ where: { id: dto.accountId } });
+      if (!acc || (acc.kind !== 'BANK' && acc.kind !== 'CASH')) throw new DomainError('Kasa veya banka hesabı seçin', 'ACCOUNT_KIND');
+      if (acc.businessId !== e.businessId) throw new DomainError('Avans, personelin bağlı olduğu işletmenin hesabından verilir (pilot kuralı)', 'PAYROLL_CROSS_BUSINESS');
+      if (mode === 'REPAY') {
+        const open = (await this.advanceBalances(tx, [e.id])).get(e.id) ?? core.money(0);
+        if (core.money(dto.amount).gt(open)) throw new DomainError(`İade açık avanstan (${open.toFixed(2)} TL) fazla olamaz`, 'REPAYMENT_EXCEEDS_ADVANCE');
+      }
+      const p = { businessId: e.businessId, branchId: e.branchId, date: dto.date, moneyAccount: { key: acc.id, kind: acc.kind }, amount: dto.amount };
+      const draft = mode === 'ADVANCE' ? core.employeeAdvance(p) : core.advanceRepayment(p);
+      const memo = [mode === 'ADVANCE' ? 'Personel avansı' : 'Avans iadesi', dto.memo].filter(Boolean).join(' · ').slice(0, 300);
+      return this.ledger.post(tx, ctx, draft, { idempotencyKey: key, employeeId: e.id, memo, allocation: 'CENTER' });
+    });
+  }
+
+  /** Açık avans bakiyesi (ters kaydı olmayan avans, iade ve kesintiler) */
+  private async advanceBalances(tx: Tx, ids: string[]) {
+    const rows = ids.length ? await tx.$queryRaw<{ employeeId: string; balance: core.Decimal }[]>`
+      SELECT j."employeeId", SUM(l.amount) AS balance
+      FROM journal j JOIN journal_line l ON l."journalId" = j.id AND l."tenantId" = j."tenantId" AND l.kind = 'ADVANCE'
+      WHERE j."employeeId" = ANY(${ids}::uuid[]) AND j."reversedById" IS NULL AND j."reversalOfId" IS NULL
+      GROUP BY j."employeeId"` : [];
+    return new Map(rows.map((r) => [r.employeeId, core.money(r.balance.toString())]));
   }
 
   /** Bir ayın maaş ödemeleri: dönemi işaretli kayıt ya da dönemsiz (elle girilmiş) o ay içindeki ödeme */
