@@ -36,7 +36,7 @@ Kullanıcının ilettiği Dijitai tasarım notları (docs/DIJITAI_TASARIM_NOTLAR
 ## 2026-12-12 — Dijitai Kurumsal Kimlik ve Tasarım Standardı V1.0 uygulandı
 Kaynak: kullanıcının yüklediği `docs/DIJITAI-KURUMSAL-TASARIM-STANDARDI-V1.0.md` ve orijinal logo (`assets/brand/dijitailogo.pdf`, Illustrator vektör PDF).
 - Logo: PDF'den yeniden çizilmeden SVG'ye dönüştürüldü (`apps/web/public/brand/dijitai-logo.svg`), yalnız boş kenar kırpıldı. Geometri, renk ve "ai" gradyanı orijinaldir.
-- **Eksik varlık:** onaylı koyu zemin (açık renkli) logo varyantı yok. Logo recolor edilmedi; lacivert menüde ve koyu temada beyaz plaka üstünde gösteriliyor. Onaylı varyant gelince plaka kaldırılacak.
+- Koyu zemin varyantı: kullanıcı 2026-12-12'de beyaz plakayı reddetti ve "dijit" kısmının beyaz yapılmasını onayladı. `dijitai-logo-beyaz.svg` yalnız lacivert dolguların beyaza çevrilmesiyle üretildi; "ai" gradyanı ve geometri aynı. Dizilim dijitai.tr/yonetim'deki gibi: logo, ince mor ayırıcı, eşit görsel yükseklikte "Finans" (Manrope 800). Açık temada giriş ekranı orijinal logoyu kullanır. (dijitai.tr bu ortamın ağından erişilemediği için sayfa doğrudan incelenmedi; kullanıcının tarifine göre uygulandı.)
 - **Fark:** logodaki lacivert ≈ #0A1327, standarttaki `brand.navy` #15182F. Logo değiştirilmedi; arayüz tokenı standarttaki değerdir. Mor da logoda gradyandır (≈ #6A00F8 → #5F00E3), arayüz tokenı #7044D7. Kaynakla doğrulanmalı.
 - Renkler: standart §3 tokenları `--dj-*` adlarıyla eşlendi; eski geçici mavi tema (#1c4fc4) kaldırıldı. Kontrast ölçümü tokens.css başında (tümü AA üstü).
 - Koyu tema: standarttaki ayrı değerler; Açık / Koyu / Sistem seçimi menüde, tercih yalnız `localStorage['dj-tema']` (hassas veri değil). Varsayılan açık.

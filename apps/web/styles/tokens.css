@@ -44,7 +44,6 @@
   --dj-nav-active-bg: #27345a;
   --dj-nav-active-indicator: #a379ef;
   --dj-nav-divider: rgba(246, 245, 250, 0.14);
-  --dj-logo-plate: #ffffff; /* onaylı koyu zemin logosu yok: logo açık zeminde gösterilir */
 
   /* Durum (renk tek başına anlam taşımaz; ikon + metinle kullanılır) */
   --dj-good: #166534;

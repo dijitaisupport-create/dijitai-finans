@@ -1,5 +1,5 @@
 'use client';
-import { Logo } from '@/components/brand';
+import { Brandmark } from '@/components/brand';
 import { FormEvent, Suspense, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { api, ApiError } from '@/lib/api';
@@ -36,7 +36,7 @@ function LoginForm() {
     <main style={{ minHeight: '100vh', display: 'grid', placeItems: 'center', padding: 'var(--dj-space-4)' }}>
       <form onSubmit={submit} className="dj-card stack" style={{ width: 'min(420px, 100%)', padding: 'var(--dj-space-6)' }} aria-labelledby="giris-baslik" noValidate>
         <div>
-          <div style={{ marginBottom: 'var(--dj-space-4)' }}><Logo width={150} /></div>
+          <div style={{ marginBottom: 'var(--dj-space-4)' }}><Brandmark width={150} tone="auto" /></div>
           <h1 id="giris-baslik" style={{ fontSize: 'var(--dj-text-2xl)' }}><span className="visually-hidden">Dijitai </span>Finans Kontrol Merkezi</h1>
           <p className="muted" style={{ margin: 'var(--dj-space-2) 0 0' }}>Kendi hesabınızla giriş yapın. Ortak parola kullanılmaz.</p>
         </div>

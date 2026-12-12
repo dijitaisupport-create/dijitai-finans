@@ -7,7 +7,7 @@ import { useApi, type Me } from '@/lib/hooks';
 import { ROLE_LABEL } from '@/lib/format';
 import { Button, ErrorState, Loading } from '@/components/ui';
 import { Meta, MetaContext, MetaReloadContext } from '@/components/shell/meta';
-import { Logo, ProductName, ThemeSelect } from '@/components/brand';
+import { Brandmark, ThemeSelect } from '@/components/brand';
 
 const NAV: { group: string; items: { href: string; label: string; adminOnly?: boolean }[] }[] = [
   { group: 'Genel bakış', items: [
@@ -47,14 +47,14 @@ export default function CenterLayout({ children }: { children: React.ReactNode }
     <MetaContext.Provider value={meta.data}>
       <MetaReloadContext.Provider value={() => void meta.reload()}>
       <div className="topbar">
-        <span className="row" style={{ alignItems: 'center', gap: 8 }}><Logo width={84} plate /><span className="visually-hidden">Finans Kontrol Merkezi</span></span>
+        <Brandmark width={88} />
         <Button size="sm" onClick={() => setOpen((o) => !o)} aria-expanded={open} aria-controls="ana-menu">{open ? 'Menüyü kapat' : 'Menü'}</Button>
       </div>
       <div className="shell">
         <nav className="nav" id="ana-menu" data-open={open} aria-label="Ana menü">
           <div className="brand">
-            <Logo width={132} plate />
-            <ProductName className="brand-product" />
+            <Brandmark width={112} />
+            <span className="brand-product">Finans Kontrol Merkezi</span>
             <small>{meta.data!.group?.name ?? 'Grup tanımlanmadı'}</small>
           </div>
           {NAV.map((g) => {

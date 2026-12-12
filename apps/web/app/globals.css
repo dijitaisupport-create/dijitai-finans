@@ -34,9 +34,15 @@ h1, h2, h3 { font-family: var(--dj-font-heading); line-height: 1.25; margin: 0; 
 .nav .who select option { color: #15182f; }
 .nav .who label { display: flex; flex-direction: column; gap: 4px; font-size: var(--dj-text-xs); }
 
-/* Logo: onaylı yalnız açık zemin varyantı olduğundan koyu zeminde beyaz plaka üstünde gösterilir */
+/* Logo: koyu zeminde "dijit" beyaz varyant (kullanıcı onayı 2026-12-12); dizilim logo | Ürün */
 .dj-logo { display: block; height: auto; }
-.dj-logo-plate { display: inline-flex; background: var(--dj-logo-plate); border-radius: var(--dj-radius-md); padding: 8px 12px; }
+.dj-logo-auto .dj-logo-on-dark { display: none; }
+:root[data-theme='dark'] .dj-logo-auto .dj-logo-on-light { display: none; }
+:root[data-theme='dark'] .dj-logo-auto .dj-logo-on-dark { display: block; }
+.dj-brandmark { display: inline-flex; align-items: center; gap: calc(var(--dj-mark-h) * 0.28); line-height: 1; }
+.dj-brandmark-sep { width: 2px; align-self: stretch; margin: calc(var(--dj-mark-h) * 0.08) 0; background: var(--dj-purple-light); border-radius: 1px; }
+.dj-brandmark-product { font-family: var(--dj-font-heading); font-weight: 800; font-size: calc(var(--dj-mark-h) * 0.62); letter-spacing: -0.02em; color: var(--dj-text); white-space: nowrap; }
+.dj-brandmark[data-tone='light'] .dj-brandmark-product { color: var(--dj-nav-text); }
 .dj-product-sep { color: var(--dj-purple-light); font-weight: 400; margin: 0 6px; }
 
 /* Patron Özeti üst çubuğu: menüsüz, salt özet */
@@ -56,7 +62,7 @@ h1, h2, h3 { font-family: var(--dj-font-heading); line-height: 1.25; margin: 0; 
   .topbar { display: flex; align-items: center; justify-content: space-between; gap: var(--dj-space-3); min-height: 60px; padding: var(--dj-space-2) var(--dj-space-4); background: var(--dj-nav-bg); color: var(--dj-nav-text); position: sticky; top: 0; z-index: 50; }
   .topbar .dj-btn { background: transparent; color: var(--dj-nav-text); border-color: var(--dj-nav-divider); }
   .main { padding: var(--dj-space-4); }
-  .nav .brand .dj-logo-plate { display: none; }
+  .nav .brand .dj-brandmark { display: none; }
   .nav .brand-product { margin-top: 0; }
   .dj-card { padding: var(--dj-space-4); }
 }
