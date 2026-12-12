@@ -4,8 +4,10 @@
 *, *::before, *::after { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; }
 body { margin: 0; font-family: var(--dj-font); font-size: var(--dj-text-md); color: var(--dj-text); background: var(--dj-surface-0); line-height: 1.45; }
-a, a:visited { color: var(--dj-link); text-decoration: none; font-weight: var(--dj-weight-medium); }
-a:hover, a:focus-visible { text-decoration: underline; text-underline-offset: 3px; }
+/* Bağlantılar: alt çizgi ve "ziyaret edildi" rengi yok. :where() özgüllüğü sıfırlar; düğme görünümlü bağlantılar (.dj-btn), menü ve sekmeler kendi rengini korur. */
+:where(a), :where(a):visited { color: var(--dj-link); text-decoration: none; font-weight: var(--dj-weight-medium); transition: color 0.12s ease; }
+:where(a):hover { color: var(--dj-text); text-decoration: none; }
+:where(a):focus-visible { outline: 2px solid var(--dj-brand); outline-offset: 2px; border-radius: 2px; text-decoration: none; }
 :focus-visible { outline: 3px solid var(--dj-focus); outline-offset: 2px; border-radius: 4px; }
 h1, h2, h3 { font-family: var(--dj-font-heading); line-height: 1.25; margin: 0; }
 .num, td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }

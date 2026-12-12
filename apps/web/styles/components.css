@@ -7,6 +7,7 @@
 .dj-card > h2 { font-size: var(--dj-text-lg); font-weight: var(--dj-weight-bold); margin-bottom: var(--dj-space-1); }
 .dj-card > .dj-card-sub { color: var(--dj-text-muted); font-size: var(--dj-text-sm); margin: 0 0 var(--dj-space-3); }
 
+.dj-btn, .dj-btn:visited, .dj-btn:hover { text-decoration: none; }
 .dj-btn { font: inherit; font-weight: var(--dj-weight-medium); min-height: var(--dj-touch); padding: 0 var(--dj-space-4); border-radius: var(--dj-radius-sm); border: 1px solid var(--dj-border-strong); background: var(--dj-surface-1); color: var(--dj-text); cursor: pointer; display: inline-flex; align-items: center; gap: var(--dj-space-2); text-decoration: none; }
 .dj-btn:hover { background: var(--dj-surface-2); }
 .dj-btn[data-variant='primary'] { background: var(--dj-brand); border-color: var(--dj-brand); color: var(--dj-on-brand); }
@@ -128,7 +129,7 @@ html[data-saving] button[type='submit'], html[data-saving] .dj-btn[data-variant=
 .dj-start-steps li { display: grid; grid-template-columns: 28px 1fr; column-gap: var(--dj-space-3); align-items: center; padding: var(--dj-space-3); border: 1px solid var(--dj-border); border-radius: var(--dj-radius-md); }
 .dj-start-steps li > .muted { grid-column: 2; font-size: var(--dj-text-xs); }
 .dj-start-steps li a { color: var(--dj-text); font-weight: var(--dj-weight-medium); text-decoration: none; }
-.dj-start-steps li a:hover { text-decoration: underline; }
+.dj-start-steps li a:hover { color: var(--dj-link); }
 .dj-start-mark { grid-row: span 2; width: 28px; height: 28px; border-radius: 50%; display: inline-grid; place-items: center; font-size: var(--dj-text-sm); font-weight: var(--dj-weight-bold); background: var(--dj-surface-2); color: var(--dj-text-secondary); border: 1px solid var(--dj-border); }
 .dj-start-steps li[data-state='done'] .dj-start-mark { background: var(--dj-good-soft); color: var(--dj-good); border-color: var(--dj-good-line); }
 .dj-start-steps li[data-next] { border-color: var(--dj-brand); background: var(--dj-brand-soft); }
@@ -190,7 +191,8 @@ html[data-saving] button[type='submit'], html[data-saving] .dj-btn[data-variant=
 .dj-dayend-figs dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
 .dj-dayend-note { margin: 0; font-size: var(--dj-text-sm); }
 .dj-linklike { background: none; border: 0; padding: 0; font: inherit; color: var(--dj-link); cursor: pointer; font-weight: var(--dj-weight-medium); }
-.dj-linklike:hover, .dj-linklike:focus-visible { text-decoration: underline; text-underline-offset: 3px; }
+.dj-linklike:hover { color: var(--dj-text); }
+.dj-linklike:focus-visible { outline: 2px solid var(--dj-brand); outline-offset: 2px; border-radius: 2px; }
 
 /* Grup içi eşleştirme */
 .dj-interco-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
