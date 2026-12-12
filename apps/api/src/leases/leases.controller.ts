@@ -48,6 +48,61 @@ const dueOf = (l: Lease, m: string) => `${m}-${String(l.dueDay).padStart(2, '0')
 
 interface Accrual { journalId: string; period: string | null; date: string; due: string; amount: core.Decimal; rest: core.Decimal }
 
+/** Sözleşme başına tahakkuklar ve FIFO ile kalan tutarlar */
+export async function leaseAccruals(tx: Tx, leaseIds: string[], today: string) {
+  const out = new Map<string, { items: Accrual[]; accrued: core.Decimal; collected: core.Decimal; overdue: core.Decimal; oldestOverdueDays: number | null }>();
+  if (!leaseIds.length) return out;
+  const rows = await tx.$queryRaw<{ leaseId: string; journalId: string; type: string; rentPeriod: string | null; date: Date; dueDate: Date | null; amount: core.Decimal }[]>`
+    SELECT j."leaseId", j.id AS "journalId", j.type, j."rentPeriod", j.date, j."dueDate", SUM(l.amount) AS amount
+    FROM journal j JOIN journal_line l ON l."journalId" = j.id AND l."tenantId" = j."tenantId"
+    WHERE j."leaseId" = ANY(${leaseIds}::uuid[]) AND l.kind = 'RECEIVABLE' AND j."reversedById" IS NULL AND j."reversalOfId" IS NULL
+    GROUP BY j."leaseId", j.id, j.type, j."rentPeriod", j.date, j."dueDate"
+    ORDER BY j.date, j."createdAt"`;
+  for (const id of leaseIds) {
+    const mine = rows.filter((r) => r.leaseId === id);
+    const items: Accrual[] = [];
+    let accrued = core.money(0), collected = core.money(0), advance = core.money(0);
+    for (const r of mine) {
+      const a = core.money(r.amount.toString());
+      if (a.gt(0)) {
+        const date = fmtDate(r.date)!;
+        let rest = a;
+        if (advance.gt(0)) {
+          const use = core.Decimal.min(advance, rest);
+          advance = advance.minus(use);
+          rest = rest.minus(use);
+        }
+        items.push({ journalId: r.journalId, period: r.rentPeriod, date, due: fmtDate(r.dueDate) ?? date, amount: a, rest });
+        accrued = accrued.plus(a);
+      } else if (a.lt(0)) {
+        let pay = a.abs();
+        collected = collected.plus(pay);
+        for (const it of items) {
+          if (pay.isZero()) break;
+          const use = core.Decimal.min(it.rest, pay);
+          it.rest = it.rest.minus(use);
+          pay = pay.minus(use);
+        }
+        advance = advance.plus(pay);
+      }
+    }
+    // Ters çevrilen kayıt ve ters kaydı birlikte hesap dışıdır (net etkisi sıfır)
+    const live = items;
+    let overdue = core.money(0);
+    let oldest: number | null = null;
+    for (const it of live) {
+      if (it.rest.gt(0) && it.due < today) {
+        overdue = overdue.plus(it.rest);
+        const d = core.daysBetween(it.due, today);
+        if (oldest === null || d > oldest) oldest = d;
+      }
+    }
+    out.set(id, { items: live, accrued, collected, overdue, oldestOverdueDays: oldest });
+  }
+  return out;
+}
+
+
 /**
  * Kira takibi. Aldığımız kira: sözleşme → aylık tahakkuk (gelir + kiracıdan alacak) → tahsilat (kısmi olabilir).
  * Tahsilat en eski açık tahakkuka uygulanır (FIFO). Ödediğimiz kira: "İşyeri kirası (ödenen)" masraf kartları.
@@ -67,7 +122,7 @@ export class LeasesController {
       const leases = (await tx.leaseContract.findMany({ orderBy: { startDate: 'asc' } })).filter((l) => canSeeBusiness(ctx.scope, l.businessId));
       const props = await tx.property.findMany({ where: { id: { in: leases.map((l) => l.propertyId) } } });
       const cps = await tx.counterparty.findMany({ where: { id: { in: leases.map((l) => l.counterpartyId).filter(Boolean) as string[] } }, select: { id: true, name: true } });
-      const ledger = await this.accruals(tx, leases.map((l) => l.id), core.todayInTz());
+      const ledger = await leaseAccruals(tx, leases.map((l) => l.id), core.todayInTz());
       return leases.map((l) => {
         const s = ledger.get(l.id);
         return {
@@ -137,7 +192,7 @@ export class LeasesController {
     return this.db.tx(ctx, async (tx) => {
       const all = (await tx.leaseContract.findMany({ orderBy: { startDate: 'asc' } })).filter((l) => canSeeBusiness(ctx.scope, l.businessId) && (!f.businessId || l.businessId === f.businessId));
       const props = await tx.property.findMany({ where: { id: { in: all.map((l) => l.propertyId) } } });
-      const ledger = await this.accruals(tx, all.map((l) => l.id), today);
+      const ledger = await leaseAccruals(tx, all.map((l) => l.id), today);
       const collectedInMonth = await tx.$queryRaw<{ leaseId: string; amount: core.Decimal }[]>`
         SELECT j."leaseId", -SUM(l.amount) AS amount FROM journal j JOIN journal_line l ON l."journalId" = j.id AND l."tenantId" = j."tenantId"
         WHERE j."leaseId" = ANY(${all.map((l) => l.id)}::uuid[]) AND l.kind = 'RECEIVABLE' AND l.amount < 0 AND j.type <> 'RENT_ACCRUAL' AND j."reversedById" IS NULL AND j."reversalOfId" IS NULL
@@ -264,60 +319,6 @@ export class LeasesController {
     const date = due < start ? start : due;
     const draft = core.rentAccrual({ businessId: l.businessId, activityId: l.activityId, date, amount: amt });
     return this.ledger.post(tx, ctx, draft, { idempotencyKey: key, leaseId: l.id, rentPeriod: period, counterpartyId: l.counterpartyId, dueDate: date, memo: `${period} kira tahakkuku`, allocation: 'CENTER' });
-  }
-
-  /** Sözleşme başına tahakkuklar ve FIFO ile kalan tutarlar */
-  private async accruals(tx: Tx, leaseIds: string[], today: string) {
-    const out = new Map<string, { items: Accrual[]; accrued: core.Decimal; collected: core.Decimal; overdue: core.Decimal; oldestOverdueDays: number | null }>();
-    if (!leaseIds.length) return out;
-    const rows = await tx.$queryRaw<{ leaseId: string; journalId: string; type: string; rentPeriod: string | null; date: Date; dueDate: Date | null; amount: core.Decimal }[]>`
-      SELECT j."leaseId", j.id AS "journalId", j.type, j."rentPeriod", j.date, j."dueDate", SUM(l.amount) AS amount
-      FROM journal j JOIN journal_line l ON l."journalId" = j.id AND l."tenantId" = j."tenantId"
-      WHERE j."leaseId" = ANY(${leaseIds}::uuid[]) AND l.kind = 'RECEIVABLE' AND j."reversedById" IS NULL AND j."reversalOfId" IS NULL
-      GROUP BY j."leaseId", j.id, j.type, j."rentPeriod", j.date, j."dueDate"
-      ORDER BY j.date, j."createdAt"`;
-    for (const id of leaseIds) {
-      const mine = rows.filter((r) => r.leaseId === id);
-      const items: Accrual[] = [];
-      let accrued = core.money(0), collected = core.money(0), advance = core.money(0);
-      for (const r of mine) {
-        const a = core.money(r.amount.toString());
-        if (a.gt(0)) {
-          const date = fmtDate(r.date)!;
-          let rest = a;
-          if (advance.gt(0)) {
-            const use = core.Decimal.min(advance, rest);
-            advance = advance.minus(use);
-            rest = rest.minus(use);
-          }
-          items.push({ journalId: r.journalId, period: r.rentPeriod, date, due: fmtDate(r.dueDate) ?? date, amount: a, rest });
-          accrued = accrued.plus(a);
-        } else if (a.lt(0)) {
-          let pay = a.abs();
-          collected = collected.plus(pay);
-          for (const it of items) {
-            if (pay.isZero()) break;
-            const use = core.Decimal.min(it.rest, pay);
-            it.rest = it.rest.minus(use);
-            pay = pay.minus(use);
-          }
-          advance = advance.plus(pay);
-        }
-      }
-      // Ters çevrilen kayıt ve ters kaydı birlikte hesap dışıdır (net etkisi sıfır)
-      const live = items;
-      let overdue = core.money(0);
-      let oldest: number | null = null;
-      for (const it of live) {
-        if (it.rest.gt(0) && it.due < today) {
-          overdue = overdue.plus(it.rest);
-          const d = core.daysBetween(it.due, today);
-          if (oldest === null || d > oldest) oldest = d;
-        }
-      }
-      out.set(id, { items: live, accrued, collected, overdue, oldestOverdueDays: oldest });
-    }
-    return out;
   }
 
   private async lease(tx: Tx, ctx: AuthContext, id: string) {

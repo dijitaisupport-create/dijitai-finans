@@ -9,7 +9,7 @@ import { bizName, useMeta } from '@/components/shell/meta';
 
 interface Q {
   items: { id: string; kind: string; title: string; amount: string | null; businessId: string | null; refType: string | null; refId: string | null; createdAt: string; assignedTo: string | null; assignedToId: string | null }[];
-  checks: { kind: string; title: string; amount: string | null; businessId: string }[];
+  checks: { kind: string; title: string; amount: string | null; businessId: string; href?: string }[];
   assignees: { id: string; name: string }[];
 }
 interface Count { id: string; account: string; businessId: string; date: string; expected: string; counted: string; difference: string; journalId: string | null }
@@ -57,7 +57,7 @@ export default function ReconPage() {
         <Card title="Otomatik kontroller" subtitle="Her açılışta yeniden hesaplanır. Belirsiz farklar gizlenmez.">
           {q.data ? (q.data.checks.length ? (
             <ul style={{ margin: 0, paddingLeft: 18 }} className="stack">
-              {q.data.checks.map((c, i) => <li key={i}><StatusBadge tone="warning">{REVIEW_LABEL[c.kind] ?? c.kind}</StatusBadge> {bizName(meta, c.businessId)}: {c.title} {c.amount ? <strong><Money value={c.amount} /></strong> : null}</li>)}
+              {q.data.checks.map((c, i) => <li key={i}><StatusBadge tone="warning">{REVIEW_LABEL[c.kind] ?? c.kind}</StatusBadge> {bizName(meta, c.businessId)}: {c.title} {c.amount ? <strong><Money value={c.amount} /></strong> : null}{c.href ? <> · <Link href={c.href}>Aç</Link></> : null}</li>)}
             </ul>
           ) : <EmptyState title="Kontroller temiz" reason="Bekleyen eski POS, grup içi fark veya güncel olmayan kaynak yok." />) : <Loading />}
         </Card>

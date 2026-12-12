@@ -1,6 +1,6 @@
 import { Body, Controller, Get, NotFoundException, Param, Post, Put } from '@nestjs/common';
 import { z } from 'zod';
-import { PrismaService } from '../common/prisma.service';
+import { PrismaService, Tx } from '../common/prisma.service';
 import { DomainError } from '../common/errors';
 import { uuid } from '../common/validate';
 import { Auth, Roles, RequirePermission } from '../auth/decorators';
@@ -17,7 +17,14 @@ const CreateDto = z.object({
   permissions: z.array(PermissionEnum).default([]),
   scopes: z.array(ScopeEntry).default([]),
 });
-const UpdateDto = z.object({ permissions: z.array(PermissionEnum).optional(), scopes: z.array(ScopeEntry).optional(), status: z.enum(['ACTIVE', 'DISABLED']).optional() });
+const UpdateDto = z.object({
+  name: z.string().trim().min(2).max(80).optional(),
+  role: z.enum(['CENTER_ADMIN', 'FINANCE_STAFF']).optional(),
+  permissions: z.array(PermissionEnum).optional(),
+  scopes: z.array(ScopeEntry).optional(),
+  status: z.enum(['ACTIVE', 'DISABLED']).optional(),
+});
+const PasswordDto = z.object({ password: z.string().min(10, 'Parola en az 10 karakter').max(200) });
 
 /** Kullanıcı ve yetki yönetimi. Kapsam/izin değişince scopeVersion artar ve eski oturumlar düşer. */
 @Controller('kullanicilar')
@@ -48,6 +55,8 @@ export class UsersController {
     const dto = CreateDto.parse(body);
     if (dto.role === 'OWNER' && dto.permissions.length) throw new DomainError('Patron rolüne işlem izni verilemez', 'OWNER_NO_PERMISSIONS');
     return this.db.tx(ctx, async (tx) => {
+      await this.checkScopes(tx, dto.scopes);
+      if (await tx.user.findUnique({ where: { email: dto.email.toLowerCase() }, select: { id: true } })) throw new DomainError('Bu e-posta ile bir hesap zaten var', 'EMAIL_TAKEN', 409);
       const passwordHash = await hashPassword(dto.password);
       const u = await tx.user.create({ data: { tenantId: ctx.tenantId, email: dto.email.toLowerCase(), name: dto.name, role: dto.role, passwordHash, permissions: dto.permissions, scopes: { create: dto.scopes.map((s) => ({ businessId: s.businessId ?? null, branchId: s.branchId ?? null })) } } });
       await tx.auditLog.create({ data: { tenantId: ctx.tenantId, userId: ctx.userId, action: 'user.create', entity: 'user', entityId: u.id, data: { role: dto.role, scopes: dto.scopes.length } } });
@@ -65,13 +74,45 @@ export class UsersController {
       const u = await tx.user.findUnique({ where: { id } });
       if (!u) throw new NotFoundException({ message: 'Kullanıcı bulunamadı', code: 'NOT_FOUND' });
       if (u.role === 'OWNER' && dto.permissions?.length) throw new DomainError('Patron rolüne işlem izni verilemez', 'OWNER_NO_PERMISSIONS');
+      if (dto.role && u.role === 'OWNER') throw new DomainError('Patron hesabının rolü değiştirilemez; gerekirse yeni hesap açın', 'OWNER_ROLE_FIXED');
+      if (dto.scopes) await this.checkScopes(tx, dto.scopes);
+      // Kendini kilitleme ve son yöneticiyi kaybetme koruması (merkez yöneticisi rol gereği tüm izinlere sahiptir)
+      const stillAdmin = (dto.role ?? u.role) === 'CENTER_ADMIN' && (dto.status ?? u.status) === 'ACTIVE';
+      if (id === ctx.userId && !stillAdmin) throw new DomainError('Kendi yönetici rolünüzü kaldıramaz veya hesabınızı kapatamazsınız', 'SELF_LOCKOUT');
+      if (!stillAdmin && u.role === 'CENTER_ADMIN' && u.status === 'ACTIVE') {
+        const others = await tx.user.count({ where: { id: { not: id }, role: 'CENTER_ADMIN', status: 'ACTIVE' } });
+        if (!others) throw new DomainError('En az bir etkin merkez yöneticisi kalmalı', 'LAST_ADMIN');
+      }
       if (dto.scopes) {
         await tx.userScope.deleteMany({ where: { userId: id } });
         await tx.userScope.createMany({ data: dto.scopes.map((s) => ({ tenantId: ctx.tenantId, userId: id, businessId: s.businessId ?? null, branchId: s.branchId ?? null })) });
       }
-      await tx.user.update({ where: { id }, data: { permissions: dto.permissions ?? undefined, status: dto.status ?? undefined, scopeVersion: { increment: 1 } } });
+      await tx.user.update({ where: { id }, data: { name: dto.name, role: dto.role, permissions: dto.permissions ?? undefined, status: dto.status ?? undefined, scopeVersion: { increment: 1 } } });
       await tx.auditLog.create({ data: { tenantId: ctx.tenantId, userId: ctx.userId, action: 'user.update', entity: 'user', entityId: id, data: dto } });
       return { ok: true };
     });
+  }
+
+  /** Yönetici geçici parola belirler; kullanıcının açık oturumları kapanır. Parola günlüklere yazılmaz. */
+  @Roles('CENTER_ADMIN')
+  @RequirePermission('manage_users')
+  @Put(':id/parola')
+  resetPassword(@Auth() ctx: AuthContext, @Param('id') id: string, @Body() body: unknown) {
+    uuid.parse(id);
+    const { password } = PasswordDto.parse(body);
+    return this.db.tx(ctx, async (tx) => {
+      const u = await tx.user.findUnique({ where: { id } });
+      if (!u) throw new NotFoundException({ message: 'Kullanıcı bulunamadı', code: 'NOT_FOUND' });
+      await tx.user.update({ where: { id }, data: { passwordHash: await hashPassword(password), scopeVersion: { increment: 1 } } });
+      await tx.auditLog.create({ data: { tenantId: ctx.tenantId, userId: ctx.userId, action: 'user.password_reset', entity: 'user', entityId: id } });
+      return { ok: true };
+    });
+  }
+
+  private async checkScopes(tx: Tx, scopes: { businessId?: string; branchId?: string }[]) {
+    const bIds = scopes.map((s) => s.businessId).filter(Boolean) as string[];
+    const brIds = scopes.map((s) => s.branchId).filter(Boolean) as string[];
+    if (bIds.length && (await tx.business.count({ where: { id: { in: bIds } } })) !== new Set(bIds).size) throw new DomainError('İşletme bulunamadı', 'INVALID_REFERENCE');
+    if (brIds.length && (await tx.branch.count({ where: { id: { in: brIds } } })) !== new Set(brIds).size) throw new DomainError('Şube bulunamadı', 'INVALID_REFERENCE');
   }
 }

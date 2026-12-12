@@ -32,6 +32,7 @@ const NAV: { group: string; items: { href: string; label: string; adminOnly?: bo
     { href: '/cariler', label: 'Cariler' },
     { href: '/personel', label: 'Personel' },
     { href: '/gider-kalemleri', label: 'Gider kalemleri' },
+    { href: '/kullanicilar', label: 'Kullanıcılar', adminOnly: true },
   ] },
 ];
 

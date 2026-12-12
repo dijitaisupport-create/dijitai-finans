@@ -41,4 +41,5 @@ export const ROLE_LABEL: Record<string, string> = { CENTER_ADMIN: 'Merkez yönet
 export const REVIEW_LABEL: Record<string, string> = {
   CASH_COUNT_DIFF: 'Kasa sayım farkı', INTERCO_UNVERIFIED: 'Doğrulanmamış grup içi transfer', IMPORT_ERRORS: 'Aktarım hatası', INTERCO_STOCK: 'İşletmeler arası sevk',
   POS_UNSETTLED: 'Bankaya geçmemiş POS', INTERCO_MISMATCH: 'Grup içi fark', SOURCE_STALE: 'Güncel olmayan kaynak',
+  RENT_OVERDUE: 'Geciken kira', RENT_NOT_ACCRUED: 'Tahakkuk edilmemiş kira', EXPENSE_OVERDUE: 'Girilmemiş masraf', EINVOICE_PENDING: 'Bekleyen e-Fatura',
 };

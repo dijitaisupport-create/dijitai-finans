@@ -109,6 +109,10 @@ describe('Kira takibi', () => {
     const other = await login(app, `yonetici@${t2.slug}.test`);
     expect((await other.post(`/api/kiralar/${lease.id}/tahakkuk`).send({ period: '2026-11', idempotencyKey: key() })).status).toBe(404);
     await a.post(`/api/kiralar/${lease.id}/tahakkuk`).send({ period: '2026-11', idempotencyKey: key() });
+    // Geciken kira kontrol listesine düşer; kapsam dışı kullanıcı görmez
+    const q = (await a.get('/api/mutabakat/kuyruk')).body.checks as { kind: string; title: string; amount: string }[];
+    expect(q.find((c) => c.kind === 'RENT_OVERDUE' && c.title.startsWith('Test Kiracı'))?.amount).toBe('30000.00');
+    expect(((await f2.get('/api/mutabakat/kuyruk')).body.checks as { title: string }[]).some((c) => c.title.startsWith('Test Kiracı'))).toBe(false);
     expect((await a.post(`/api/kiralar/${lease.id}/tahsilat`).send({ date: '2026-11-10', amount: '100', accountId: bankOf(t, t.businesses.B), idempotencyKey: key() })).body.code).toBe('ACCOUNT_BUSINESS');
   });
 });

@@ -1,0 +1,171 @@
+'use client';
+import { FormEvent, useState } from 'react';
+import { api } from '@/lib/api';
+import { useApi, useSubmit, type Me } from '@/lib/hooks';
+import { ROLE_LABEL } from '@/lib/format';
+import { Alert, Button, Card, Dialog, EmptyState, ErrorState, Field, Loading, PageHeader, ProcedureNote, StatusBadge, useConfirm } from '@/components/ui';
+import { bizName, branchName, useMeta } from '@/components/shell/meta';
+
+type Role = 'CENTER_ADMIN' | 'FINANCE_STAFF' | 'OWNER';
+type Perm = 'approve' | 'payroll' | 'import' | 'period_close' | 'manage_users';
+interface User { id: string; name: string; email: string; role: Role; status: 'ACTIVE' | 'DISABLED'; permissions: Perm[]; scopes: { businessId: string | null; branchId: string | null }[] }
+
+const PERMS: { id: Perm; label: string; hint: string }[] = [
+  { id: 'import', label: 'İçe aktarma', hint: 'CSV/Excel ve e-Fatura yükleme, onaylı aktarım' },
+  { id: 'approve', label: 'Onay', hint: 'Grup içi transfer doğrulama, inceleme kapatma' },
+  { id: 'payroll', label: 'Bordro', hint: 'Maaş tutarlarını görme, personel kartı, maaş ödemesi' },
+  { id: 'period_close', label: 'Dönem kapanışı', hint: 'Ayı kilitleme' },
+];
+const PERM_LABEL = Object.fromEntries(PERMS.map((p) => [p.id, p.label])) as Record<Perm, string>;
+
+export default function UsersPage() {
+  const meta = useMeta();
+  const me = useApi<Me>('/auth/ben');
+  const canManage = meta.role === 'CENTER_ADMIN' && meta.permissions.includes('manage_users');
+  const users = useApi<User[]>(canManage ? '/kullanicilar' : null);
+  const [editing, setEditing] = useState<User | 'new' | null>(null);
+  const [resetting, setResetting] = useState<User | null>(null);
+  const [confirmEl, confirm] = useConfirm();
+  const toggle = useSubmit(async (u: User) => {
+    await api(`/kullanicilar/${u.id}`, { method: 'PUT', json: { status: u.status === 'ACTIVE' ? 'DISABLED' : 'ACTIVE' } });
+    await users.reload();
+  });
+  const scopeText = (u: User) => {
+    if (!u.scopes.length) return u.role === 'CENTER_ADMIN' ? 'Tüm grup' : 'Kapsam yok (hesap kapalı)';
+    return u.scopes.map((s) => (s.branchId ? branchName(meta, s.branchId) : bizName(meta, s.businessId))).join(', ');
+  };
+  if (!canManage) {
+    return (
+      <>
+        <PageHeader title="Kullanıcılar" description="Hesaplar, roller ve yetkiler." />
+        <Alert tone="warning" title="Bu sayfa için yetkiniz yok">Kullanıcı yönetimi merkez yöneticisinin “Kullanıcı yönetimi” iznini gerektirir.</Alert>
+      </>
+    );
+  }
+  return (
+    <>
+      <PageHeader title="Kullanıcılar" description="Merkez ekibi ve patron hesapları, görebilecekleri işletmeler ve ek izinler. Ortak parola kullanmayın; herkesin kendi hesabı olsun." actions={<Button variant="primary" onClick={() => setEditing('new')}>Kullanıcı ekle</Button>} />
+      <ProcedureNote>
+        <ul>
+          <li><strong>Merkez yöneticisi</strong> tüm grubu (ya da seçilen işletmeleri) görür, tanım ve onay yapar. <strong>Finans çalışanı</strong> yalnız atandığı işletme/şubelerde giriş ve aktarım yapar. <strong>Patron</strong> yalnız izin verilen işletmelerin toplu özetini görür.</li>
+          <li>Kapsamı seçilmemiş finans çalışanı ve patron hesabı kapalı kalır. Patrona işlem izni verilemez.</li>
+          <li>Rol, kapsam veya izin değişince kişinin açık oturumu kapanır; yeniden giriş yapınca yeni yetkiyle devam eder. Hesap silinmez, kapatılır.</li>
+        </ul>
+      </ProcedureNote>
+      <Card title="Hesaplar">
+        <ErrorState error={users.error ?? toggle.error} onRetry={users.reload} />
+        {users.loading && !users.data ? <Loading /> : null}
+        {users.data && !users.data.length ? <EmptyState title="Henüz kullanıcı yok" reason="Finans çalışanları ve patron için hesap açın." /> : null}
+        {users.data?.length ? (
+          <div className="dj-table-wrap">
+            <table className="dj-table">
+              <thead><tr><th>Kişi</th><th>Rol</th><th>Kapsam</th><th>Ek izinler</th><th><span className="sr-only">İşlem</span></th></tr></thead>
+              <tbody>
+                {users.data.map((u) => {
+                  const self = u.id === me.data?.user.id;
+                  return (
+                    <tr key={u.id}>
+                      <td><strong>{u.name}</strong>{self ? <span className="muted"> (siz)</span> : null} {u.status === 'DISABLED' ? <StatusBadge tone="neutral">Kapalı</StatusBadge> : null}<div className="muted" style={{ fontSize: 12, overflowWrap: 'anywhere' }}>{u.email}</div></td>
+                      <td>{ROLE_LABEL[u.role]}</td>
+                      <td style={{ maxWidth: 260 }}>{!u.scopes.length && u.role !== 'CENTER_ADMIN' ? <StatusBadge tone="warning">Kapsam yok, hesap kapalı</StatusBadge> : scopeText(u)}</td>
+                      <td>{u.role === 'OWNER' ? <span className="muted">Yalnız özet</span> : u.role === 'CENTER_ADMIN' ? 'Tüm izinler' : ['İçe aktarma', ...u.permissions.filter((p) => p !== 'import' && PERM_LABEL[p]).map((p) => PERM_LABEL[p])].join(', ')}</td>
+                      <td><div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+                        <Button size="sm" onClick={() => setEditing(u)}>Düzenle</Button>
+                        <Button size="sm" variant="ghost" onClick={() => setResetting(u)}>Parola belirle</Button>
+                        {!self ? <Button size="sm" variant="ghost" busy={toggle.busy} onClick={async () => {
+                          if (u.status === 'DISABLED' || await confirm({ title: 'Hesabı kapat', confirmLabel: 'Hesabı kapat', message: <p style={{ margin: 0 }}><strong>{u.name}</strong> artık giriş yapamaz, açık oturumu kapanır. Geçmiş kayıtları değişmez.</p>, undo: 'Aynı satırdan “Hesabı aç” ile geri alabilirsiniz.' })) void toggle.run(u);
+                        }}>{u.status === 'ACTIVE' ? 'Hesabı kapat' : 'Hesabı aç'}</Button> : null}
+                      </div></td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        ) : null}
+      </Card>
+      <Dialog open={!!editing} onClose={() => setEditing(null)} title={editing === 'new' ? 'Kullanıcı ekle' : 'Kullanıcıyı düzenle'}>
+        {editing ? <UserForm user={editing === 'new' ? null : editing} self={editing !== 'new' && editing.id === me.data?.user.id} onDone={async () => { setEditing(null); await users.reload(); }} /> : null}
+      </Dialog>
+      <Dialog open={!!resetting} onClose={() => setResetting(null)} title={resetting ? `Parola belirle · ${resetting.name}` : ''}>
+        {resetting ? <PasswordForm user={resetting} onDone={() => setResetting(null)} /> : null}
+      </Dialog>
+      {confirmEl}
+    </>
+  );
+}
+
+function UserForm({ user, self, onDone }: { user: User | null; self: boolean; onDone: () => Promise<void> }) {
+  const meta = useMeta();
+  const [name, setName] = useState(user?.name ?? '');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [role, setRole] = useState<Role>(user?.role ?? 'FINANCE_STAFF');
+  const [perms, setPerms] = useState<Perm[]>(user?.permissions ?? []);
+  const [biz, setBiz] = useState<string[]>(user ? (user.scopes.map((s) => s.businessId).filter(Boolean) as string[]) : []);
+  const branchScopes = user?.scopes.filter((s) => s.branchId) ?? [];
+  const owner = role === 'OWNER';
+  const save = useSubmit(async () => {
+    const scopes = [...biz.map((businessId) => ({ businessId })), ...branchScopes.map((s) => ({ branchId: s.branchId! }))];
+    const permissions = role === 'FINANCE_STAFF' ? perms.filter((p) => p !== 'manage_users') : [];
+    if (user) await api(`/kullanicilar/${user.id}`, { method: 'PUT', json: { name, ...(user.role !== 'OWNER' && role !== user.role ? { role } : {}), permissions, scopes } });
+    else await api('/kullanicilar', { method: 'POST', json: { name, email, password, role, permissions, scopes } });
+    await onDone();
+  });
+  const togglePerm = (p: Perm) => setPerms((x) => (x.includes(p) ? x.filter((y) => y !== p) : [...x, p]));
+  const toggleBiz = (id: string) => setBiz((x) => (x.includes(id) ? x.filter((y) => y !== id) : [...x, id]));
+  return (
+    <form className="dj-form" onSubmit={(e: FormEvent) => { e.preventDefault(); void save.run(); }}>
+      <Field label="Ad soyad">{(id) => <input id={id} value={name} onChange={(e) => setName(e.target.value)} required minLength={2} maxLength={80} />}</Field>
+      {!user ? <Field label="E-posta" hint="Giriş adı olarak kullanılır">{(id) => <input id={id} type="email" value={email} onChange={(e) => setEmail(e.target.value)} required autoComplete="off" />}</Field> : null}
+      <Field label="Rol" hint={user?.role === 'OWNER' ? 'Patron hesabının rolü değiştirilemez' : undefined}>{(id) => (
+        <select id={id} value={role} disabled={user?.role === 'OWNER' || self} onChange={(e) => { const r = e.target.value as Role; setRole(r); if (r === 'OWNER') setPerms([]); }}>
+          <option value="FINANCE_STAFF">Finans çalışanı</option>
+          <option value="CENTER_ADMIN">Merkez yöneticisi</option>
+          {!user || user.role === 'OWNER' ? <option value="OWNER">Patron (yalnız özet)</option> : null}
+        </select>
+      )}</Field>
+      {!user ? <Field label="Geçici parola" hint="En az 10 karakter. Kişiye güvenli yoldan iletin, ilk girişte değiştirsin.">{(id) => <input id={id} type="password" value={password} onChange={(e) => setPassword(e.target.value)} required minLength={10} autoComplete="new-password" />}</Field> : null}
+      <fieldset style={{ gridColumn: '1 / -1', border: 0, padding: 0, margin: 0 }}>
+        <legend style={{ fontWeight: 600, marginBottom: 6 }}>Görebileceği işletmeler</legend>
+        <p className="muted" style={{ margin: '0 0 6px', fontSize: 13 }}>{role === 'CENTER_ADMIN' ? 'Hiçbiri seçilmezse tüm grubu görür.' : 'En az birini seçin; seçilmezse hesap kapalı kalır.'}</p>
+        <div className="row" style={{ gap: 12, flexWrap: 'wrap' }}>
+          {meta.businesses.map((b) => <label key={b.id} style={{ display: 'flex', gap: 6, alignItems: 'center', minHeight: 44 }}><input type="checkbox" checked={biz.includes(b.id)} onChange={() => toggleBiz(b.id)} /> {b.name}</label>)}
+        </div>
+        {branchScopes.length ? <p className="muted" style={{ margin: '6px 0 0', fontSize: 13 }}>Ayrıca şube kapsamı: {branchScopes.map((s) => branchName(meta, s.branchId)).join(', ')}</p> : null}
+      </fieldset>
+      {role === 'FINANCE_STAFF' ? (
+        <fieldset style={{ gridColumn: '1 / -1', border: 0, padding: 0, margin: 0 }}>
+          <legend style={{ fontWeight: 600, marginBottom: 6 }}>Ek izinler</legend>
+          <div className="stack" style={{ gap: 4 }}>
+            {PERMS.map((p) => (
+              <label key={p.id} style={{ display: 'flex', gap: 8, alignItems: 'flex-start', minHeight: 32 }}>
+                <input type="checkbox" checked={p.id === 'import' || perms.includes(p.id)} disabled={p.id === 'import'} onChange={() => togglePerm(p.id)} />
+                <span><strong>{p.label}</strong> <span className="muted" style={{ fontSize: 13 }}>· {p.hint}{p.id === 'import' ? ' (finans çalışanında her zaman açık)' : ''}</span></span>
+              </label>
+            ))}
+          </div>
+        </fieldset>
+      ) : <p className="muted" style={{ gridColumn: '1 / -1', margin: 0 }}>{owner ? 'Patron yalnız Patron Özeti’ni görür; işlem izni verilemez.' : 'Merkez yöneticisi rol gereği tüm izinlere sahiptir (onay, bordro, dönem kapanışı, kullanıcı yönetimi).'}</p>}
+      {save.error ? <div style={{ gridColumn: '1 / -1' }}><Alert tone="critical" title="Kaydedilemedi">{save.error.message}</Alert></div> : null}
+      <div className="dj-form-actions"><Button variant="primary" type="submit" busy={save.busy} disabled={name.trim().length < 2 || (!user && (!email || password.length < 10))}>{user ? 'Değişiklikleri kaydet' : 'Hesabı aç'}</Button></div>
+    </form>
+  );
+}
+
+function PasswordForm({ user, onDone }: { user: User; onDone: () => void }) {
+  const [password, setPassword] = useState('');
+  const [done, setDone] = useState(false);
+  const save = useSubmit(async () => {
+    await api(`/kullanicilar/${user.id}/parola`, { method: 'PUT', json: { password } });
+    setDone(true);
+  });
+  if (done) return <div className="stack"><Alert tone="good" title="Parola değiştirildi">{user.name} kişisinin açık oturumları kapandı. Yeni parolayı kişiye güvenli yoldan iletin.</Alert><div><Button onClick={onDone}>Kapat</Button></div></div>;
+  return (
+    <form className="dj-form" onSubmit={(e: FormEvent) => { e.preventDefault(); void save.run(); }}>
+      <Field label="Yeni geçici parola" hint="En az 10 karakter">{(id) => <input id={id} type="password" value={password} onChange={(e) => setPassword(e.target.value)} required minLength={10} autoComplete="new-password" />}</Field>
+      {save.error ? <div style={{ gridColumn: '1 / -1' }}><Alert tone="critical" title="Değiştirilemedi">{save.error.message}</Alert></div> : null}
+      <div className="dj-form-actions"><Button variant="primary" type="submit" busy={save.busy} disabled={password.length < 10}>Parolayı kaydet</Button></div>
+    </form>
+  );
+}

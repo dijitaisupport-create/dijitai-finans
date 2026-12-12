@@ -147,3 +147,8 @@ Geliştirme veritabanı: `pnpm --filter @dijitai-finans/api db:reset-dev` (yaln�
 - Test: API 54/54 (yeni: kira 3, personel 2), Playwright 30/30 masaüstü + mobil, tip ve lint temiz.
 - Sıradaki: avans/kesinti, kira artış kuralı, gecikmiş kira ve masrafların inceleme kuyruğuna düşmesi.
 
+### 2026-12-12 — Kullanıcı yönetimi ekranı ve gecikme kontrolleri
+- `/kullanicilar` ekranı: liste, hesap aç, ad/rol/kapsam/ek izin düzenle, geçici parola belirle (oturumlar kapanır), hesabı kapat/aç. API: kendi yöneticiliğini kaldırma/kapatma reddi (SELF_LOCKOUT), son etkin merkez yöneticisi korunur (LAST_ADMIN), patron rolü sabit, aynı e-posta 409, geçersiz kapsam reddi, `PUT /kullanicilar/:id/parola`.
+- Kontrol ve mutabakat listesine anlık kontroller: geciken kira, vadesi geçip tahakkuk edilmemiş kira, girilmemiş masraf (bu ay + geçen ay), 3 günden uzun bekleyen e-Fatura; ilgili ekrana bağlantı.
+- Test: API 55/55, Playwright 32/32, tip ve lint temiz.
+

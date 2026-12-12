@@ -6,6 +6,7 @@ import { DomainError } from '../common/errors';
 import { dateOf, fmtDate, isoDate, uuid } from '../common/validate';
 import { Auth, CenterStaff } from '../auth/decorators';
 import { AuthContext, canSeeBusiness, inScope, scopeFilter } from '../auth/context';
+import { leaseAccruals } from '../leases/leases.controller';
 import { LedgerService } from '../ledger/ledger.service';
 import { accountBalance } from '../accounts/accounts.controller';
 
@@ -16,6 +17,8 @@ const CountDto = z.object({
 });
 
 /** Gün sonu kasa sayımı, POS kontrolü ve inceleme kuyruğu */
+interface Check { kind: string; title: string; amount: string | null; businessId: string; href?: string }
+
 @Controller('mutabakat')
 export class ReconciliationController {
   constructor(
@@ -86,6 +89,33 @@ export class ReconciliationController {
       const sources = await tx.dataSource.findMany();
       const yesterday = new Date(dateOf(today).getTime() - 86400000);
       const stale = sources.filter((s) => canSeeBusiness(ctx.scope, s.businessId) && (!s.coveredThrough || s.coveredThrough < yesterday));
+      // Kira: gecikmiş tahsilat ve vadesi geçtiği halde tahakkuk edilmemiş bu ay
+      const month = today.slice(0, 7);
+      const leases = (await tx.leaseContract.findMany({ where: { active: true } })).filter((l) => canSeeBusiness(ctx.scope, l.businessId));
+      const rent = await leaseAccruals(tx, leases.map((l) => l.id), today);
+      const rentChecks = leases.flatMap((l) => {
+        const r = rent.get(l.id);
+        const out: Check[] = [];
+        if (r && r.overdue.gt(0)) out.push({ kind: 'RENT_OVERDUE', title: `${l.lesseeName}: tahsil edilmemiş kira${r.oldestOverdueDays ? `, en eskisi ${r.oldestOverdueDays} gün gecikmede` : ''}`, amount: r.overdue.toFixed(2), businessId: l.businessId, href: '/kiralar' });
+        const due = `${month}-${String(l.dueDay).padStart(2, '0')}`;
+        const inTerm = fmtDate(l.startDate)! <= due && (!l.endDate || fmtDate(l.endDate)! >= due);
+        if (inTerm && due < today && !r?.items.some((a) => a.period === month)) out.push({ kind: 'RENT_NOT_ACCRUED', title: `${l.lesseeName}: ${month} kirası tahakkuk edilmedi (vade ${due})`, amount: l.monthlyRent.toFixed(2), businessId: l.businessId, href: '/kiralar' });
+        return out;
+      });
+      // Masraf kartı: bu ay ve geçen ay vadesi geçmiş, kaydedilmemiş
+      const prev = (() => { const [y, m] = month.split('-').map(Number); const d = new Date(Date.UTC(y, m - 2, 1)); return d.toISOString().slice(0, 7); })();
+      const cards = (await tx.recurringExpense.findMany({ where: { active: true } })).filter((c) => inScope(ctx.scope, c.businessId, c.branchId));
+      const recorded = cards.length ? await tx.journal.findMany({ where: { recurringExpenseId: { in: cards.map((c) => c.id) }, recurringPeriod: { in: [prev, month] }, reversedById: null, reversalOfId: null }, select: { recurringExpenseId: true, recurringPeriod: true } }) : [];
+      const expenseChecks: Check[] = [];
+      for (const c of cards) for (const p of [prev, month]) {
+        if (!core.isDueInMonth(c, p)) continue;
+        const due = core.dueDateOf(c, p);
+        if (due >= today || recorded.some((r) => r.recurringExpenseId === c.id && r.recurringPeriod === p)) continue;
+        expenseChecks.push({ kind: 'EXPENSE_OVERDUE', title: `${c.name}: ${p} faturası girilmedi (vade ${due})`, amount: c.amount?.toFixed(2) ?? null, businessId: c.businessId, href: '/masraf-kartlari' });
+      }
+      // e-Fatura: 3 günden uzun süredir bekleyen
+      const pendingInv = await tx.eInvoice.groupBy({ by: ['businessId'], where: { status: 'PENDING', createdAt: { lt: new Date(Date.now() - 3 * 86400000) } }, _count: { _all: true }, _sum: { payable: true } });
+      const invoiceChecks: Check[] = pendingInv.filter((g) => canSeeBusiness(ctx.scope, g.businessId)).map((g) => ({ kind: 'EINVOICE_PENDING', title: `${g._count._all} e-Fatura 3 günden uzun süredir onay bekliyor`, amount: g._sum.payable?.toFixed(2) ?? null, businessId: g.businessId, href: '/e-fatura' }));
       return {
         items: items
           .filter((i) => !i.businessId || inScope(ctx.scope, i.businessId, i.branchId))
@@ -94,6 +124,9 @@ export class ReconciliationController {
           ...posOld.map((p) => ({ kind: 'POS_UNSETTLED', title: `${p.name}: ${fmtDate(p.oldest)} tarihinden beri bankaya geçmemiş POS`, amount: core.money(p.balance).toFixed(2), businessId: p.businessId })),
           ...[...pairs.entries()].filter(([, v]) => !v.isZero()).map(([k, v]) => ({ kind: 'INTERCO_MISMATCH', title: 'Grup içi cari bakiyeler eşleşmiyor', amount: v.toFixed(2), businessId: k.split('|')[0] })),
           ...stale.map((s) => ({ kind: 'SOURCE_STALE', title: `${s.name}: ${s.coveredThrough ? `${fmtDate(s.coveredThrough)} sonrası veri yok` : 'hiç veri alınmadı'}`, amount: null, businessId: s.businessId })),
+          ...rentChecks,
+          ...expenseChecks,
+          ...invoiceChecks,
         ],
         assignees: users,
       };
