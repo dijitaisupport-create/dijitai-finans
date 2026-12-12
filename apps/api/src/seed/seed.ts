@@ -146,7 +146,7 @@ export async function seedPilot(db: PrismaClient, opts: { slug?: string; from?: 
     (await db.user.create({ data: { tenantId: T, email, name, role, passwordHash: pw, permissions, scopes: { create: scopes.map((s) => ({ businessId: s.businessId ?? null, branchId: s.branchId ?? null })) } } })).id;
   const users = {
     admin: await mk(`yonetici@${slug}.test`, 'Merkez Yöneticisi (sentetik)', 'CENTER_ADMIN', []),
-    finance1: await mk(`finans1@${slug}.test`, 'Finans Çalışanı 1 (sentetik)', 'FINANCE_STAFF', bizDefs.map((d) => ({ businessId: biz[d.k] })), ['import', 'approve']),
+    finance1: await mk(`finans1@${slug}.test`, 'Finans Çalışanı 1 (sentetik)', 'FINANCE_STAFF', bizDefs.map((d) => ({ businessId: biz[d.k] })), ['import', 'approve', 'documents']),
     finance2: await mk(`finans2@${slug}.test`, 'Finans Çalışanı 2 (sentetik)', 'FINANCE_STAFF', [{ businessId: biz.B }, { businessId: biz.D }], ['import']),
     owner: await mk(`patron@${slug}.test`, 'Patron (sentetik)', 'OWNER', bizDefs.map((d) => ({ businessId: biz[d.k] }))),
     ownerLimited: await mk(`patron2@${slug}.test`, 'Ortak — yalnız Sahil (sentetik)', 'OWNER', [{ businessId: biz.D }]),

@@ -680,3 +680,45 @@ model AuditLog {
   @@index([tenantId, createdAt])
   @@map("audit_log")
 }
+
+enum DocumentKind {
+  INVOICE
+  RECEIPT
+  CONTRACT
+  OTHER
+}
+
+/// Belge/dekont üst bilgisi. Tek hedefe bağlı (hareket, e-Fatura veya kira sözleşmesi). Silinmez, gerekçeyle kaldırılır.
+model Document {
+  id           String       @id @default(uuid()) @db.Uuid
+  tenantId     String       @db.Uuid
+  businessId   String       @db.Uuid
+  journalId    String?      @db.Uuid
+  eInvoiceId   String?      @db.Uuid
+  leaseId      String?      @db.Uuid
+  kind         DocumentKind
+  fileName     String
+  mimeType     String
+  size         Int
+  sha256       String
+  note         String?
+  createdById  String?      @db.Uuid
+  createdAt    DateTime     @default(now())
+  removedAt    DateTime?
+  removedById  String?      @db.Uuid
+  removeReason String?
+
+  @@unique([tenantId, id])
+  @@index([tenantId, journalId], map: "document_tenant_journal_idx")
+  @@index([tenantId, eInvoiceId], map: "document_tenant_einvoice_idx")
+  @@map("document")
+}
+
+/// Belge içeriği (ayrı tablo: listeler içerik okumaz)
+model DocumentContent {
+  documentId String @id @db.Uuid
+  tenantId   String @db.Uuid
+  data       Bytes
+
+  @@map("document_content")
+}

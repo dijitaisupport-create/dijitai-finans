@@ -7,6 +7,7 @@ import { useApi, useSubmit } from '@/lib/hooks';
 import { date, dateTime, KIND_LABEL, TYPE_LABEL } from '@/lib/format';
 import { Alert, Button, Card, Dialog, ErrorState, Field, Loading, Money, PageHeader, StatusBadge } from '@/components/ui';
 import { actName, branchName, bizName, useMeta } from '@/components/shell/meta';
+import { DocumentsCard } from '@/components/documents';
 
 interface Detail {
   id: string; type: string; date: string; memo: string | null; createdAt: string; createdBy: string; reversalOfId: string | null; reversedById: string | null; correctionReason: string | null;
@@ -88,6 +89,7 @@ export default function JournalDetail({ params }: { params: Promise<{ id: string
             </ul>
           </Card>
         </div>
+        <DocumentsCard target={{ journalId: data.id }} />
       </div>
       <Dialog open={open} onClose={() => setOpen(false)} title="Ters kayıtla düzelt">
         <p style={{ margin: 0 }}>Bu kayıt silinmez. Aynı tutarlarla ters yönde yeni bir düzeltme kaydı oluşturulur ve iki kayıt birbirine bağlanır. Kilitli dönemde düzeltme yapılamaz.</p>

@@ -7,12 +7,13 @@ import { Alert, Button, Card, Dialog, EmptyState, ErrorState, Field, Loading, Pa
 import { bizName, branchName, useMeta } from '@/components/shell/meta';
 
 type Role = 'CENTER_ADMIN' | 'FINANCE_STAFF' | 'OWNER';
-type Perm = 'approve' | 'payroll' | 'import' | 'period_close' | 'manage_users';
+type Perm = 'approve' | 'payroll' | 'import' | 'period_close' | 'manage_users' | 'documents';
 interface User { id: string; name: string; email: string; role: Role; status: 'ACTIVE' | 'DISABLED'; permissions: Perm[]; scopes: { businessId: string | null; branchId: string | null }[] }
 
 const PERMS: { id: Perm; label: string; hint: string }[] = [
   { id: 'import', label: 'İçe aktarma', hint: 'CSV/Excel ve e-Fatura yükleme, onaylı aktarım' },
   { id: 'approve', label: 'Onay', hint: 'Grup içi transfer doğrulama, inceleme kapatma' },
+  { id: 'documents', label: 'Belgeler', hint: 'Fatura ve dekont ekleme, görüntüleme, eksik belge listesi' },
   { id: 'payroll', label: 'Bordro', hint: 'Maaş tutarlarını görme, personel kartı, maaş ödemesi' },
   { id: 'period_close', label: 'Dönem kapanışı', hint: 'Ayı kilitleme' },
 ];
@@ -146,7 +147,7 @@ function UserForm({ user, self, onDone }: { user: User | null; self: boolean; on
             ))}
           </div>
         </fieldset>
-      ) : <p className="muted" style={{ gridColumn: '1 / -1', margin: 0 }}>{owner ? 'Patron yalnız Patron Özeti’ni görür; işlem izni verilemez.' : 'Merkez yöneticisi rol gereği tüm izinlere sahiptir (onay, bordro, dönem kapanışı, kullanıcı yönetimi).'}</p>}
+      ) : <p className="muted" style={{ gridColumn: '1 / -1', margin: 0 }}>{owner ? 'Patron yalnız Patron Özeti’ni görür; işlem izni verilemez.' : 'Merkez yöneticisi rol gereği tüm izinlere sahiptir (onay, belgeler, bordro, dönem kapanışı, kullanıcı yönetimi).'}</p>}
       {save.error ? <div style={{ gridColumn: '1 / -1' }}><Alert tone="critical" title="Kaydedilemedi">{save.error.message}</Alert></div> : null}
       <div className="dj-form-actions"><Button variant="primary" type="submit" busy={save.busy} disabled={name.trim().length < 2 || (!user && (!email || password.length < 10))}>{user ? 'Değişiklikleri kaydet' : 'Hesabı aç'}</Button></div>
     </form>

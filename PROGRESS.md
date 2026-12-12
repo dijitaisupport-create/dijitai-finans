@@ -152,3 +152,8 @@ Geliştirme veritabanı: `pnpm --filter @dijitai-finans/api db:reset-dev` (yaln�
 - Kontrol ve mutabakat listesine anlık kontroller: geciken kira, vadesi geçip tahakkuk edilmemiş kira, girilmemiş masraf (bu ay + geçen ay), 3 günden uzun bekleyen e-Fatura; ilgili ekrana bağlantı.
 - Test: API 55/55, Playwright 32/32, tip ve lint temiz.
 
+
+### 2026-12-12 — Belge ve dekont ekleme, eksik belge listesi
+- Migration `20261212230000_documents` (document + document_content, RLS, silme yetkisi yok). API: GET/POST /belgeler, GET /belgeler/:id/indir, POST /belgeler/:id/kaldir, GET /belgeler/eksik. Web: hareket ayrıntısında Belgeler kartı, Kontrol › Eksik belgeler ekranı, Kullanıcılar ekranında "Belgeler" izni.
+- Testler: API 57/57 (vitest), Playwright 35/36 tam koşuda; belge testi tekrar koşuya dayanıklı hale getirildi ve ayrıca iki kez 4/4 geçti. Lint temiz, tip kontrolü ve derleme temiz.
+- Sıradaki: e-Fatura ve kira sözleşmesi ekranlarına da belge kartı; dönem kapanışı ekranı; avans/kesinti.

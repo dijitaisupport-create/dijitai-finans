@@ -25,7 +25,7 @@ const NAV: { group: string; items: { href: string; label: string; adminOnly?: bo
     { href: '/transferler', label: 'Para transferleri' },
     { href: '/aktarim', label: 'Veri aktarımı' },
   ] },
-  { group: 'Kontrol', items: [{ href: '/mutabakat', label: 'Kontrol ve mutabakat' }] },
+  { group: 'Kontrol', items: [{ href: '/mutabakat', label: 'Kontrol ve mutabakat' }, { href: '/belgeler', label: 'Eksik belgeler' }] },
   { group: 'Tanımlar', items: [
     { href: '/kurulum', label: 'Kurulum rehberi' },
     { href: '/isletmeler', label: 'İşletme ve şubeler' },

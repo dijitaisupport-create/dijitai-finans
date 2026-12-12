@@ -1,0 +1,79 @@
+'use client';
+import Link from 'next/link';
+import { useState } from 'react';
+import { useApi } from '@/lib/hooks';
+import { date, TYPE_LABEL } from '@/lib/format';
+import { Button, Card, EmptyState, ErrorState, Field, Loading, Money, PageHeader, ProcedureNote, SelectOptions } from '@/components/ui';
+import { branchName, bizName, useMeta } from '@/components/shell/meta';
+
+interface Missing {
+  month: string; total: number;
+  byBusiness: { businessId: string; count: number }[];
+  items: { journalId: string; businessId: string; branchId: string | null; type: string; date: string; memo: string | null; amount: string | null }[];
+}
+
+const shiftMonth = (m: string, d: number) => {
+  const [y, mm] = m.split('-').map(Number);
+  const t = new Date(Date.UTC(y, mm - 1 + d, 1));
+  return `${t.getUTCFullYear()}-${String(t.getUTCMonth() + 1).padStart(2, '0')}`;
+};
+
+export default function MissingDocumentsPage() {
+  const meta = useMeta();
+  const [month, setMonth] = useState('');
+  const [businessId, setBusiness] = useState('');
+  const qs = new URLSearchParams();
+  if (month) qs.set('month', month);
+  if (businessId) qs.set('businessId', businessId);
+  const { data, error, loading, reload } = useApi<Missing>(`/belgeler/eksik${qs.size ? `?${qs}` : ''}`);
+  const m = data?.month ?? month;
+  return (
+    <>
+      <PageHeader title="Eksik belgeler" description="Gider, maliyet, ödeme ve veresiye satış kayıtlarından kaynak belgesi (fatura, dekont) eklenmemiş olanlar." />
+      <ProcedureNote>
+        <ul>
+          <li>Bir kaydı açıp alttaki <strong>Belgeler</strong> bölümünden fatura veya dekont eklediğinizde kayıt bu listeden çıkar.</li>
+          <li>e-Fatura havuzundan onaylanan kayıtlar faturasıyla birlikte geldiği için listede görünmez. Ters kayıtla düzeltilmiş kayıtlar da sayılmaz.</li>
+          <li>Belge eklemek ve indirmek ayrı “Belgeler” izni ister. Bu liste yalnız kayıt bilgisini gösterir.</li>
+        </ul>
+      </ProcedureNote>
+      <form className="dj-filters" onSubmit={(e) => e.preventDefault()}>
+        <Field label="Ay">{(id) => (
+          <div className="row" style={{ gap: 6 }}>
+            <Button size="sm" type="button" aria-label="Önceki ay" onClick={() => m && setMonth(shiftMonth(m, -1))}>‹</Button>
+            <input id={id} type="month" value={m} onChange={(e) => setMonth(e.target.value)} style={{ maxWidth: 180 }} />
+            <Button size="sm" type="button" aria-label="Sonraki ay" onClick={() => m && setMonth(shiftMonth(m, 1))}>›</Button>
+          </div>
+        )}</Field>
+        <Field label="İşletme">{(id) => <select id={id} value={businessId} onChange={(e) => setBusiness(e.target.value)}><SelectOptions items={meta.businesses.map((b) => ({ id: b.id, name: b.name }))} placeholder="Tüm işletmeler" /></select>}</Field>
+      </form>
+      {loading && !data ? <Loading /> : error ? <ErrorState error={error} onRetry={reload} /> : data ? (
+        <Card title={`${data.total.toLocaleString('tr-TR')} kayıtta belge eksik`} subtitle={data.byBusiness.length > 1 ? data.byBusiness.map((b) => `${bizName(meta, b.businessId)}: ${b.count}`).join(' · ') : undefined}>
+          {data.items.length === 0 ? (
+            <EmptyState title="Bu ay belgesi eksik kayıt yok" reason="Seçilen ayda belge gerektiren tüm kayıtlara fatura veya dekont eklenmiş." />
+          ) : (
+            <div className="dj-table-wrap">
+              <table className="dj-table">
+                <thead><tr><th>Tarih</th><th>Tür</th><th>Açıklama</th><th>İşletme</th><th>Şube</th><th className="num">Tutar</th><th><span className="sr-only">Eylem</span></th></tr></thead>
+                <tbody>
+                  {data.items.map((r) => (
+                    <tr key={r.journalId}>
+                      <td>{date(r.date)}</td>
+                      <td>{TYPE_LABEL[r.type] ?? r.type}</td>
+                      <td>{r.memo ?? '—'}</td>
+                      <td>{bizName(meta, r.businessId)}</td>
+                      <td>{r.branchId ? branchName(meta, r.branchId) : 'Merkez'}</td>
+                      <td className="num">{r.amount ? <Money value={r.amount} /> : '—'}</td>
+                      <td><Link className="dj-btn" data-size="sm" href={`/hareketler/${r.journalId}`}>Belge ekle</Link></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+          {data.total > data.items.length ? <p className="muted">İlk {data.items.length} kayıt gösteriliyor. İşletme seçerek daraltın.</p> : null}
+        </Card>
+      ) : null}
+    </>
+  );
+}

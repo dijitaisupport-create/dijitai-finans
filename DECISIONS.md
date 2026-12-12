@@ -73,3 +73,8 @@ Kaynak: kullanıcının yüklediği `docs/DIJITAI-KURUMSAL-TASARIM-STANDARDI-V1.
 - Maaş dönemi için `journal.salaryPeriod`, kira dönemi için `journal.rentPeriod` ve kısmi tekil indeksler; değişmezlik tetikleyicisi bu alanları da korur.
 - Personel listesinde ad/unvan merkez ekibine, maaş yalnız bordro iznine açık (finans çalışanlarında varsayılan kapalı).
 
+
+### 2026-12-12 — Belgeler
+- Belge içeriği şimdilik PostgreSQL'de ayrı `document_content` tablosunda (bytea) tutulur: tek yedek zinciri, RLS ve müşteri izolasyonu aynı kalır. Hacim büyürse (ör. toplam birkaç GB) şifreli nesne deposuna taşınması yeniden değerlendirilecek.
+- Ayrı `documents` izni eklendi (CLAUDE.md: "Belge erişimini ayrı izinlerle sınırla"). Sentetik finans1 hesabında açık, finans2'de kapalı.
+- İndirme yanıtı `attachment`, `nosniff`, `CSP sandbox`, `no-store`; her indirme denetim kaydına yazılır.

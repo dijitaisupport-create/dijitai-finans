@@ -158,3 +158,8 @@ html[data-saving] button[type='submit'], html[data-saving] .dj-btn[data-variant=
 .dj-dl dt { color: var(--dj-text-muted); font-size: var(--dj-text-sm); }
 .dj-dl dd { margin: 0; overflow-wrap: anywhere; }
 @media (max-width: 480px) { .dj-dl { grid-template-columns: 1fr; gap: 2px; } .dj-dl dd { margin-bottom: var(--dj-space-2); } }
+
+/* Belge listesi */
+.dj-doc-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--dj-space-2); }
+.dj-doc-list li { display: flex; justify-content: space-between; align-items: center; gap: var(--dj-space-3); padding: var(--dj-space-2) 0; border-bottom: 1px solid var(--dj-border); }
+.dj-doc-list li > div { min-width: 0; overflow-wrap: anywhere; }

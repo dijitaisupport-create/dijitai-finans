@@ -120,6 +120,12 @@ Bakiye göstergelerinde faaliyet filtresi uygulanmaz (nakit faaliyete bölünmez
 - Maaş ödemesi: gider “Personel maaşı” (personelin şubesi) + kasa/banka çıkışı; hesap personelin işletmesine ait olmalı (veritabanı tetikleyicisi de korur). Bir personelin bir ayı için tek geçerli ödeme (dönem işaretli); elle girilmiş dönemsiz maaş kayıtları ödeme tarihinin ayına sayılır.
 - Maaş tutarları ve ödemeler yalnız bordro izniyle görünür; denetim kaydına maaş tutarı yazılmaz. Patron kişi bazında bilgi göremez. Avans, kesinti ve SGK maliyeti henüz yok (paket 5).
 
+## 4f. Belgeler ve eksik belge listesi
+- Belge (fatura, dekont, sözleşme) tek bir kayda bağlanır: hareket, e-Fatura veya kira sözleşmesi. PDF/JPEG/PNG/WEBP, en fazla 10 MB; tür dosya imzasından denetlenir, uzantıya güvenilmez.
+- Belge silinmez; gerekçeyle kaldırılır, indirilemez olur ve denetim kaydında kalır. Aynı dosya (SHA-256) aynı kayda ikinci kez eklenmez.
+- Görme, ekleme, indirme ve kaldırma ayrı **Belgeler** izni ister (merkez yöneticisinde varsayılan açık). Maaş kayıtlarının belgeleri ayrıca bordro izni ister. Patron belgelere ve listeye erişemez.
+- Eksik belge listesi: seçilen aydaki gider, gider tahakkuku, maliyet, maliyet tahakkuku, ödeme ve veresiye satış kayıtlarından etkin belgesi olmayanlar. Ters kayıtla düzeltilenler ve e-Fatura'dan onaylananlar (fatura zaten kaynakta) sayılmaz. Tutar = kaydın borç satırları toplamı. Liste finansal toplamları değiştirmez.
+
 ## 5. Merkez ve dağıtım
 
 - Şube zorunlu değildir. Şubesiz satırlar `allocation` alanıyla **CENTER** (gerçekten merkeze ait) veya **UNALLOCATED** (henüz dağıtılmamış) olarak işaretlenir ve panelde ayrı satırlarda görünür.

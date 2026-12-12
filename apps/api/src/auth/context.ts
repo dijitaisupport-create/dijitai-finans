@@ -1,7 +1,7 @@
 import { Prisma } from '../generated/prisma/client';
 
 export type Role = 'CENTER_ADMIN' | 'FINANCE_STAFF' | 'OWNER';
-export type Permission = 'approve' | 'payroll' | 'import' | 'period_close' | 'manage_users';
+export type Permission = 'approve' | 'payroll' | 'import' | 'period_close' | 'manage_users' | 'documents';
 
 export interface Scope {
   /** Tüm grup (yalnız kapsam kaydı olmayan merkez yöneticisi) */
@@ -21,7 +21,7 @@ export interface AuthContext {
 
 /** Rol varsayılan izinleri. Patron rolüne hiçbir işlem izni otomatik verilmez. */
 export const ROLE_DEFAULT_PERMISSIONS: Record<Role, Permission[]> = {
-  CENTER_ADMIN: ['approve', 'payroll', 'import', 'period_close', 'manage_users'],
+  CENTER_ADMIN: ['approve', 'payroll', 'import', 'period_close', 'manage_users', 'documents'],
   FINANCE_STAFF: ['import'],
   OWNER: [],
 };
