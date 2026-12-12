@@ -69,6 +69,12 @@ enum ImportStatus {
   CANCELLED
 }
 
+enum CounterpartyKind {
+  CUSTOMER
+  SUPPLIER
+  BOTH
+}
+
 enum SourceKind {
   SALES
   COSTS
@@ -280,6 +286,8 @@ model Journal {
   reversalOfId     String?   @db.Uuid
   reversedById     String?   @db.Uuid
   correctionReason String?
+  /// Vade tarihi (alacak/borç doğuran kayıtlarda; yaşlandırma bu tarihe göre yapılır)
+  dueDate          DateTime? @db.Date
   transferId       String?   @db.Uuid
   importRowId      String?   @db.Uuid
   leaseId          String?   @db.Uuid
@@ -305,6 +313,8 @@ model JournalLine {
   branchId               String?    @db.Uuid
   activityId             String?    @db.Uuid
   counterpartyBusinessId String?    @db.Uuid
+  /// Cari (yalnız RECEIVABLE/PAYABLE satırlarında)
+  counterpartyId         String?    @db.Uuid
   category               String?
   /// Şubesiz satırlar için: CENTER (gerçekten merkeze ait) veya UNALLOCATED (henüz dağıtılmamış)
   allocation             String?
@@ -315,6 +325,7 @@ model JournalLine {
   @@index([tenantId, date, kind])
   @@index([tenantId, businessId, date])
   @@index([tenantId, moneyAccountId, date])
+  @@index([tenantId, counterpartyId])
   @@map("journal_line")
 }
 
@@ -390,6 +401,10 @@ model ImportBatch {
   fileName       String
   fileSha256     String
   fileKind       String
+  sheetName      String?
+  /// Başlık satırı (dosyadaki 1 tabanlı satır numarası)
+  headerRow      Int          @default(1)
+  templateId     String?      @db.Uuid
   sourceLabel    String
   mapping        Json
   headers        Json
@@ -419,6 +434,9 @@ model ImportRow {
   description String?
   reference   String?
   category    String?
+  /// Dosyadaki cari adı ve eşleşen cari (ad birebir eşleşirse)
+  counterpartyName String?
+  counterpartyId   String?   @db.Uuid
   fingerprint String
   errors      String[]    @default([])
   /// VALID | ERROR | DUPLICATE | POSTED
@@ -440,6 +458,38 @@ model ImportedFingerprint {
 
   @@id([tenantId, moneyAccountId, fingerprint])
   @@map("imported_fingerprint")
+}
+
+/// Kayıtlı aktarım şablonu: aynı kaynaktan gelen dosyaların sütun eşlemesi
+model ImportTemplate {
+  id          String   @id @default(uuid()) @db.Uuid
+  tenantId    String   @db.Uuid
+  name        String
+  sourceLabel String
+  mapping     Json
+  headers     Json
+  headerRow   Int      @default(1)
+  createdById String?  @db.Uuid
+  createdAt   DateTime @default(now())
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, name])
+  @@map("import_template")
+}
+
+/// Cari hesap (müşteri/tedarikçi). Vergi no yalnız belgeden girilir, uydurulmaz.
+model Counterparty {
+  id        String           @id @default(uuid()) @db.Uuid
+  tenantId  String           @db.Uuid
+  name      String
+  kind      CounterpartyKind
+  taxId     String?
+  note      String?
+  active    Boolean          @default(true)
+  createdAt DateTime         @default(now())
+
+  @@unique([tenantId, id])
+  @@map("counterparty")
 }
 
 model ReviewItem {

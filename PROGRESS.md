@@ -113,3 +113,12 @@ Geliştirme veritabanı: `pnpm --filter @dijitai-finans/api db:reset-dev` (yaln�
 - `install-app.sh yedek`: ilk yedek ve .sha256 R2'de, rclone check 0 fark; zamanlayıcılar günlük 03:30, pazar 05:00. Elle geri yükleme testi geçti (dengesiz kayıt 0, çakışan bağ 0).
 - Onay bekleyen: yayın öncesi iki şifresiz elle dökümün silinmesi, `claude/kurumsal-kimlik` dalının silinmesi, isteğe bağlı healthchecks.io izleme.
 - Sıradaki: XLSX aktarımı, kayıtlı aktarım şablonları, cari hesaplar, borç/alacak.
+
+### 2026-12-12 — Paket 3 (kısmi): XLSX, kayıtlı şablonlar, cariler, borç/alacak
+- Veri modeli: `counterparty`, `import_template`, `journal.dueDate`, `journal_line.counterpartyId` (yalnız RECEIVABLE/PAYABLE, bileşik FK, RLS), aktarımda sayfa/başlık satırı/şablon. Migration `20261212150000_counterparty_templates` elle yazıldı.
+- Motor: vadeli satış, FIFO yaşlandırma (`core/aging.ts`), başlık satırı bulma, cari adı normalleştirme.
+- API: `/cariler` (liste, ekle, düzenle/pasif, ekstre+yaşlandırma), `/borc-alacak`, `/aktarim/sablonlar`, `/aktarim/:id/sablon`; önizlemede `templateId`, `sheet`, `headerRow`.
+- Ekranlar: Cariler, cari kartı (ekstre, yaşlandırma, düzenle/pasife al), Borç ve alacak (toplam, vadesi geçen, cari + cari atanmamış), aktarımda şablon seçimi/kaydı, gelişmiş sayfa/başlık, cari sütunu eşleşme durumu; hareket formunda vadeli satış, cari ve vade.
+- Test: core 49/49, API 41/41 (yeni 6: yaşlandırma, kira, kurallar, patron/kapsam/başka müşteri, XLSX+şablon, hatalı dosyalar), tip/lint temiz, Playwright masaüstü+mobil (yeni cariler senaryosu dahil).
+- Gerçek Luca/Genresman/banka örneği yok: şablon ve başlık bulma sentetik XLSX/CSV ile sınandı.
+- Sıradaki: Luca/Genresman adaptör sütun önerileri (gerçek örnekle), e-Fatura listesi, eksik belge kuyruğu.

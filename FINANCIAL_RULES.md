@@ -64,6 +64,7 @@ Bakiye göstergelerinde faaliyet filtresi uygulanmaz (nakit faaliyete bölünmez
 | POS banka geçişi | BANK + net, OPEX + komisyon (bir kez), POS_PENDING − brüt. Bekleyenden fazla kapatma reddedilir. İkinci gelir oluşmaz |
 | Peşin gider | OPEX + / CASH veya BANK − |
 | Tahakkuk eden gider ve ödemesi | OPEX + / PAYABLE −; ödemede PAYABLE + / nakit − |
+| Vadeli satış | RECEIVABLE + / REVENUE − (cari zorunlu, vade isteğe bağlı); tahsilatta ikinci gelir oluşmaz |
 | Kira tahakkuku | RECEIVABLE + / REVENUE − (sözleşme ve taşınmazla bağlı, dönemsel) |
 | Kira tahsilatı (kısmi olabilir) | nakit + / RECEIVABLE − (gelir oluşmaz) |
 | Aynı işletmede hesap transferi | iki nakit satırı, zıt işaret; gelir ve sonuç değişmez |
@@ -73,6 +74,16 @@ Bakiye göstergelerinde faaliyet filtresi uygulanmaz (nakit faaliyete bölünmez
 | Maaş | yalnız çalışanın bağlı olduğu işletmeden; başka işletmeden ödeme veritabanında reddedilir |
 | Stok sevki (aynı işletme) | stok hareketi: kaynak −, hedef +; finansal satır ve gider oluşmaz |
 | Kredi anaparası / avans | LOAN / ADVANCE; faaliyet sonucuna otomatik girmez |
+
+## 4a. Cari, borç/alacak ve yaşlandırma
+
+- Cari (müşteri / tedarikçi / ikisi) yalnız RECEIVABLE ve PAYABLE satırlarına bağlanır (veritabanı kısıtı). Müşteri carisi borç satırına, tedarikçi carisi alacak satırına bağlanamaz; pasif cari yeni kayıtta kullanılamaz. Cari silinmez.
+- Vergi numarası isteğe bağlıdır, yalnız belgeden girilir (10 hane), denetim kaydına yazılmaz.
+- **Toplam alacak / borç** = kapsamdaki RECEIVABLE (borç bakiyesi) / PAYABLE (alacak bakiyesi) satırlarının seçilen tarih itibarıyla toplamı. Anlık bakiyedir. Toplam = carilere dağılan + **cari atanmamış**; cari atanmamış tutar ayrı satırda gösterilir, gizlenmez.
+- **Yaşlandırma (FIFO):** cari ve işletme bazında, azaltan hareketler (tahsilat, ödeme, ters kayıt) en eski açık kaleme uygulanır. Kalemin vadesi kayıttaki vade tarihidir; yoksa kayıt tarihi. Kovalar: vadesi gelmemiş, 1–30, 31–60, 61–90, 90+ gün. Farklı işletmelerin kalemleri birbirine mahsup edilmez.
+- Açık kalem yokken gelen fazla tutar **avans / fazla ödeme** olarak ayrı tutulur, bakiyeden düşer ve sonraki tahakkuka mahsup edilir.
+- Cari atanmamış satırlar işletme bazında tek havuz olarak yaşlandırılır; kimden/kime olduğu bilinmediğinden yaklaşık kabul edilir.
+- Patron rolü cari ve borç/alacak ayrıntı uçlarına erişemez; Patron Özeti'nde yalnız toplam borç ve alacak görünür.
 
 ## 5. Merkez ve dağıtım
 
@@ -90,7 +101,10 @@ Bakiye göstergelerinde faaliyet filtresi uygulanmaz (nakit faaliyete bölünmez
 - Aynı dosya (SHA-256 özeti) ve aynı satır (hesap + tarih + tutar + referans + açıklama + aynı dosyadaki tekrar sırası) ikinci kez finansal hareket üretmez.
 - Yalnız tarih ve tutar eşleşmesiyle otomatik birleştirme yapılmaz. Banka girişleri varsayılan olarak **tahsilat** (alacak kapatma), çıkışları **borç ödemesi** olarak önerilir; böylece satış kaydıyla aynı ekonomik olay ikinci gelir oluşturmaz. Kullanıcı satır bazında değiştirebilir.
 - Belirsiz sayı biçimi (ör. `1,234`) ve geçersiz tarih satırı hatalı satır raporuna düşer.
+- Başlık satırı ilk 20 satırda bilinen sütun adlarıyla en çok eşleşen satırdır (banka ekstrelerindeki unvan/hesap satırları atlanır); kullanıcı elle de seçebilir. Excel'de veri içeren ilk görünür sayfa okunur ya da sayfa adı seçilir. Eski `.xls` desteklenmez.
+- **Kayıtlı şablon:** eşleme, başlıklar, başlık satırı ve kaynak türü adlı şablon olarak saklanır. Başlıkları birebir aynı (sıra farkı önemsiz) dosyada şablon kendiliğinden uygulanır. Şablon parmak izini değiştirmez; mükerrer koruması aynen çalışır.
+- **Cari sütunu:** dosyadaki ad, Cariler listesindeki adla harf/boşluk/noktalama farkı dışında birebir aynıysa satır o cariye bağlanır. Bulanık eşleştirme yapılmaz; eşleşmeyen satır cari atanmamış olarak aktarılır. Cari türü uymayan eşleşme (ör. tedarikçiden gelen para) bağlanmaz.
 
 ## 8. Doğrulama
 
-`packages/core/test` (40 test) ve `apps/api/test/acceptance.test.ts` CLAUDE.md §7'deki 10 senaryoyu sayısal olarak doğrular.
+`packages/core/test` (49 test), `apps/api/test/counterparty.test.ts` (cari, yaşlandırma, XLSX, şablon) ve `apps/api/test/acceptance.test.ts` CLAUDE.md §7'deki 10 senaryoyu sayısal olarak doğrular.

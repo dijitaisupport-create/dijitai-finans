@@ -43,3 +43,13 @@ Kaynak: kullanıcının yüklediği `docs/DIJITAI-KURUMSAL-TASARIM-STANDARDI-V1.
 - Yazı tipi: Manrope (başlık) ve Inter (arayüz, KPI) @fontsource-variable paketleriyle yerelden (OFL-1.1), latin-ext dahil.
 - Kabuk: 248 px lacivert menü, gruplu (Genel bakış / İşlemler / Kontrol / Tanımlar), aktif öğede mor gösterge; Patron Özeti'nde menüsüz lacivert üst çubuk ve "Dijitai | Finans Kontrol Merkezi" adı.
 - Uygulanmayan: Lucide ikon seti (menü etiketleri görünür olduğu için ertelendi), grafik serisi renkleri (dataviz doğrulamasından geçmiş palet korundu; marka moruna geçiş ayrıca doğrulanmalı), kompakt 72 px menü.
+
+
+## 2026-12-12 — Cariler, borç/alacak, XLSX ve aktarım şablonları
+- Cari müşteri bazında (işletmeden bağımsız) tek kart; bakiyeler kullanıcının işletme kapsamına göre süzülür. Aynı firma birden çok işletmeyle çalışabilir.
+- Yaşlandırma saklanmaz, her istekte defterden FIFO ile hesaplanır (tek doğruluk kaynağı defter). Açık kalem eşleştirme (fatura bazlı kapama) ileride gerekirse ayrı paket.
+- Vadeli satışta cari zorunlu; diğer borç/alacak türlerinde isteğe bağlı (eski ve aktarılan kayıtlar "cari atanmamış" görünür).
+- Vergi no yalnız 10 haneli VKN; T.C. kimlik numarası kişisel veri olduğu için alınmıyor.
+- Aktarımda cari adı yalnız birebir (normalleştirilmiş) eşleşir; benzer ad önerisi bilinçli olarak yok.
+- Şablon otomatik seçimi yalnız başlık kümesi birebir aynıysa; aksi halde başlık önerisi.
+- Sentetik veride kiracılar cari olarak açıldı (kira tahakkuk/tahsilat bağlı, vade ayın 5'i); gider tahakkuklarına 20/30 gün sentetik vade verildi, tedarikçi carisi yok (cari atanmamış görünür).

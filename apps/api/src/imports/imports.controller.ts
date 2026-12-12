@@ -1,10 +1,10 @@
-import { Body, Controller, Get, NotFoundException, Param, Post, Put, Query, Res, UploadedFile, UseInterceptors } from '@nestjs/common';
+import { Body, Controller, Delete, Get, NotFoundException, Param, Post, Put, Query, Res, UploadedFile, UseInterceptors } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import type { Response } from 'express';
 import { z } from 'zod';
 import ExcelJS from 'exceljs';
 import * as core from '@dijitai-finans/core';
-import { fileDigest, IMPORT_FIELDS, parseCsv, parseRows, suggestMapping } from '@dijitai-finans/core/import';
+import { detectHeaderRow, fileDigest, IMPORT_FIELDS, normalizeName, parseCsvRows, parseRows, suggestMapping, tableFromRows } from '@dijitai-finans/core/import';
 import { PrismaService, Tx } from '../common/prisma.service';
 import { DomainError } from '../common/errors';
 import { dateOf, fmtDate, uuid } from '../common/validate';
@@ -21,18 +21,36 @@ const CommitDto = z.object({
 });
 const SOURCES = ['Banka ekstresi', 'Kasa defteri', 'Luca dışa aktarımı', 'Genresman dışa aktarımı', 'e-Fatura listesi', 'Diğer'] as const;
 
-async function readTable(file: Express.Multer.File): Promise<{ headers: string[]; records: Record<string, unknown>[]; kind: string }> {
+interface ReadOpts {
+  sheet?: string;
+  headerRow?: number;
+}
+interface ReadResult {
+  headers: string[];
+  records: Record<string, unknown>[];
+  rowNumbers: number[];
+  headerRow: number;
+  kind: string;
+  sheets: string[];
+  sheetName: string | null;
+}
+
+async function readTable(file: Express.Multer.File, opts: ReadOpts = {}): Promise<ReadResult> {
   const name = file.originalname.toLowerCase();
   if (name.endsWith('.csv') || name.endsWith('.txt') || file.mimetype === 'text/csv') {
     let text = file.buffer.toString('utf8');
-    if (text.includes('�')) text = file.buffer.toString('latin1'); // Windows-1254 benzeri dosyalar için kaba geri dönüş
-    return { ...parseCsv(text), kind: 'csv' };
+    if (text.includes('\uFFFD')) text = file.buffer.toString('latin1'); // Windows-1254 benzeri dosyalar için kaba geri dönüş
+    const rows = parseCsvRows(text);
+    return { ...tableFromRows(rows, opts.headerRow ? opts.headerRow - 1 : detectHeaderRow(rows)), kind: 'csv', sheets: [], sheetName: null };
   }
+  if (name.endsWith('.xls')) throw new DomainError('Eski Excel (.xls) biçimi desteklenmiyor; dosyayı Excel\'de "Farklı kaydet → .xlsx" ile kaydedip yükleyin', 'FILE_TYPE');
   if (name.endsWith('.xlsx')) {
     const wb = new ExcelJS.Workbook();
-    await wb.xlsx.load(file.buffer as unknown as ArrayBuffer);
-    const ws = wb.worksheets[0];
-    if (!ws) throw new DomainError('Excel dosyasında sayfa bulunamadı', 'EMPTY_FILE');
+    try {
+      await wb.xlsx.load(file.buffer as unknown as ArrayBuffer);
+    } catch {
+      throw new DomainError('Excel dosyası okunamadı; dosya bozuk veya parola korumalı olabilir', 'FILE_UNREADABLE');
+    }
     const cellValue = (v: ExcelJS.CellValue): unknown => {
       if (v === null || v === undefined) return '';
       if (v instanceof Date) return v;
@@ -40,27 +58,32 @@ async function readTable(file: Express.Multer.File): Promise<{ headers: string[]
         if ('richText' in v) return v.richText.map((r) => r.text).join('');
         if ('result' in v) return cellValue(v.result as ExcelJS.CellValue);
         if ('text' in v) return (v as { text: string }).text;
+        if ('error' in v) return '';
       }
       return v;
     };
-    const headers: string[] = [];
-    ws.getRow(1).eachCell({ includeEmpty: true }, (c, col) => (headers[col - 1] = String(cellValue(c.value) ?? '').trim()));
-    const records: Record<string, unknown>[] = [];
-    for (let i = 2; i <= ws.rowCount; i++) {
-      const row = ws.getRow(i);
-      const rec: Record<string, unknown> = {};
-      let any = false;
-      headers.forEach((h, idx) => {
-        const v = cellValue(row.getCell(idx + 1).value);
-        if (v !== '' && v !== null) any = true;
-        rec[h] = v;
-      });
-      if (any) records.push(rec);
-    }
-    return { headers, records, kind: 'xlsx' };
+    const sheetRows = (ws: ExcelJS.Worksheet): unknown[][] => {
+      const rows: unknown[][] = [];
+      for (let i = 1; i <= ws.rowCount; i++) {
+        const row = ws.getRow(i);
+        const vals: unknown[] = [];
+        for (let c = 1; c <= Math.min(ws.columnCount, 60); c++) vals.push(cellValue(row.getCell(c).value));
+        rows.push(vals);
+      }
+      return rows;
+    };
+    const sheets = wb.worksheets.filter((w) => w.state !== 'hidden' && w.state !== 'veryHidden');
+    if (!sheets.length) throw new DomainError('Excel dosyasında sayfa bulunamadı', 'EMPTY_FILE');
+    let ws = opts.sheet ? sheets.find((w) => w.name === opts.sheet) : sheets.find((w) => w.actualRowCount > 1);
+    if (opts.sheet && !ws) throw new DomainError(`Dosyada "${opts.sheet}" sayfası yok`, 'UNKNOWN_SHEET');
+    ws ??= sheets[0];
+    const rows = sheetRows(ws);
+    return { ...tableFromRows(rows, opts.headerRow ? opts.headerRow - 1 : detectHeaderRow(rows)), kind: 'xlsx', sheets: sheets.map((w) => w.name), sheetName: ws.name };
   }
   throw new DomainError('Yalnız CSV veya XLSX dosyası yüklenebilir', 'FILE_TYPE');
 }
+
+const sameHeaders = (a: string[], b: string[]) => a.length === b.length && [...a].sort().join('\u0001') === [...b].sort().join('\u0001');
 
 /** CSV/XLSX aktarımı: yükle → sütun önerisi → ön izleme → onaylı aktarım. Salt okunur kaynak sözleşmesi. */
 @Controller('aktarim')
@@ -79,14 +102,50 @@ export class ImportsController {
     });
   }
 
+  /** Kayıtlı aktarım şablonları */
+  @CenterStaff()
+  @Get('sablonlar')
+  templates(@Auth() ctx: AuthContext) {
+    return this.db.tx(ctx, async (tx) => {
+      const list = await tx.importTemplate.findMany({ orderBy: { name: 'asc' } });
+      const users = await tx.user.findMany({ where: { id: { in: list.map((t) => t.createdById).filter(Boolean) as string[] } }, select: { id: true, name: true } });
+      return list.map((t) => ({ id: t.id, name: t.name, sourceLabel: t.sourceLabel, mapping: t.mapping, headers: t.headers, headerRow: t.headerRow, createdAt: t.createdAt, createdBy: users.find((u) => u.id === t.createdById)?.name ?? null }));
+    });
+  }
+
+  @CenterStaff()
+  @RequirePermission('import')
+  @Delete('sablonlar/:id')
+  deleteTemplate(@Auth() ctx: AuthContext, @Param('id') id: string) {
+    uuid.parse(id);
+    return this.db.tx(ctx, async (tx) => {
+      const t = await tx.importTemplate.findUnique({ where: { id } });
+      if (!t) throw new NotFoundException({ message: 'Şablon bulunamadı', code: 'NOT_FOUND' });
+      await tx.importTemplate.delete({ where: { id } });
+      await tx.auditLog.create({ data: { tenantId: ctx.tenantId, userId: ctx.userId, action: 'import_template.delete', entity: 'import_template', entityId: id, data: { name: t.name } } });
+      return { ok: true };
+    });
+  }
+
   @CenterStaff()
   @RequirePermission('import')
   @Post('onizleme')
   @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 10 * 1024 * 1024 } }))
   async preview(@Auth() ctx: AuthContext, @UploadedFile() file: Express.Multer.File | undefined, @Body() body: Record<string, string>) {
     if (!file) throw new DomainError('Dosya seçin', 'FILE_REQUIRED', 400);
-    const dto = z.object({ accountId: uuid, sourceLabel: z.enum(SOURCES).default('Banka ekstresi') }).parse(body);
-    const table = await readTable(file);
+    const dto = z
+      .object({
+        accountId: uuid,
+        sourceLabel: z.enum(SOURCES).default('Banka ekstresi'),
+        templateId: z.union([uuid, z.literal('')]).optional(),
+        sheet: z.string().max(100).optional(),
+        headerRow: z.union([z.coerce.number().int().min(1).max(50), z.literal('')]).optional(),
+      })
+      .parse(body);
+    const tpl = dto.templateId ? await this.db.tx(ctx, (tx) => tx.importTemplate.findUnique({ where: { id: dto.templateId as string } })) : null;
+    if (dto.templateId && !tpl) throw new DomainError('Şablon bulunamadı', 'INVALID_REFERENCE');
+    const headerRow = typeof dto.headerRow === 'number' ? dto.headerRow : tpl?.headerRow;
+    const table = await readTable(file, { sheet: dto.sheet || undefined, headerRow: dto.templateId || typeof dto.headerRow === 'number' ? headerRow : undefined });
     if (!table.headers.length || !table.records.length) throw new DomainError('Dosyada başlık satırı veya veri yok', 'EMPTY_FILE');
     if (table.records.length > 20000) throw new DomainError('Tek dosyada en fazla 20.000 satır aktarılabilir', 'TOO_MANY_ROWS');
     const sha = fileDigest(file.buffer);
@@ -97,18 +156,55 @@ export class ImportsController {
         if (!acc || (acc.kind !== 'BANK' && acc.kind !== 'CASH')) throw new DomainError('Banka veya kasa hesabı seçin', 'ACCOUNT_KIND');
         if (!inScope(ctx.scope, acc.businessId, acc.branchId)) throw new DomainError('Kapsam dışı hesap', 'OUT_OF_SCOPE', 403);
         const prior = await tx.importBatch.findFirst({ where: { moneyAccountId: acc.id, fileSha256: sha, status: 'COMMITTED' }, select: { id: true, committedAt: true } });
-        const mapping = suggestMapping(table.headers);
+        // Şablon: açıkça seçilen ya da başlıkları birebir aynı olan kayıtlı şablon
+        let template = tpl;
+        if (!template && !dto.templateId) {
+          const all = await tx.importTemplate.findMany({ orderBy: { createdAt: 'desc' } });
+          template = all.find((t) => sameHeaders(t.headers as string[], table.headers)) ?? null;
+        }
+        const tplMapping = template ? Object.fromEntries(Object.entries(template.mapping as Record<string, string>).filter(([, v]) => v && table.headers.includes(v))) : null;
+        const mapping = tplMapping ?? suggestMapping(table.headers);
         const batch = await tx.importBatch.create({
-          data: { tenantId: ctx.tenantId, moneyAccountId: acc.id, businessId: acc.businessId, fileName: file.originalname.slice(0, 200), fileSha256: sha, fileKind: table.kind, sourceLabel: dto.sourceLabel, mapping, headers: table.headers, createdById: ctx.userId },
+          data: { tenantId: ctx.tenantId, moneyAccountId: acc.id, businessId: acc.businessId, fileName: file.originalname.slice(0, 200), fileSha256: sha, fileKind: table.kind, sheetName: table.sheetName, headerRow: table.headerRow, templateId: template?.id ?? null, sourceLabel: template && !body.sourceLabel ? template.sourceLabel : dto.sourceLabel, mapping, headers: table.headers, createdById: ctx.userId },
         });
         await tx.importRow.createMany({
-          data: table.records.map((r, i) => ({ tenantId: ctx.tenantId, batchId: batch.id, rowNumber: i + 2, raw: JSON.parse(JSON.stringify(r)), fingerprint: '', status: 'ERROR' })),
+          data: table.records.map((r, i) => ({ tenantId: ctx.tenantId, batchId: batch.id, rowNumber: table.rowNumbers[i], raw: JSON.parse(JSON.stringify(r)), fingerprint: '', status: 'ERROR' })),
         });
         await this.reparse(tx, batch.id);
-        return { id: batch.id, previouslyImported: prior ? { batchId: prior.id, committedAt: prior.committedAt } : null };
+        return {
+          id: batch.id,
+          previouslyImported: prior ? { batchId: prior.id, committedAt: prior.committedAt } : null,
+          template: template ? { id: template.id, name: template.name, automatic: !dto.templateId } : null,
+          sheets: table.sheets,
+          sheetName: table.sheetName,
+          headerRow: table.headerRow,
+        };
       },
       { timeoutMs: 60000 },
     );
+  }
+
+  /** Ön izlemedeki aktarımın eşlemesini adlı şablon olarak kaydeder (aynı ad varsa günceller) */
+  @CenterStaff()
+  @RequirePermission('import')
+  @Post(':id/sablon')
+  saveTemplate(@Auth() ctx: AuthContext, @Param('id') id: string, @Body() body: unknown) {
+    uuid.parse(id);
+    const dto = z.object({ name: z.string().trim().min(2, 'Şablon adı en az 2 karakter').max(80) }).parse(body);
+    return this.db.tx(ctx, async (tx) => {
+      const b = await tx.importBatch.findUnique({ where: { id } });
+      if (!b || !inScope(ctx.scope, b.businessId)) throw new NotFoundException({ message: 'Aktarım bulunamadı', code: 'NOT_FOUND' });
+      const mapping = b.mapping as Record<string, string>;
+      if (!mapping.date || !mapping.amount) throw new DomainError('Şablon kaydetmek için Tarih ve Tutar sütunlarını eşleyin', 'MAPPING_INCOMPLETE');
+      const data = { sourceLabel: b.sourceLabel, mapping, headers: b.headers as string[], headerRow: b.headerRow };
+      const existing = await tx.importTemplate.findUnique({ where: { tenantId_name: { tenantId: ctx.tenantId, name: dto.name } } });
+      const t = existing
+        ? await tx.importTemplate.update({ where: { id: existing.id }, data })
+        : await tx.importTemplate.create({ data: { tenantId: ctx.tenantId, name: dto.name, createdById: ctx.userId, ...data } });
+      await tx.importBatch.update({ where: { id }, data: { templateId: t.id } });
+      await tx.auditLog.create({ data: { tenantId: ctx.tenantId, userId: ctx.userId, action: existing ? 'import_template.update' : 'import_template.create', entity: 'import_template', entityId: t.id, data: { name: t.name, fromBatch: id } } });
+      return { id: t.id, name: t.name, updated: !!existing };
+    });
   }
 
   /** Eşleme değişince satırlar yeniden doğrulanır; eşleme geçmişi denetim kaydında tutulur */
@@ -118,6 +214,8 @@ export class ImportsController {
     const parsed = parseRows(batch.rows.map((r) => r.raw as Record<string, unknown>), mapping, batch.moneyAccountId);
     const missing = (['date', 'amount'] as const).filter((f) => !mapping[f]);
     const existing = new Set((await tx.importedFingerprint.findMany({ where: { moneyAccountId: batch.moneyAccountId, fingerprint: { in: parsed.map((p) => p.fingerprint) } }, select: { fingerprint: true } })).map((x) => x.fingerprint));
+    const cps = mapping.counterparty ? await tx.counterparty.findMany({ where: { active: true }, select: { id: true, name: true } }) : [];
+    const cpByName = new Map(cps.map((c) => [normalizeName(c.name), c.id]));
     let valid = 0, errors = 0, dup = 0;
     for (let i = 0; i < batch.rows.length; i++) {
       const p = parsed[i];
@@ -128,7 +226,7 @@ export class ImportsController {
       else dup++;
       await tx.importRow.update({
         where: { id: batch.rows[i].id },
-        data: { date: p.date ? dateOf(p.date) : null, amount: p.amount, description: p.description?.slice(0, 300) ?? null, reference: p.reference?.slice(0, 100) ?? null, category: p.category?.slice(0, 60) ?? null, fingerprint: p.fingerprint, errors: errs, status },
+        data: { date: p.date ? dateOf(p.date) : null, amount: p.amount, description: p.description?.slice(0, 300) ?? null, reference: p.reference?.slice(0, 100) ?? null, category: p.category?.slice(0, 60) ?? null, counterpartyName: p.counterparty?.slice(0, 120) ?? null, counterpartyId: p.counterparty ? (cpByName.get(normalizeName(p.counterparty)) ?? null) : null, fingerprint: p.fingerprint, errors: errs, status },
       });
     }
     await tx.importBatch.update({ where: { id: batchId }, data: { rowCount: batch.rows.length, validCount: valid, errorCount: errors, duplicateCount: dup } });
@@ -149,7 +247,13 @@ export class ImportsController {
         headers: b.headers, mapping: b.mapping, fields: IMPORT_FIELDS,
         counts: { rows: b.rowCount, valid: b.validCount, errors: b.errorCount, duplicates: b.duplicateCount, posted: b.postedCount },
         range: dates.length ? { from: dates[0], to: dates[dates.length - 1] } : null,
-        rows: rows.map((r) => ({ id: r.id, rowNumber: r.rowNumber, date: fmtDate(r.date), amount: r.amount?.toFixed(2) ?? null, description: r.description, reference: r.reference, category: r.category, status: r.status, errors: r.errors, journalId: r.journalId })),
+        sheetName: b.sheetName, headerRow: b.headerRow, templateId: b.templateId,
+        counterparty: await (async () => {
+          const named = await tx.importRow.count({ where: { batchId: id, counterpartyName: { not: null } } });
+          const matched = await tx.importRow.count({ where: { batchId: id, counterpartyId: { not: null } } });
+          return { named, matched, unmatched: named - matched };
+        })(),
+        rows: rows.map((r) => ({ id: r.id, rowNumber: r.rowNumber, date: fmtDate(r.date), amount: r.amount?.toFixed(2) ?? null, description: r.description, reference: r.reference, category: r.category, counterpartyName: r.counterpartyName, counterpartyMatched: !!r.counterpartyId, status: r.status, errors: r.errors, journalId: r.journalId })),
         mappingHistory: audit.filter((a) => a.action === 'import.mapping').map((a) => ({ at: a.createdAt, mapping: a.data })),
       };
     });
@@ -199,6 +303,16 @@ export class ImportsController {
         const acc = await tx.moneyAccount.findUniqueOrThrow({ where: { id: b.moneyAccountId } });
         const rows = await tx.importRow.findMany({ where: { batchId: id, status: 'VALID' }, orderBy: { rowNumber: 'asc' } });
         const m = { key: acc.id, kind: acc.kind as 'CASH' | 'BANK' };
+        // Eşleşen cari, türü uygun değilse (ör. tedarikçiden gelen iade) bağlanmaz; satır cari atanmamış kalır
+        const cpKinds = new Map((await tx.counterparty.findMany({ select: { id: true, kind: true } })).map((c) => [c.id, c.kind]));
+        const cpFor = async (id: string | null, side: 'RECEIVABLE' | 'PAYABLE') => {
+          if (!id) return null;
+          const k = cpKinds.get(id);
+          if (!k) return null;
+          if (side === 'RECEIVABLE' && k === 'SUPPLIER') return null;
+          if (side === 'PAYABLE' && k === 'CUSTOMER') return null;
+          return id;
+        };
         let posted = 0, dup = 0;
         let maxDate: string | null = null;
         for (const r of rows) {
@@ -218,7 +332,7 @@ export class ImportsController {
             : opts.outflowAs === 'EXPENSE'
               ? core.expensePaid({ ...dim, moneyAccount: m, amount: amt.abs(), category: r.category ?? opts.defaultExpenseCategory })
               : core.payablePayment({ ...dim, moneyAccount: m, amount: amt.abs() });
-          const j = await this.ledger.post(tx, ctx, draft, { idempotencyKey: `import:${acc.id}:${r.fingerprint}`, memo: [r.reference, r.description].filter(Boolean).join(' · ').slice(0, 300), importRowId: r.id, allocation: 'UNALLOCATED' });
+          const j = await this.ledger.post(tx, ctx, draft, { idempotencyKey: `import:${acc.id}:${r.fingerprint}`, memo: [r.reference, r.description].filter(Boolean).join(' · ').slice(0, 300), importRowId: r.id, allocation: 'UNALLOCATED', counterpartyId: await cpFor(r.counterpartyId, amt.gt(0) ? 'RECEIVABLE' : 'PAYABLE') });
           await tx.importedFingerprint.create({ data: { tenantId: ctx.tenantId, moneyAccountId: acc.id, fingerprint: r.fingerprint, journalId: j.id } });
           await tx.importRow.update({ where: { id: r.id }, data: { status: 'POSTED', journalId: j.id } });
           posted++;

@@ -29,7 +29,7 @@ export const dateTime = (d: string | Date) => dtf.format(new Date(d));
 export const pct = (p: string | null | undefined) => (p === null || p === undefined ? null : `${Number(p) > 0 ? '+' : Number(p) < 0 ? '−' : ''}${Math.abs(Number(p)).toLocaleString('tr-TR', { maximumFractionDigits: 1 })}%`);
 
 export const TYPE_LABEL: Record<string, string> = {
-  SALE: 'Satış', RETURN: 'İade/indirim', EXPENSE: 'Gider', EXPENSE_ACCRUAL: 'Vadeli gider', COST: 'Maliyet', COST_ACCRUAL: 'Vadeli maliyet', PAYMENT: 'Borç ödemesi',
+  SALE: 'Satış', CREDIT_SALE: 'Vadeli satış', RETURN: 'İade/indirim', EXPENSE: 'Gider', EXPENSE_ACCRUAL: 'Vadeli gider', COST: 'Maliyet', COST_ACCRUAL: 'Vadeli maliyet', PAYMENT: 'Borç ödemesi',
   RENT_ACCRUAL: 'Kira tahakkuku', COLLECTION: 'Tahsilat', TRANSFER: 'Hesaplar arası transfer', INTERCO_TRANSFER: 'İşletmeler arası transfer', OPENING: 'Açılış bakiyesi',
   POS_SETTLEMENT: 'POS banka geçişi', CASH_COUNT_DIFF: 'Kasa sayım farkı', REVERSAL: 'Ters kayıt',
 };

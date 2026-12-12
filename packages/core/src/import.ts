@@ -54,7 +54,7 @@ export function parseDate(raw: unknown): string | null {
   return out && isValidDate(out) ? out : null;
 }
 
-export const IMPORT_FIELDS = ['date', 'amount', 'direction', 'description', 'reference', 'category', 'branch', 'activity'] as const;
+export const IMPORT_FIELDS = ['date', 'amount', 'direction', 'description', 'reference', 'category', 'counterparty', 'branch', 'activity'] as const;
 export type ImportField = (typeof IMPORT_FIELDS)[number];
 
 const SYNONYMS: Record<ImportField, string[]> = {
@@ -65,11 +65,17 @@ const SYNONYMS: Record<ImportField, string[]> = {
   reference: ['referans', 'dekont no', 'fis no', 'fiş no', 'belge no', 'reference', 'ref', 'islem no', 'işlem no'],
   category: ['kategori', 'gider turu', 'gider türü', 'hesap', 'category'],
   branch: ['sube', 'şube', 'branch'],
+  counterparty: ['cari', 'cari adı', 'cari adi', 'cari unvan', 'cari ünvan', 'müşteri', 'musteri', 'tedarikçi', 'tedarikci', 'firma', 'karşı taraf', 'karsi taraf', 'gönderen/alıcı', 'alıcı/gönderen', 'counterparty'],
   activity: ['faaliyet', 'activity'],
 };
 
 function norm(s: string): string {
   return s.toLocaleLowerCase('tr-TR').trim().replace(/\s+/g, ' ');
+}
+
+/** Cari adı karşılaştırması: büyük/küçük harf, fazla boşluk ve noktalama farkı yok sayılır. Bulanık eşleştirme yapılmaz. */
+export function normalizeName(s: string): string {
+  return s.toLocaleLowerCase('tr-TR').replace(/[.,;:'"()]/g, ' ').trim().replace(/\s+/g, ' ');
 }
 
 /** Başlıklara göre sütun eşleme önerisi (kullanıcı onaylar veya değiştirir) */
@@ -89,6 +95,7 @@ export interface ParsedRow {
   description: string | null;
   reference: string | null;
   category: string | null;
+  counterparty: string | null;
   branch: string | null;
   activity: string | null;
   errors: string[];
@@ -127,7 +134,7 @@ export function parseRows(records: Record<string, unknown>[], mapping: Partial<R
     const occ = (seen.get(base) ?? 0) + 1;
     seen.set(base, occ);
     const fingerprint = createHash('sha256').update(`${base}|${occ}`).digest('hex');
-    return { rowNumber: i + 2, date, amount, description, reference, category: str(get('category')), branch: str(get('branch')), activity: str(get('activity')), errors, fingerprint };
+    return { rowNumber: i + 2, date, amount, description, reference, category: str(get('category')), counterparty: str(get('counterparty')), branch: str(get('branch')), activity: str(get('activity')), errors, fingerprint };
   });
 }
 
@@ -135,11 +142,12 @@ export function fileDigest(buf: Buffer | Uint8Array): string {
   return createHash('sha256').update(buf).digest('hex');
 }
 
-/** Basit RFC4180 CSV ayrıştırıcı; ; veya , ayracını otomatik algılar */
-export function parseCsv(text: string): { headers: string[]; records: Record<string, string>[] } {
-  const clean = text.replace(/^﻿/, '');
-  const firstLine = clean.split(/\r?\n/, 1)[0] ?? '';
-  const delim = (firstLine.match(/;/g) ?? []).length > (firstLine.match(/,/g) ?? []).length ? ';' : ',';
+/** Basit RFC4180 CSV ayrıştırıcı; ; veya , ayracını otomatik algılar. Boş satırlar korunur (satır numarası için). */
+export function parseCsvRows(text: string): string[][] {
+  const clean = text.replace(/^\uFEFF/, '');
+  const lines = clean.split(/\r?\n/).slice(0, 20);
+  const count = (re: RegExp) => lines.reduce((n, l) => n + (l.match(re) ?? []).length, 0);
+  const delim = count(/;/g) > count(/,/g) ? ';' : count(/\t/g) > count(/,/g) ? '\t' : ',';
   const rows: string[][] = [];
   let row: string[] = [];
   let field = '';
@@ -169,8 +177,66 @@ export function parseCsv(text: string): { headers: string[]; records: Record<str
     row.push(field);
     rows.push(row);
   }
-  const nonEmpty = rows.filter((r) => r.some((c) => c.trim() !== ''));
-  const headers = (nonEmpty.shift() ?? []).map((h) => h.trim());
-  const records = nonEmpty.map((r) => Object.fromEntries(headers.map((h, i) => [h, r[i] ?? ''])));
-  return { headers, records };
+  return rows;
+}
+
+const cellText = (v: unknown) => (v === null || v === undefined ? '' : v instanceof Date ? 'tarih' : String(v).trim());
+
+/**
+ * Başlık satırını bulur: banka ekstrelerinde başlıktan önce unvan, hesap no gibi satırlar olabilir.
+ * İlk 20 satırda bilinen sütun adlarıyla en çok eşleşen satır (en az 2 eşleşme) seçilir;
+ * yoksa en az iki dolu hücresi olan ilk satır. 0 tabanlı indeks döner.
+ */
+export function detectHeaderRow(rows: unknown[][], maxScan = 20): number {
+  const all = Object.values(SYNONYMS).flat();
+  let best = -1;
+  let bestHits = 1;
+  for (let i = 0; i < Math.min(rows.length, maxScan); i++) {
+    const hits = new Set(rows[i].map((c) => norm(cellText(c))).filter((c) => c && all.includes(c))).size;
+    if (hits > bestHits) {
+      best = i;
+      bestHits = hits;
+    }
+  }
+  if (best >= 0) return best;
+  const first = rows.findIndex((r) => r.filter((c) => cellText(c) !== '').length >= 2);
+  return first >= 0 ? first : 0;
+}
+
+export interface Table {
+  headers: string[];
+  records: Record<string, unknown>[];
+  /** Her kaydın dosyadaki 1 tabanlı satır numarası */
+  rowNumbers: number[];
+  /** Başlığın dosyadaki 1 tabanlı satır numarası */
+  headerRow: number;
+}
+
+/** Ham satırlardan başlık + kayıt tablosu. Boş başlık "Sütun N", tekrar eden başlık "Ad (2)" olur. */
+export function tableFromRows(rows: unknown[][], headerIdx = detectHeaderRow(rows)): Table {
+  const raw = (rows[headerIdx] ?? []).map(cellText);
+  while (raw.length && raw[raw.length - 1] === '') raw.pop();
+  const used = new Map<string, number>();
+  const headers = raw.map((h, i) => {
+    const base = h || `Sütun ${i + 1}`;
+    const n = (used.get(base) ?? 0) + 1;
+    used.set(base, n);
+    return n === 1 ? base : `${base} (${n})`;
+  });
+  const records: Record<string, unknown>[] = [];
+  const rowNumbers: number[] = [];
+  for (let i = headerIdx + 1; i < rows.length; i++) {
+    const r = rows[i];
+    if (!r.some((c) => cellText(c) !== '')) continue;
+    records.push(Object.fromEntries(headers.map((h, j) => [h, r[j] ?? ''])));
+    rowNumbers.push(i + 1);
+  }
+  return { headers, records, rowNumbers, headerRow: headerIdx + 1 };
+}
+
+/** CSV metnini tabloya çevirir (başlık satırı otomatik bulunur) */
+export function parseCsv(text: string, headerRow?: number): { headers: string[]; records: Record<string, string>[]; rowNumbers: number[]; headerRow: number } {
+  const rows = parseCsvRows(text);
+  const t = tableFromRows(rows, headerRow ? headerRow - 1 : detectHeaderRow(rows));
+  return t as { headers: string[]; records: Record<string, string>[]; rowNumbers: number[]; headerRow: number };
 }

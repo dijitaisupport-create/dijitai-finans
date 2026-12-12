@@ -133,3 +133,22 @@ html[data-saving] button[type='submit'], html[data-saving] .dj-btn[data-variant=
 .dj-start-steps li[data-state='done'] .dj-start-mark { background: var(--dj-good-soft); color: var(--dj-good); border-color: var(--dj-good-line); }
 .dj-start-steps li[data-next] { border-color: var(--dj-brand); background: var(--dj-brand-soft); }
 .dj-start-steps li[data-next] .dj-start-mark { background: var(--dj-brand); color: var(--dj-on-brand); border-color: var(--dj-brand); }
+
+/* Gelişmiş seçenekler (kademeli detay) */
+.dj-advanced > summary { cursor: pointer; font-weight: 600; min-height: 32px; display: inline-flex; align-items: center; color: var(--dj-link); }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+
+/* Yaşlandırma çubuğu: kovaların payı (renk tek başına anlam taşımaz; tablo ve etiket yanında) */
+.dj-aging { display: flex; height: 10px; border-radius: 4px; overflow: hidden; gap: 2px; background: var(--dj-surface-2); }
+.dj-aging > span { display: block; min-width: 2px; }
+.dj-aging [data-b='notDue'] { background: var(--dj-series-1); }
+.dj-aging [data-b='d1_30'] { background: var(--dj-warning); opacity: 0.55; }
+.dj-aging [data-b='d31_60'] { background: var(--dj-warning); }
+.dj-aging [data-b='d61_90'] { background: var(--dj-critical); opacity: 0.6; }
+.dj-aging [data-b='d90p'] { background: var(--dj-critical); }
+.dj-aging-key { display: inline-block; width: 10px; height: 10px; border-radius: 2px; vertical-align: -1px; margin-right: 4px; }
+.dj-aging-key[data-b='notDue'] { background: var(--dj-series-1); }
+.dj-aging-key[data-b='d1_30'] { background: var(--dj-warning); opacity: 0.55; }
+.dj-aging-key[data-b='d31_60'] { background: var(--dj-warning); }
+.dj-aging-key[data-b='d61_90'] { background: var(--dj-critical); opacity: 0.6; }
+.dj-aging-key[data-b='d90p'] { background: var(--dj-critical); }

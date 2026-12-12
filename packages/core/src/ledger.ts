@@ -34,6 +34,8 @@ export interface LineDraft {
   branchId?: string | null;
   activityId?: string | null;
   counterpartyBusinessId?: string | null;
+  /** Cari (yalnız RECEIVABLE/PAYABLE satırlarında) */
+  counterpartyId?: string | null;
   category?: string | null;
 }
 
@@ -168,6 +170,19 @@ export function rentAccrual(p: Dim & { date: string; amount: MoneyInput }): Jour
     lines: [
       { accountKey: 'RECEIVABLE', kind: 'RECEIVABLE', businessId: p.businessId, branchId: p.branchId, activityId: p.activityId, amount: a.toFixed(2) },
       { accountKey: 'REVENUE', kind: 'REVENUE', businessId: p.businessId, branchId: p.branchId, activityId: p.activityId, amount: a.neg().toFixed(2), category: 'Kira geliri' },
+    ],
+  };
+}
+
+/** Vadeli satış: alacak borç, gelir alacak. Tahsilat ayrıca kaydedilir (ikinci gelir oluşmaz). */
+export function creditSale(p: Dim & { date: string; amount: MoneyInput; category?: string }): JournalDraft {
+  const a = pos(p.amount);
+  return {
+    type: 'CREDIT_SALE',
+    date: p.date,
+    lines: [
+      { accountKey: 'RECEIVABLE', kind: 'RECEIVABLE', businessId: p.businessId, branchId: p.branchId, activityId: p.activityId, amount: a.toFixed(2) },
+      { accountKey: 'REVENUE', kind: 'REVENUE', businessId: p.businessId, branchId: p.branchId, activityId: p.activityId, amount: a.neg().toFixed(2), category: p.category ?? 'Vadeli satış' },
     ],
   };
 }

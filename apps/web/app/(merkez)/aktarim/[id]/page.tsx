@@ -11,10 +11,12 @@ interface Detail {
   id: string; fileName: string; fileSha256: string; sourceLabel: string; status: string; moneyAccountId: string; headers: string[]; mapping: Record<string, string>; fields: string[];
   counts: { rows: number; valid: number; errors: number; duplicates: number; posted: number };
   range: { from: string; to: string } | null;
-  rows: { id: string; rowNumber: number; date: string | null; amount: string | null; description: string | null; reference: string | null; category: string | null; status: string; errors: string[]; journalId: string | null }[];
+  rows: { id: string; rowNumber: number; date: string | null; amount: string | null; description: string | null; reference: string | null; category: string | null; counterpartyName: string | null; counterpartyMatched: boolean; status: string; errors: string[]; journalId: string | null }[];
   mappingHistory: { at: string; mapping: Record<string, string> }[];
+  sheetName: string | null; headerRow: number; templateId: string | null;
+  counterparty: { named: number; matched: number; unmatched: number };
 }
-const FIELD_LABEL: Record<string, string> = { date: 'Tarih', amount: 'Tutar', direction: 'Yön (borç/alacak)', description: 'Açıklama', reference: 'Referans / dekont no', category: 'Kategori', branch: 'Şube', activity: 'Faaliyet' };
+const FIELD_LABEL: Record<string, string> = { date: 'Tarih', amount: 'Tutar', direction: 'Yön (borç/alacak)', description: 'Açıklama', reference: 'Referans / dekont no', category: 'Kategori', counterparty: 'Cari (müşteri/tedarikçi) adı', branch: 'Şube', activity: 'Faaliyet' };
 const REQUIRED = ['date', 'amount'];
 
 export default function ImportDetail({ params }: { params: Promise<{ id: string }> }) {
@@ -39,6 +41,15 @@ export default function ImportDetail({ params }: { params: Promise<{ id: string 
     setResult(r);
     await d.reload();
   });
+  const templates = useApi<{ id: string; name: string }[]>('/aktarim/sablonlar');
+  const [tplName, setTplName] = useState('');
+  const [tplSaved, setTplSaved] = useState<{ name: string; updated: boolean } | null>(null);
+  const autoTpl = typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('sablon') === 'otomatik';
+  const saveTpl = useSubmit(async () => {
+    const r = await api<{ name: string; updated: boolean }>(`/aktarim/${id}/sablon`, { method: 'POST', json: { name: tplName } });
+    setTplSaved(r);
+    await Promise.all([templates.reload(), d.reload()]);
+  });
   const cancel = useSubmit(async () => {
     await api(`/aktarim/${id}/iptal`, { method: 'POST' });
     await d.reload();
@@ -48,11 +59,15 @@ export default function ImportDetail({ params }: { params: Promise<{ id: string 
   const b = d.data!;
   const preview = b.status === 'PREVIEW';
   const dirty = JSON.stringify(mapping) !== JSON.stringify(b.mapping);
+  const tplLabel = b.templateId ? templates.data?.find((t) => t.id === b.templateId)?.name : null;
+  const hasCp = !!b.mapping.counterparty;
   return (
     <>
-      <PageHeader title={b.fileName} description={`${b.sourceLabel} · ${accName(meta, b.moneyAccountId)}${b.range ? ` · ${date(b.range.from)} – ${date(b.range.to)}` : ''}`} actions={<Link className="dj-btn" href="/aktarim">← Aktarımlar</Link>} />
+      <PageHeader title={b.fileName} description={`${b.sourceLabel} · ${accName(meta, b.moneyAccountId)}${b.range ? ` · ${date(b.range.from)} – ${date(b.range.to)}` : ''}${b.sheetName ? ` · Sayfa: ${b.sheetName}` : ''}${b.headerRow > 1 ? ` · Başlık ${b.headerRow}. satırda` : ''}`} actions={<Link className="dj-btn" href="/aktarim">← Aktarımlar</Link>} />
       <div className="stack">
         {prior ? <Alert tone="warning" title="Bu dosya bu hesaba daha önce aktarılmış">Daha önce işlenen satırlar “mükerrer” olarak işaretlenir ve tekrar kaydedilmez.</Alert> : null}
+        {autoTpl && tplLabel && preview ? <Alert tone="info" title={`“${tplLabel}” şablonu uygulandı`}>Dosyanın başlıkları bu kayıtlı şablonla aynı olduğu için sütun eşlemesi şablondan alındı. Gerekirse aşağıdan değiştirebilirsiniz.</Alert> : null}
+        {hasCp && b.counterparty.unmatched > 0 ? <Alert tone="warning" title={`${b.counterparty.unmatched} satırdaki cari adı Cariler listesinde yok`} action={<Link className="dj-btn" data-size="sm" href="/cariler">Carileri aç</Link>}>Bu satırlar aktarılır ama cari atanmamış borç/alacak olarak ayrı görünür. Önce cariyi aynı adla ekleyip eşlemeyi yeniden uygularsanız satırlar cariye bağlanır.</Alert> : null}
         {result ? <Alert tone="good" title={`${result.posted} hareket kaydedildi`}>{result.duplicates} mükerrer satır atlandı, {result.errors} hatalı satır aktarılmadı{result.errors ? ' ve inceleme kuyruğuna eklendi' : ''}.</Alert> : null}
         <div className="grid-kpi">
           {[['Toplam satır', b.counts.rows], ['Geçerli', b.counts.valid], ['Mükerrer', b.counts.duplicates], ['Hatalı', b.counts.errors], ['Kaydedilen', b.counts.posted]].map(([l, v]) => (
@@ -73,8 +88,16 @@ export default function ImportDetail({ params }: { params: Promise<{ id: string 
                 </Field>
               ))}
               {remap.error ? <div style={{ gridColumn: '1 / -1' }}><Alert tone="critical" title="Eşleme uygulanamadı">{remap.error.message}</Alert></div> : null}
-              <div className="dj-form-actions"><Button type="submit" busy={remap.busy} disabled={!dirty}>Eşlemeyi uygula</Button></div>
+              <div className="dj-form-actions"><Button type="submit" busy={remap.busy}>{dirty ? 'Eşlemeyi uygula' : 'Satırları yeniden doğrula'}</Button></div>
             </form>
+            <form className="row" style={{ marginTop: 16, alignItems: 'flex-end', flexWrap: 'wrap', gap: 8 }} onSubmit={(e) => { e.preventDefault(); void saveTpl.run(); }}>
+              <Field label="Şablon adı" hint="Aynı ad varsa şablon güncellenir">{(fid) => <input id={fid} value={tplName} onChange={(e) => setTplName(e.target.value)} placeholder={`ör. ${b.sourceLabel} – ${accName(meta, b.moneyAccountId)}`} maxLength={80} list="dj-tpl-names" />}</Field>
+              <datalist id="dj-tpl-names">{(templates.data ?? []).map((t) => <option key={t.id} value={t.name} />)}</datalist>
+              <Button type="submit" busy={saveTpl.busy} disabled={dirty || tplName.trim().length < 2}>Şablon olarak kaydet</Button>
+              {dirty ? <span className="muted">Önce eşlemeyi uygulayın.</span> : null}
+            </form>
+            {saveTpl.error ? <Alert tone="critical" title="Şablon kaydedilemedi">{saveTpl.error.message}</Alert> : null}
+            {tplSaved ? <Alert tone="good" title={tplSaved.updated ? `“${tplSaved.name}” şablonu güncellendi` : `“${tplSaved.name}” şablonu kaydedildi`}>Başlıkları aynı olan sonraki dosyalarda bu eşleme kendiliğinden uygulanır.</Alert> : null}
           </Card>
         ) : null}
         <Card title={preview ? '2. Ön izleme' : 'Satırlar'} actions={<div className="row">
@@ -85,7 +108,7 @@ export default function ImportDetail({ params }: { params: Promise<{ id: string 
         </div>}>
           <div className="dj-table-wrap" style={{ maxHeight: 460 }}>
             <table className="dj-table">
-              <thead><tr><th>Satır</th><th>Durum</th><th>Tarih</th><th>Referans</th><th>Açıklama</th><th className="num">Tutar</th></tr></thead>
+              <thead><tr><th>Satır</th><th>Durum</th><th>Tarih</th><th>Referans</th><th>Açıklama</th>{hasCp ? <th>Cari</th> : null}<th className="num">Tutar</th></tr></thead>
               <tbody>
                 {b.rows.map((r) => (
                   <tr key={r.id}>
@@ -97,6 +120,7 @@ export default function ImportDetail({ params }: { params: Promise<{ id: string 
                     <td>{date(r.date)}</td>
                     <td>{r.journalId ? <Link href={`/hareketler/${r.journalId}`}>{r.reference ?? 'kayıt'}</Link> : (r.reference ?? '—')}</td>
                     <td>{r.description ?? '—'}</td>
+                    {hasCp ? <td>{r.counterpartyName ? <>{r.counterpartyName} {r.counterpartyMatched ? <StatusBadge tone="good">Eşleşti</StatusBadge> : <StatusBadge tone="warning">Listede yok</StatusBadge>}</> : '—'}</td> : null}
                     <td className="num"><Money value={r.amount} /></td>
                   </tr>
                 ))}

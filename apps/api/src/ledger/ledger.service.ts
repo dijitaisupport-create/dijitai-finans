@@ -19,6 +19,10 @@ export interface PostMeta {
   correctionReason?: string | null;
   /** Şubesiz satırlarda: CENTER (merkeze ait) veya UNALLOCATED (henüz dağıtılmamış) */
   allocation?: 'CENTER' | 'UNALLOCATED';
+  /** Cari: RECEIVABLE/PAYABLE satırlarına yazılır (satırda ayrıca belirtilmemişse) */
+  counterpartyId?: string | null;
+  /** Vade tarihi (alacak/borç doğuran kayıtlarda) */
+  dueDate?: string | null;
   /** Kapsam kontrolünü sistem işlemleri için atla (ör. seed) */
   system?: boolean;
 }
@@ -63,6 +67,23 @@ export class LedgerService {
       }
     }
 
+    const cpIds = Array.from(new Set(draft.lines.map((l) => (l.kind === 'RECEIVABLE' || l.kind === 'PAYABLE' ? (l.counterpartyId ?? meta.counterpartyId) : null)).filter(Boolean) as string[]));
+    if (cpIds.length) {
+      const cps = await tx.counterparty.findMany({ where: { id: { in: cpIds } } });
+      if (cps.length !== cpIds.length) throw new DomainError('Cari bulunamadı', 'INVALID_REFERENCE');
+      if (!meta.reversalOfId) {
+        for (const l of draft.lines) {
+          const id = l.counterpartyId ?? meta.counterpartyId;
+          const cp = id && (l.kind === 'RECEIVABLE' || l.kind === 'PAYABLE') ? cps.find((c) => c.id === id)! : null;
+          if (!cp) continue;
+          if (!cp.active) throw new DomainError(`${cp.name} carisi pasif`, 'COUNTERPARTY_INACTIVE');
+          if (l.kind === 'RECEIVABLE' && cp.kind === 'SUPPLIER') throw new DomainError(`${cp.name} tedarikçi olarak tanımlı; alacak için müşteri veya müşteri+tedarikçi olmalı`, 'COUNTERPARTY_KIND');
+          if (l.kind === 'PAYABLE' && cp.kind === 'CUSTOMER') throw new DomainError(`${cp.name} müşteri olarak tanımlı; borç için tedarikçi veya müşteri+tedarikçi olmalı`, 'COUNTERPARTY_KIND');
+        }
+      }
+    }
+    if (meta.dueDate && meta.dueDate < draft.date) throw new DomainError('Vade tarihi kayıt tarihinden önce olamaz', 'DUE_DATE');
+
     const primaryBiz = draft.lines[0].businessId;
     const j = await tx.journal.create({
       data: {
@@ -78,6 +99,7 @@ export class LedgerService {
         employeeId: meta.employeeId ?? null,
         reversalOfId: meta.reversalOfId ?? null,
         correctionReason: meta.correctionReason ?? null,
+        dueDate: meta.dueDate ? dateOf(meta.dueDate) : null,
         createdById: ctx.userId || null,
       },
       select: { id: true },
@@ -96,6 +118,7 @@ export class LedgerService {
           branchId,
           activityId: l.activityId ?? null,
           counterpartyBusinessId: l.counterpartyBusinessId ?? null,
+          counterpartyId: l.kind === 'RECEIVABLE' || l.kind === 'PAYABLE' ? (l.counterpartyId ?? meta.counterpartyId ?? null) : null,
           category: l.category ?? null,
           allocation: branchId ? null : (meta.allocation ?? 'CENTER'),
           amount: l.amount,
@@ -128,6 +151,7 @@ export class LedgerService {
           branchId: l.branchId,
           activityId: l.activityId,
           counterpartyBusinessId: l.counterpartyBusinessId,
+          counterpartyId: l.counterpartyId,
           category: l.category,
           amount: l.amount.toString(),
         })),

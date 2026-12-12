@@ -10,6 +10,7 @@ import { useMeta } from '@/components/shell/meta';
 const TYPES = [
   { v: 'CASH_SALE', l: 'Nakit / havale satış', d: 'Kafe nakit satışı, otopark günlük hasılatı. Gelir ve kasa/banka aynı anda oluşur.', acc: ['CASH', 'BANK'] },
   { v: 'CARD_SALE', l: 'Kartlı satış', d: 'Gelir bugün oluşur; tutar bankaya geçene kadar “bekleyen POS” olarak izlenir.', acc: ['POS_PENDING'] },
+  { v: 'CREDIT_SALE', l: 'Vadeli satış (alacak)', d: 'Gelir bugün oluşur, müşteriden alacak açılır. Ödeme gelince “Tahsilat” ile kapatılır; ikinci gelir yaratılmaz.', acc: [] },
   { v: 'RETURN', l: 'İade / indirim', d: 'Net satıştan bir kez düşülür.', acc: ['CASH', 'BANK'] },
   { v: 'EXPENSE_PAID', l: 'Peşin gider', d: 'Gider ve ödeme aynı gün.', acc: ['CASH', 'BANK'] },
   { v: 'EXPENSE_ACCRUED', l: 'Vadeli gider (fatura)', d: 'Gider dönemine yazılır, ödeme sonra “borç ödemesi” ile girilir.', acc: [] },
@@ -23,11 +24,19 @@ const TYPES = [
 
 const CATEGORY_SUGGESTIONS = ['Elektrik', 'Su', 'Doğalgaz', 'İşyeri kirası (ödenen)', 'Temizlik', 'Bakım ve onarım', 'Muhasebe ve danışmanlık', 'Kırtasiye', 'Kafe malzeme maliyeti', 'Pazarlama'];
 
+const CP_TYPES = ['CREDIT_SALE', 'EXPENSE_ACCRUED', 'COST_ACCRUED', 'PAYABLE_PAYMENT', 'RENT_ACCRUAL', 'COLLECTION'];
+const DUE_TYPES = ['CREDIT_SALE', 'EXPENSE_ACCRUED', 'COST_ACCRUED', 'RENT_ACCRUAL'];
+const RECEIVABLE_TYPES = ['CREDIT_SALE', 'RENT_ACCRUAL', 'COLLECTION'];
+
+interface Cp { id: string; name: string; kind: 'CUSTOMER' | 'SUPPLIER' | 'BOTH'; active: boolean }
 interface Lease { id: string; businessId: string; property: string; lesseeName: string; monthlyRent: string; outstanding: string }
 
 export default function NewEntry() {
   const meta = useMeta();
   const leases = useApi<Lease[]>('/kira-sozlesmeleri');
+  const cps = useApi<{ items: Cp[] }>('/cariler');
+  const [counterpartyId, setCounterparty] = useState('');
+  const [dueDate, setDueDate] = useState('');
   const [key, setKey] = useState(newKey());
   const [type, setType] = useState<(typeof TYPES)[number]['v']>('CASH_SALE');
   const [businessId, setBusiness] = useState(meta.businesses[0]?.id ?? '');
@@ -44,6 +53,8 @@ export default function NewEntry() {
   const [done, setDone] = useState<{ id: string; created: boolean } | null>(null);
   const t = TYPES.find((x) => x.v === type)!;
   const accounts = useMemo(() => meta.accounts.filter((a) => a.businessId === businessId && (t.acc as readonly string[]).includes(a.kind) && (!branchId || !a.branchId || a.branchId === branchId)), [meta.accounts, businessId, t, branchId]);
+  const cpSide = RECEIVABLE_TYPES.includes(type) ? 'CUSTOMER' : 'SUPPLIER';
+  const cpOptions = (cps.data?.items ?? []).filter((c) => c.kind === 'BOTH' || c.kind === cpSide).map((c) => ({ id: c.id, name: c.name }));
   const needsCategory = ['EXPENSE_PAID', 'EXPENSE_ACCRUED', 'COST_PAID', 'COST_ACCRUED'].includes(type);
   const parking = meta.activities.find((a) => a.id === activityId)?.code === 'PARKING';
   const fieldErr = (e: ApiError | null, f: string) => (Array.isArray(e?.details) ? (e!.details as { field: string; message: string }[]).find((d) => d.field === f)?.message : undefined);
@@ -55,6 +66,7 @@ export default function NewEntry() {
         type, idempotencyKey: key, businessId, branchId: branchId || null, allocation: branchId ? undefined : allocation, activityId: activityId || null, date,
         amount: normalizeAmount(amount), accountId: accountId || undefined, category: category || undefined, leaseId: leaseId || undefined,
         vehicleCount: parking && vehicleCount ? Number(vehicleCount) : undefined, memo: memo || undefined,
+        counterpartyId: CP_TYPES.includes(type) && counterpartyId ? counterpartyId : undefined, dueDate: DUE_TYPES.includes(type) && dueDate ? dueDate : undefined,
       },
     });
     setDone(r);
@@ -80,7 +92,7 @@ export default function NewEntry() {
           <form className="dj-form" onSubmit={onSubmit} noValidate>
             <Field label="İşlem türü" hint={t.d}>
               {(id) => (
-                <select id={id} value={type} onChange={(e) => { setType(e.target.value as typeof type); setAccount(''); }}>
+                <select id={id} value={type} onChange={(e) => { setType(e.target.value as typeof type); setAccount(''); setCounterparty(''); }}>
                   {TYPES.map((x) => <option key={x.v} value={x.v}>{x.l}</option>)}
                 </select>
               )}
@@ -109,7 +121,7 @@ export default function NewEntry() {
                 )}
               </Field>
             ) : null}
-            {['CASH_SALE', 'CARD_SALE', 'RETURN', 'EXPENSE_PAID', 'EXPENSE_ACCRUED', 'COST_PAID', 'COST_ACCRUED'].includes(type) ? (
+            {['CASH_SALE', 'CARD_SALE', 'CREDIT_SALE', 'RETURN', 'EXPENSE_PAID', 'EXPENSE_ACCRUED', 'COST_PAID', 'COST_ACCRUED'].includes(type) ? (
               <Field label="Faaliyet" optional>
                 {(id) => (
                   <select id={id} value={activityId} onChange={(e) => setActivity(e.target.value)}>
@@ -128,9 +140,19 @@ export default function NewEntry() {
                 )}
               </Field>
             ) : null}
+            {CP_TYPES.includes(type) ? (
+              <Field label={cpSide === 'CUSTOMER' ? 'Cari (müşteri)' : 'Cari (tedarikçi)'} optional={type !== 'CREDIT_SALE'} error={fieldErr(submit.error, 'counterpartyId')} hint={cpOptions.length ? 'Borç/alacak cari bazında izlenir. Boş bırakılırsa “cari atanmamış” olarak ayrı görünür.' : 'Henüz uygun cari yok; Cariler sayfasından ekleyin.'}>
+                {(id) => <SearchSelect id={id} label="Cari" value={counterpartyId} onChange={setCounterparty} placeholder="Cari seçin" options={cpOptions} />}
+              </Field>
+            ) : null}
             <Field label="Tarih" hint="Satış/gider dönemi bu tarihe yazılır" error={fieldErr(submit.error, 'date')}>
               {(id) => <input id={id} type="date" required value={date} onChange={(e) => setDate(e.target.value)} />}
             </Field>
+            {DUE_TYPES.includes(type) ? (
+              <Field label="Vade tarihi" optional hint="Boşsa kayıt tarihi vade sayılır. Yaşlandırma vadeye göre yapılır." error={fieldErr(submit.error, 'dueDate')}>
+                {(id) => <input id={id} type="date" min={date} value={dueDate} onChange={(e) => setDueDate(e.target.value)} />}
+              </Field>
+            ) : null}
             <Field label="Tutar (KDV hariç)" hint="Örn. 1.234,56" error={fieldErr(submit.error, 'amount')}>
               {(id) => <MoneyInput id={id} value={amount} onChange={setAmount} required />}
             </Field>

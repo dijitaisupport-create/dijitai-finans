@@ -12,6 +12,7 @@ import { LedgerService } from '../ledger/ledger.service';
 export const ENTRY_TYPES = [
   'CASH_SALE', // nakit/havale satış (kafe nakit, otopark günlük hasılat)
   'CARD_SALE', // kartlı satış → bekleyen POS
+  'CREDIT_SALE', // vadeli satış → alacak
   'RETURN', // iade/indirim (net satıştan bir kez düşülür)
   'EXPENSE_PAID', // peşin gider
   'EXPENSE_ACCRUED', // vadeli gider (borç)
@@ -22,6 +23,10 @@ export const ENTRY_TYPES = [
   'COLLECTION', // alacak tahsilatı (kısmi olabilir)
   'OPENING', // açılış bakiyesi (gelir değildir)
 ] as const;
+
+/** Alacak/borç satırı oluşturan türler: cari bağlanabilir */
+const CP_TYPES: string[] = ['CREDIT_SALE', 'EXPENSE_ACCRUED', 'COST_ACCRUED', 'PAYABLE_PAYMENT', 'RENT_ACCRUAL', 'COLLECTION'];
+const DUE_TYPES: string[] = ['CREDIT_SALE', 'EXPENSE_ACCRUED', 'COST_ACCRUED', 'RENT_ACCRUAL'];
 
 const EntryDto = z
   .object({
@@ -39,11 +44,17 @@ const EntryDto = z
     leaseId: uuid.optional(),
     employeeId: uuid.optional(),
     vehicleCount: z.number().int().min(0).max(100000).optional(),
+    counterpartyId: uuid.nullable().optional(),
+    dueDate: isoDate.nullable().optional(),
   })
   .superRefine((v, c) => {
     const needsAccount = ['CASH_SALE', 'CARD_SALE', 'RETURN', 'EXPENSE_PAID', 'COST_PAID', 'PAYABLE_PAYMENT', 'COLLECTION', 'OPENING'];
     if (needsAccount.includes(v.type) && !v.accountId) c.addIssue({ code: 'custom', path: ['accountId'], message: 'Hesap seçin' });
     if (['EXPENSE_PAID', 'EXPENSE_ACCRUED', 'COST_PAID', 'COST_ACCRUED'].includes(v.type) && !v.category) c.addIssue({ code: 'custom', path: ['category'], message: 'Gider/maliyet türünü seçin' });
+    if (v.type === 'CREDIT_SALE' && !v.counterpartyId) c.addIssue({ code: 'custom', path: ['counterpartyId'], message: 'Vadeli satış için müşteri (cari) seçin' });
+    if (v.dueDate && v.dueDate < v.date) c.addIssue({ code: 'custom', path: ['dueDate'], message: 'Vade tarihi kayıt tarihinden önce olamaz' });
+    if (v.counterpartyId && !CP_TYPES.includes(v.type)) c.addIssue({ code: 'custom', path: ['counterpartyId'], message: 'Bu işlem türü cariye bağlanmaz' });
+    if (v.dueDate && !DUE_TYPES.includes(v.type)) c.addIssue({ code: 'custom', path: ['dueDate'], message: 'Vade yalnız vadeli satış, tahakkuk ve kira tahakkukunda girilir' });
     if (v.type === 'RENT_ACCRUAL' && !v.leaseId) c.addIssue({ code: 'custom', path: ['leaseId'], message: 'Kira sözleşmesi seçin' });
   });
 
@@ -131,6 +142,8 @@ export class TransactionsController {
         reversedById: j.reversedById,
         correctionReason: j.correctionReason,
         leaseId: j.leaseId,
+        dueDate: fmtDate(j.dueDate),
+        counterparties: await tx.counterparty.findMany({ where: { id: { in: j.lines.map((l) => l.counterpartyId).filter(Boolean) as string[] } }, select: { id: true, name: true } }),
         lines: j.lines.map((l) => ({
           id: l.id,
           kind: l.kind,
@@ -139,6 +152,7 @@ export class TransactionsController {
           allocation: l.allocation,
           activityId: l.activityId,
           counterpartyBusinessId: l.counterpartyBusinessId,
+          counterpartyId: l.counterpartyId,
           category: l.category,
           account: accounts.find((a) => a.id === l.moneyAccountId)?.name ?? null,
           amount: l.amount.toFixed(2),
@@ -200,6 +214,9 @@ export class TransactionsController {
         if (acc?.kind !== 'POS_PENDING') throw new DomainError('Kartlı satış için bekleyen POS hesabı seçin', 'ACCOUNT_KIND');
         draft = core.cardSale({ ...dim, posKey: acc.id, amount: dto.amount });
         break;
+      case 'CREDIT_SALE':
+        draft = core.creditSale({ ...dim, amount: dto.amount, category: dto.category ?? 'Vadeli satış' });
+        break;
       case 'RETURN': {
         const m = needMoney();
         draft = {
@@ -245,7 +262,7 @@ export class TransactionsController {
         draft = core.openingBalance({ businessId: dto.businessId, branchId: dto.branchId, date: dto.date, account: needMoney(), amount: dto.amount });
         break;
     }
-    return this.ledger.post(tx, ctx, draft, { idempotencyKey: `entry:${dto.idempotencyKey}`, memo, leaseId, employeeId, allocation: dto.allocation });
+    return this.ledger.post(tx, ctx, draft, { idempotencyKey: `entry:${dto.idempotencyKey}`, memo, leaseId, employeeId, allocation: dto.allocation, counterpartyId: dto.counterpartyId ?? null, dueDate: dto.dueDate ?? null });
   }
 
   /** Gerekçeli düzeltme: ters kayıt oluşturur */
