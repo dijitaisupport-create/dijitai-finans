@@ -74,4 +74,5 @@ Ekran görüntüleri `artifacts/ekran/` altına yazılır (depoya alınmaz).
 
 ## Yedek ve yayın
 
-Bkz. `DEPLOYMENT.md`. Bu depodan canlı sunucuya bağlanılmaz; yayın yetkili kişi tarafından sunucuda `deploy/scripts/release.sh` ile yapılır.
+Bkz. `DEPLOYMENT.md` §4. İlk kurulum `deploy/scripts/install-app.sh <adım>`, sonraki sürümler `deploy/scripts/release.sh <ref>` ile sunucuda yapılır.
+İlk müşteri ve merkez yöneticisi `deploy/scripts/provision-admin.sh` ile etkileşimli açılır (`apps/api/src/admin/provision.ts`, testi `test/provision.test.ts`).

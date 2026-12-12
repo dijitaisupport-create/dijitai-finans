@@ -24,8 +24,8 @@ Son güncelleme: 2026-12-11 (UTC). Çalışma dalı: `claude/ilk-surum`.
 
 | Komut | Sonuç |
 |---|---|
-| `pnpm --filter @dijitai-finans/core test` | 40/40 geçti |
-| `pnpm --filter @dijitai-finans/api test` (gerçek PostgreSQL 16, `finans_app` rolüyle) | 28/28 geçti: §7 kabul 10/10, güvenlik/izolasyon 18/18 |
+| `pnpm --filter @dijitai-finans/core test` | 41/41 geçti (2026-12-12) |
+| `pnpm --filter @dijitai-finans/api test` (gerçek PostgreSQL 16, `finans_app` rolüyle) | 32/32 geçti (2026-12-12): §7 kabul 10/10, güvenlik/izolasyon 18/18, müşteri kurulumu 4/4 |
 | `pnpm typecheck` / `pnpm lint` / `pnpm build` | Temiz / temiz / başarılı |
 | `CHROME_PATH=/usr/bin/google-chrome pnpm test:e2e` | 12/12 geçti (6 akış × masaüstü 1440×900 + mobil 375×812) |
 | Yedek → şifreli döküm → özet → geri yükleme testi (`deploy/scripts`, DRY_RUN, yerel) | Geçti: 14.139 yevmiye, dengesiz 0, çakışan bağ 0, ≈1 sn |
@@ -47,6 +47,12 @@ karşılaştırma, mutabakat, işletmeler): yatay taşma yok (otomatik kontrol),
 | Testler çalıştırıldı, riskler bildirildi | Geçti |
 
 Gerçek kullanıcı testi yapılmadı (otomasyonla yapılmış sayılmaz). **Yayın durumu: değerlendirilmedi** (sunucu ve kapasite ölçümü yok).
+
+## 2026-12-12: sunucu ve kurulum hazırlığı
+
+- Sunucu hazırlandı (SSH, güncelleme, güvenlik duvarı, fail2ban, host anahtarı yenileme, parola girişi kapalı). Ayrıntı DEPLOYMENT.md §3.
+- İlk müşteri/yönetici betiği, `install-app.sh` adımları ve yerel kurulum provası (DEPLOYMENT.md §4). Provada 5 hata bulundu ve düzeltildi.
+- Boş müşteride göstergeler artık "eksik" ve ilk adım ekranı gösteriliyor (masaüstü + mobil ekran görüntüsü kontrol edildi).
 
 ## Beklemedeki dış bağımlılıklar
 

@@ -69,28 +69,38 @@ başka bir projenin sunucusu (153.56.184.60) ile aynı; sağlayıcı kalıbında
 Referans (geliştirme ortamı, sentetik 12 ay, 14.139 yevmiye / ~31 bin satır): şifreli döküm ≈ 2 MB, yedek 0,3 sn,
 geri yükleme + kontroller ≈ 1 sn. Bu sayı canlı kapasite kanıtı değildir.
 
-## 4. İlk kurulum sırası (sunucuda, yetkili kişi)
+## 4. İlk kurulum sırası
 
-0. **SSH erişimi:** bağlanacak makinede `ssh-keygen -t ed25519 -C dijitai-finans-deploy` ile anahtar üretilir; gizli anahtar o makineden çıkmaz.
-   Sunucu konsolunda root olarak `bash deploy/scripts/bootstrap-server.sh "<.pub içeriği>"` çalıştırılır: `dijitai-deploy`
-   (yalnız anahtarla giriş, kurulum dönemi sudo), servis kullanıcıları ve dizinler oluşur; sshd ve güvenlik duvarı ayarlarına dokunulmaz.
-   İlk bağlantıda betiğin yazdığı sunucu parmak iziyle karşılaştırılır. Kurulum bitince sudo yalnız servis yönetimi ve `release.sh` ile sınırlanır;
-   ardından `PasswordAuthentication no` ve `ufw` (yalnız SSH, 80, 443) etkinleştirilir. Bulut geliştirme ortamı doğrudan SSH açamaz (port 22 çıkışı kapalı, 2026-12-12 denendi).
+Sunucu hazırlığı (SSH, paketler, güvenlik duvarı, servis kullanıcıları) 2026-12-12'de yapıldı (§3). Uygulama kurulumu
+`deploy/scripts/install-app.sh` adımlarıyla, `dijitai-deploy` kullanıcısıyla `sudo` altında yapılır. Her adım tekrar çalıştırılabilir.
 
-1. Paketler: `nginx postgresql-16 certbot python3-certbot-nginx age rclone git curl` ve Node.js 22 LTS (resmî NodeSource ya da tarball, sürüm sabitlenir), `corepack enable`.
-2. İşletim sistemi kullanıcıları (oturum kabuğu yok):
-   `useradd --system --home /opt/dijitai-finans --shell /usr/sbin/nologin dijitai-finans`
-   `useradd --system --home /var/backups/dijitai-finans --shell /usr/sbin/nologin dijitai-finans-backup`
-3. Dizinler: `/opt/dijitai-finans/{repo,releases}`, `/etc/dijitai-finans` (root:dijitai-finans 0750), `/var/log/dijitai-finans`, `/var/backups/dijitai-finans` (dijitai-finans-backup 0700).
-4. Sırlar: `openssl rand -base64 48` ile JWT ve veritabanı parolaları üretilir; `deploy/env/*.example` dosyalarından `/etc/dijitai-finans/*.env` oluşturulur (api/web 0640, migrate 0600 yalnız root).
-5. Veritabanı: parolalar psql değişkeniyle verilir, kabuk geçmişine yazılmaz → `sudo -u postgres psql -f deploy/sql/01-roles.sql`.
-   `pg_hba.conf`: `finans_app` ve `finans_owner` yalnız `127.0.0.1/32 scram-sha-256`; `finans_backup` yalnız `local peer` (OS kullanıcısı eşlemesi `dijitai-finans-backup → finans_backup`). PostgreSQL `listen_addresses = 'localhost'`.
-6. Migration: `release.sh` içinde `prisma migrate deploy` (sahip rolü). Uygulama asla sahip rolüyle çalışmaz; yapılandırma bunu reddeder.
-7. Sentetik veri **yüklenmez**. Üretimde `ALLOW_TEST_LOGIN=true` veya `COOKIE_SECURE!=true` ile API başlamaz.
-8. İlk müşteri ve merkez yöneticisi hesabı: yönetim betiği ile oluşturulur (yapılacak iş, bkz. PROGRESS.md). Patron hesapları kapsam atanana kadar kapalıdır.
-9. DNS: `dig +short A finans.dijitai.tr` sonucu `212.21.100.124` olmalı (sertifika alınmadan önce; buradan doğrulanamadı). AAAA kaydı varsa sunucunun IPv6 adresini göstermeli, yoksa kaldırılmalı.
-10. Nginx: site dosyası `sites-available`'a kopyalanır, `nginx -t` ile denenir, yalnız bu site etkinleştirilir. `certbot certonly --nginx -d finans.dijitai.tr`.
-11. Servisler: unit dosyaları `/etc/systemd/system`'e; `systemctl enable --now dijitai-finans-api dijitai-finans-web dijitai-finans-backup.timer dijitai-finans-restore-test.timer`.
+| # | Komut | Ne yapar | Önkoşul |
+|---|---|---|---|
+| 1 | `install-app.sh sirlar` | `/etc/dijitai-finans/*.env` rastgele parolalarla (ekrana yazılmaz); dizin 0751, api/web 0640, migrate 0600 | — |
+| 2 | `install-app.sh veritabani` | `finans_prod`, roller (`01-roles.sql`, parolalar psql'e stdin ile), `finans_backup` için peer eşlemesi (`pg_hba`/`pg_ident`, yedekli) | 1 |
+| 3 | `install-app.sh depo-anahtari` | Sunucuda salt okunur GitHub dağıtım anahtarı; açık anahtar GitHub'a **Deploy key (yazma kapalı)** olarak eklenir | — |
+| 4 | `install-app.sh kod` | github.com host anahtarı yayımlanan parmak iziyle doğrulanır, depo klonlanır | 3 |
+| 5 | `install-app.sh surum <ref>` | systemd birimleri, `release.sh`: derleme (pnpm, standalone web), migration, servis başlatma, sağlık kontrolü, başarısızsa geri dönüş | 2, 4 |
+| 6 | `sudo provision-admin.sh` (kişi kendi terminalinde, `ssh -t`) | İlk müşteri + merkez yöneticisi; parola etkileşimli, ekrana/günlüğe yazılmaz. Test/sentetik kimlik ve geliştirme parolası reddedilir | 5 |
+| 7 | `install-app.sh nginx-http` → `tls` → `nginx` | ACME için geçici HTTP sitesi, Let's Encrypt (DNS kontrolü), tam HTTPS sitesi | DNS A kaydı = 212.21.100.124 |
+| 8 | `install-app.sh yedek` | İlk yedeği alır, günlük yedek ve haftalık geri yükleme testi zamanlayıcılarını açar | `backup-recipients.txt`, `rclone.conf` |
+
+Sentetik veri üretimde **yüklenmez**. Üretimde `ALLOW_TEST_LOGIN=true`, `COOKIE_SECURE!=true` veya sahip/postgres rolüyle API başlamaz.
+Kurulum bitince `dijitai-deploy` sudo yetkisi servis yönetimi ve `release.sh` ile sınırlanır.
+
+### Yerel prova (2026-12-12, geliştirme konteyneri)
+
+Ayrı PostgreSQL 16 kümesinde (port 5433) ve gerçek servis kullanıcılarıyla adımlar 1, 2, 5, 6, 7 (kendinden imzalı sertifika) ve yedek/geri yükleme
+çalıştırıldı. systemd yerine birim dosyalarını okuyan bir taklit kullanıldı; GitHub yerine yerel ayna depo.
+
+- Sırlar ve veritabanı adımları iki kez çalıştırıldı (tekrar güvenli); uygulama `finans_app`, yedek `finans_backup` (peer) ile bağlandı.
+- İlk sürüm, yükseltme ve **bilerek bozuk sürümde otomatik geri dönüş** doğrulandı.
+- İlk yönetici girişi, oturum çerezi `HttpOnly; Secure; SameSite=Lax`; sentetik geliştirme hesabıyla giriş reddedildi.
+- Nginx: HTTP→HTTPS 301, HTTP/2, HSTS, giriş ucunda hız sınırı (429), statik dosyalar; iç portlar yalnız 127.0.0.1.
+- Yedek → age → özet → geri yükleme testi geçti; `migrate.env` uygulama kullanıcısına, `api.env` yedek kullanıcısına kapalı.
+- Provada bulunan ve düzeltilen hatalar: nginx 1.24'te `http2 on;` yok; birimlerde node yolu (`/usr/local/bin`); `/etc/dijitai-finans`
+  izinleri yedek kullanıcısını engelliyordu; `sudo` PGPORT'u düşürüyordu (betik artık portu açıkça verir); boş müşteride göstergeler 0 yerine "eksik".
+- Provada yapılamayan: gerçek Let's Encrypt, GitHub SSH çekimi, systemd'nin kendisi, IPv6 dinleme, sunucu dışı rclone kopyası.
 
 ## 5. Ağ ve güvenlik
 
@@ -111,7 +121,8 @@ geri yükleme + kontroller ≈ 1 sn. Bu sayı canlı kapasite kanıtı değildir
 ## 7. Yedekleme
 
 - Günlük 03:30 (İstanbul), `pg_dump --format=custom` → `age` (yalnız alıcı/public anahtar sunucuda) → `sha256` → `rclone copy --immutable` sunucu dışı hedefe → `rclone check` doğrulaması.
-- Şifresiz döküm diske yazılmaz. Özel anahtar sunucu dışında, en az iki ayrı güvenli yerde saklanır.
+- Şifresiz döküm diske yazılmaz. Ana özel anahtar sunucu dışında, en az iki ayrı güvenli yerde saklanır.
+- Haftalık otomatik geri yükleme testi için sunucuda ayrı bir test anahtarı (`restore-test.key`, yedek kullanıcısına açık) tutulur ve yedekler iki alıcıya şifrelenir. Şifrelemenin amacı sunucu dışı depolamayı korumaktır; sunucunun kendisi ele geçirilirse canlı veritabanı zaten açıktır.
 - Saklama: yerelde 7 gün, sunucu dışında 35 gün (sağlayıcıda nesne kilidi/sürümleme önerilir).
 - Her yayından önce ek yedek alınır (`release.sh`).
 - Sunucu dışı hedef ve sağlayıcı seçimi **beklemede** (satın alma/dış hizmet kararı kullanıcıya aittir).

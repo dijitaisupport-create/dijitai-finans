@@ -36,7 +36,7 @@ visudo -cf /etc/sudoers.d/dijitai-deploy >/dev/null
 id dijitai-finans >/dev/null 2>&1 || useradd --system --home /opt/dijitai-finans --shell /usr/sbin/nologin dijitai-finans
 id dijitai-finans-backup >/dev/null 2>&1 || useradd --system --home /var/backups/dijitai-finans --shell /usr/sbin/nologin dijitai-finans-backup
 install -d -m 755 -o dijitai-finans -g dijitai-finans /opt/dijitai-finans /opt/dijitai-finans/releases
-install -d -m 750 -o root -g dijitai-finans /etc/dijitai-finans
+install -d -m 751 -o root -g dijitai-finans /etc/dijitai-finans
 install -d -m 750 -o dijitai-finans -g dijitai-finans /var/log/dijitai-finans
 install -d -m 700 -o dijitai-finans-backup -g dijitai-finans-backup /var/backups/dijitai-finans
 

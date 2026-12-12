@@ -34,7 +34,7 @@ envget() { grep -E "^$2=" "$1" | head -1 | cut -d= -f2-; }
 
 step_sirlar() {
   log "Ortam dosyaları ($ETC)"
-  install -d -m 750 -o root -g "$APP_USER" "$ETC"
+  install -d -m 751 -o root -g "$APP_USER" "$ETC"   # 751: yedek kullanıcısı kendi dosyalarına ulaşabilsin, dizin listelenemez
   if [ -f "$ETC/api.env" ]; then echo "api.env zaten var, dokunulmadı"; return; fi
   local app_pw owner_pw jwt
   app_pw=$(rand); owner_pw=$(rand); jwt=$(rand)$(rand)
