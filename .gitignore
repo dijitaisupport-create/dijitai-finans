@@ -11,3 +11,4 @@ playwright-report
 apps/api/src/generated
 artifacts/
 *.log
+apps/web/AGENTS.md
