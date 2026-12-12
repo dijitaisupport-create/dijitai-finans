@@ -50,7 +50,7 @@ function ageGrouped(lines: OpenLine[], asOf: string): AgingResult {
   return sumAging([...groups.values()].map((g) => ageOpenItems(g.map((l) => ({ date: fmtDate(l.date)!, dueDate: fmtDate(l.dueDate), amount: signed(l) })), asOf)));
 }
 
-async function openLines(tx: Tx, ctx: AuthContext, asOf: string, opts: { businessId?: string; counterpartyId?: string } = {}): Promise<OpenLine[]> {
+export async function openLines(tx: Tx, ctx: AuthContext, asOf: string, opts: { businessId?: string; counterpartyId?: string } = {}): Promise<OpenLine[]> {
   const conds: Prisma.Sql[] = [scopeFilter(ctx.scope, 'l'), Prisma.sql`l.kind IN ('RECEIVABLE','PAYABLE')`, Prisma.sql`l.date <= ${asOf}::date`];
   if (opts.businessId) conds.push(Prisma.sql`l."businessId" = ${opts.businessId}::uuid`);
   if (opts.counterpartyId) conds.push(Prisma.sql`l."counterpartyId" = ${opts.counterpartyId}::uuid`);

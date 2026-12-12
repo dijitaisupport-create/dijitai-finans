@@ -130,6 +130,13 @@ Bakiye göstergelerinde faaliyet filtresi uygulanmaz (nakit faaliyete bölünmez
 - Seçilen ay için kapsamdaki her işletmede sayılır: açık inceleme kaydı, belgesi eksik kayıt (§4f), kasa sayımı yapılmamış gün (kasa × aydaki gün, bugüne kadar), ay bitmişse ay sonu sayımı olmayan kasa, ay sonu itibarıyla bankaya geçmemiş POS bakiyesi, vadesi o ayda olup tahakkuk edilmemiş kira, o ay vadesi gelip kaydedilmemiş masraf kartı, ay sonuna kadar düzenlenmiş ve onay bekleyen e-Fatura, ay içindeki doğrulanmamış para transferi, verisi ay sonuna (veya bugüne) ulaşmamış kaynak.
 - Liste yalnız sayı ve toplam verir, finansal toplamları değiştirmez ve kilitlemeyi engellemez. Kilit yalnız merkez yöneticisinde ve dönem kapanışı izniyle; kilit ekrandan açılamaz.
 
+## 4h. Nakit tahmini (7/30/90 gün)
+- Başlangıç: bugün itibarıyla kapsamdaki kullanılabilir TRY banka + kasa bakiyesi (anlık bakiye). Döviz hesapları doğrulanmış kur olmadan katılmaz ve bildirilir.
+- Kesin: kayıtlı vadeli alacak ve borçların cari + işletme bazında FIFO ile kalan açık kalemleri, vade tarihinde (vade yoksa kayıt tarihinde).
+- Tahmini: bekleyen POS bakiyesi ertesi gün, komisyon öncesi brüt; ufuktaki ayların tahakkuk edilmemiş kiraları vade gününde (KDV hariç sözleşme tutarı, tahsilattaki KDV dahil değildir); vadesi gelen ve kaydedilmemiş sabit tutarlı masraf kartları; ödenmemiş aylık maaşlar ay sonunda (maaş günü tanımlı değil) ve yalnız bordro izniyle, işletme toplamı olarak.
+- Tutarı değişken masraf kartı ve maaş (izin yoksa) tahmine katılmaz, sıfır yazılmaz, "Tahmine katılmayan" olarak bildirilir.
+- Vadesi bugünden önce olan açık kalemler projeksiyona katılmaz; "vadesi geçmiş" olarak ayrı gösterilir. En düşük nokta kesin + tahmini günlük kümülatif bakiyedir. Tahmin hiçbir kayıt üretmez.
+
 ## 5. Merkez ve dağıtım
 
 - Şube zorunlu değildir. Şubesiz satırlar `allocation` alanıyla **CENTER** (gerçekten merkeze ait) veya **UNALLOCATED** (henüz dağıtılmamış) olarak işaretlenir ve panelde ayrı satırlarda görünür.

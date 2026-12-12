@@ -163,3 +163,9 @@ Geliştirme veritabanı: `pnpm --filter @dijitai-finans/api db:reset-dev` (yaln�
 - GET /donemler/kapanis + Kontrol › Ay kapanışı ekranı (işletme başına açık işler, ayı kilitle). Eksik belge sorgusu `missingDocuments` yardımcısına taşındı. e-Fatura ayrıntısı ve kira sözleşmesi düzenleme penceresine Belgeler kartı. Eksik belgeler ekranı ?month= parametresini okur.
 - Testler: API 58/58 (closing.test.ts yeni), Playwright 42/42 (kapanis.spec.ts yeni), lint/tip/derleme temiz. Bu değişiklikler yayında değil (migration yok).
 - Sıradaki: avans/kesinti, düzenli ödemeler, nakit tahmini (paket 5).
+
+### 2026-12-12 — Nakit tahmini, bağlantı stili
+- Bağlantılar alt çizgisiz; üzerine gelince/klavye odağında çizilir (ee80fa3).
+- core: `openQueue` (FIFO açık kalemler), `forecastCash`, `addDays` + testler. API GET /nakit-tahmini (kesin/tahmini ayrımı, eksik kaynak bildirimi, maaş yalnız bordro izniyle). Web: İşlemler › Nakit tahmini.
+- Testler: core 57/57, API 59/59, Playwright 46/46, lint temiz. Yayında değil (migration yok).
+- Sıradaki: personel avansı ve kesinti; kredi ve bütçe.

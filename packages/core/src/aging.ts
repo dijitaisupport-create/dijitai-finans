@@ -45,7 +45,8 @@ export function bucketOf(daysOverdue: number): AgingBucket {
   return 'd90p';
 }
 
-export function ageOpenItems(entries: OpenItemEntry[], asOf: string): AgingResult {
+/** FIFO ile kapanmamış kalemler (vade, kalan) ve kalem kalmadan gelen fazla tutar */
+export function openQueue(entries: OpenItemEntry[], asOf: string): { items: { due: string; rest: Decimal }[]; advance: Decimal } {
   const sorted = entries
     .filter((e) => e.date <= asOf)
     .map((e, i) => ({ ...e, i, amt: money(e.amount) }))
@@ -74,6 +75,11 @@ export function ageOpenItems(entries: OpenItemEntry[], asOf: string): AgingResul
       if (pay.gt(0)) advance = advance.plus(pay);
     }
   }
+  return { items: queue, advance };
+}
+
+export function ageOpenItems(entries: OpenItemEntry[], asOf: string): AgingResult {
+  const { items: queue, advance } = openQueue(entries, asOf);
   const buckets = Object.fromEntries(AGING_BUCKETS.map((b) => [b, new Decimal(0)])) as Record<AgingBucket, Decimal>;
   let open = new Decimal(0);
   let oldest: number | null = null;

@@ -1,0 +1,36 @@
+import { describe, expect, it } from 'vitest';
+import { forecastCash, openQueue } from '../src';
+
+describe('Nakit tahmini', () => {
+  it('kesin ve tahmini hareketleri ayırır, vadesi geçenleri projeksiyona katmaz, en düşük noktayı bulur', () => {
+    const r = forecastCash({
+      today: '2026-12-12',
+      opening: '10000',
+      horizons: [7, 30],
+      items: [
+        { date: '2026-12-10', amount: '500', certainty: 'FIRM', source: 'RECEIVABLE' }, // vadesi geçmiş, sayılmaz
+        { date: '2026-12-13', amount: '-12000', certainty: 'FIRM', source: 'PAYABLE' },
+        { date: '2026-12-15', amount: '30000', certainty: 'ESTIMATED', source: 'RENT' },
+        { date: '2026-12-25', amount: '-4000', certainty: 'ESTIMATED', source: 'EXPENSE_CARD' },
+        { date: '2027-02-01', amount: '-99999', certainty: 'FIRM', source: 'PAYABLE' }, // ufuk dışı
+      ],
+    });
+    expect(r.opening).toBe('10000.00');
+    expect(r.overdue).toEqual({ in: '500.00', out: '0.00', count: 1 });
+    const [w, m] = r.horizons;
+    expect(w).toMatchObject({ firmOut: '12000.00', estimatedIn: '30000.00', estimatedOut: '0.00', closingFirm: '-2000.00', closingWithEstimates: '28000.00' });
+    expect(w.lowest).toEqual({ date: '2026-12-13', amount: '-2000.00' });
+    expect(m).toMatchObject({ closingFirm: '-2000.00', closingWithEstimates: '24000.00' });
+    expect(r.weeks.at(-1)!.closing).toBe('24000.00');
+  });
+
+  it('FIFO açık kalemleri kısmi ödemeyle kalan tutar ve vadesiyle döner', () => {
+    const q = openQueue([
+      { date: '2026-11-01', dueDate: '2026-11-30', amount: '1000' },
+      { date: '2026-11-05', dueDate: '2026-12-20', amount: '2000' },
+      { date: '2026-11-10', amount: '-1500' },
+    ], '2026-12-12');
+    expect(q.items.map((i) => [i.due, i.rest.toFixed(2)])).toEqual([['2026-12-20', '1500.00']]);
+    expect(q.advance.toFixed(2)).toBe('0.00');
+  });
+});
