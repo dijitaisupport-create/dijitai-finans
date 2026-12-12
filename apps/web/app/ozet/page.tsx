@@ -76,6 +76,7 @@ export default function OwnerSummary() {
         {data ? (
           <div className="stack" aria-busy={loading}>
             <p style={{ margin: 0 }}><strong>{date(data.period.current.from)} – {date(data.period.current.to)}</strong> <span className="muted">· karşılaştırma: {prev} ({data.period.label})</span></p>
+            {data.headline.netRevenue.status === 'missing' && data.headline.availableCash.status === 'missing' ? <EmptyState title="Bu kapsamda henüz veri yok" reason="Merkez ekibi kayıtları girdikçe özet burada oluşur. Eksik veri sıfır olarak gösterilmez." /> : null}
             {data.missingSources.length ? <Alert tone="warning" title="Bazı kaynaklar eksik: sonuç geçici">Eksik: {data.missingSources.join(', ')}</Alert> : null}
             <section className="grid-kpi" aria-label="Ana göstergeler">
               <KpiTile size="lg" label="Dönem geliri" kpi={toKpi(data.headline.netRevenue)} />

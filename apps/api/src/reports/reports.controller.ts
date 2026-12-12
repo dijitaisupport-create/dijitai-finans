@@ -53,8 +53,17 @@ export class ReportsController {
     const period = resolvePeriod(q);
     return this.db.tx(ctx, async (tx) => {
       const [cur, prev] = [await this.reports.summary(tx, ctx.scope, f, period.current), await this.reports.summary(tx, ctx.scope, f, period.previous)];
-      const kpi = (k: keyof core.SummaryMetrics) => ({ ...core.compare(cur.metrics[k].value ?? 0, prev.metrics[k].value ?? 0), status: cur.metrics[k].status, measure: cur.metrics[k].measure, note: cur.metrics[k].note ?? null });
-      const cashKpi = (k: 'collections' | 'payments' | 'netCashMovement' | 'intercoNet') => ({ ...core.compare(cur.cash[k], prev.cash[k]), status: 'final', measure: 'period_total', note: null });
+      const noData = !!cur.coverage.noData;
+      const missing = (measure: string, previous: string | null) => ({ current: null, previous, difference: null, percent: null, status: 'missing', measure, note: 'Kapsamda henüz kayıt yok' });
+      const kpi = (k: keyof core.SummaryMetrics) => {
+        const c = cur.metrics[k];
+        const p = prev.metrics[k];
+        if (c.value === null) return missing(c.measure, p.value);
+        if (p.value === null) return { current: c.value, previous: null, difference: null, percent: null, status: c.status, measure: c.measure, note: c.note ?? null };
+        return { ...core.compare(c.value, p.value), status: c.status, measure: c.measure, note: c.note ?? null };
+      };
+      const cashKpi = (k: 'collections' | 'payments' | 'netCashMovement' | 'intercoNet') =>
+        noData ? missing('period_total', prev.coverage.noData ? null : prev.cash[k]) : { ...core.compare(cur.cash[k], prev.cash[k]), status: 'final', measure: 'period_total', note: null };
       const [rows, activities, expCur, expPrev, openReviews] = await Promise.all([
         this.reports.breakdown(tx, ctx.scope, f, period.current),
         this.reports.byActivity(tx, ctx.scope, f, period.current),

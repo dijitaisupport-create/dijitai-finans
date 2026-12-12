@@ -173,9 +173,9 @@ export function KpiTile({ label, kpi, previousLabel, href, size, upIsGood = true
             <strong style={{ color: good === null ? undefined : good ? 'var(--dj-good)' : 'var(--dj-critical)' }}>
               <span aria-hidden>{dir > 0 ? '▲' : '▼'}</span> {p}
             </strong>
-          ) : (
+          ) : kpi.current !== null && Number(kpi.previous) === 0 ? (
             <span className="muted">(önceki 0: yüzde hesaplanmaz)</span>
-          )}
+          ) : null}
         </div>
       ) : null}
       {kpi.note && kpi.status !== 'final' ? <div className="dj-kpi-meta">{kpi.note}</div> : null}

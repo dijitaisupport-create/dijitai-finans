@@ -57,6 +57,14 @@ describe('özet metrikleri', () => {
     expect(m.availableCash.measure).toBe('point_balance');
     expect(m.netRevenue.measure).toBe('period_total');
   });
+  it('kapsamda hiç kayıt yoksa göstergeler sıfır değil eksik', () => {
+    const m = computeSummary({}, {}, { costsComplete: false, cashSourcesComplete: false, noData: true });
+    for (const v of Object.values(m)) {
+      expect(v.value).toBeNull();
+      expect(v.status).toBe('missing');
+    }
+    expect(m.availableCash.measure).toBe('point_balance');
+  });
   it('tr-TR para biçimi', () => {
     expect(formatTRY('1234567.891').replace(/\s/g, ' ')).toMatch(/1\.234\.567,89/);
   });

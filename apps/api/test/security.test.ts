@@ -79,7 +79,7 @@ describe('API kapsam ve yetki', () => {
     // Başka müşterinin işletmesiyle filtre
     const f = await a.get(`/api/panel?compare=custom&from=2026-11-01&to=2026-11-30&businessId=${t2.businessId}`);
     expect(f.status).toBe(200);
-    expect(f.body.kpis.netRevenue.current).toBe('0.00');
+    expect(f.body.kpis.netRevenue).toMatchObject({ current: null, status: 'missing' }); // başka müşterinin verisi görünmez
   });
 
   it('kapsamlı finans çalışanı kapsam dışı işletmeyi göremez ve yazamaz', async () => {

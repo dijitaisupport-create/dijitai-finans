@@ -220,7 +220,7 @@ describe('Kabul senaryoları', () => {
     expect((await limited.get(`/api/ozet?branchId=${branchId(t, 'KF-01')}`)).status).toBe(403);
     expect((await limited.get('/api/ozet?detail=1')).status).toBe(400);
     const lim = (await limited.get('/api/ozet?compare=full_month&month=2026-11')).body;
-    expect(lim.headline.netRevenue.value).toBe('0.00'); // A işletmesinin satışı görünmez
+    expect(lim.headline.netRevenue).toMatchObject({ value: null, status: 'missing' }); // A işletmesinin satışı görünmez; kayıt yok = eksik
     expect(lim.options.businesses.map((b: { id: string }) => b.id)).toEqual([t.businesses.D]);
   });
 

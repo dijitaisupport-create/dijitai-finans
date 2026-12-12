@@ -11,7 +11,7 @@ import { actName, branchName, bizName, useMeta } from '@/components/shell/meta';
 interface Panel {
   period: { kind: string; current: { from: string; to: string }; previous: { from: string; to: string }; label: string };
   kpis: Record<string, KpiData>;
-  coverage: { costsComplete: boolean; cashSourcesComplete: boolean; missingSources: string[] };
+  coverage: { costsComplete: boolean; cashSourcesComplete: boolean; missingSources: string[]; noData?: boolean };
   rows: { businessId: string; branchId: string | null; allocation: string | null; netRevenue: string; cogs: string; opex: string; result: string }[];
   activities: { activityId: string | null; netRevenue: string }[];
   expenseDiffs: { kind: string; category: string; current: string; previous: string; difference: string; percent: string | null }[];
@@ -63,6 +63,13 @@ export default function PanelPage() {
           <p className="muted" style={{ margin: 0 }}>
             <strong style={{ color: 'var(--dj-text)' }}>{date(data.period.current.from)} – {date(data.period.current.to)}</strong> · {data.period.label} ({prevLabel}). Tutarlar TRY, saat dilimi Europe/Istanbul.
           </p>
+          {data.coverage.noData ? (
+            <EmptyState
+              title="Bu kapsamda henüz kayıt yok"
+              reason="Göstergeler sıfır değil, eksik olarak gösterilir. Başlamak için işletme ve şubeleri tanımlayın, ardından açılış bakiyelerini girin veya banka/kasa dosyası aktarın."
+              action={<div className="row"><Link className="dj-btn" data-variant="primary" href="/isletmeler">İşletmeleri tanımla</Link><Link className="dj-btn" href="/aktarim">Dosya aktar</Link></div>}
+            />
+          ) : null}
           {data.coverage.missingSources.length ? (
             <Alert tone="warning" title="Bazı kaynaklar dönem sonunu kapsamıyor: sonuç geçici">
               Eksik: {data.coverage.missingSources.join(', ')}. Eksik veri sıfır kabul edilmez; kâr/zarar kesinleşmez.
@@ -82,7 +89,7 @@ export default function PanelPage() {
             <KpiTile label="Alacak" kpi={data.kpis.receivables} href={src('receivables')} />
             <KpiTile label="Borç" kpi={data.kpis.payables} upIsGood={false} href={src('payables')} />
           </section>
-          {data.kpis.intercoNet.current !== '0.00' ? (
+          {data.kpis.intercoNet.current && data.kpis.intercoNet.current !== '0.00' ? (
             <Alert tone="info" title={`Grup içi transfer etkisi: ${tl(data.kpis.intercoNet.current)}`}>Karşı taraf seçili kapsamın dışında olduğu için net nakit hareketinde görünür. İki taraf da kapsamdaysa birbirini götürür.</Alert>
           ) : null}
 

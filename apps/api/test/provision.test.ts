@@ -27,6 +27,14 @@ describe('Müşteri ve ilk yönetici kurulumu (üretim betiği)', () => {
     const p = await a.get('/api/panel?from=2026-11-01&to=2026-11-30');
     expect(p.status).toBe(200);
     expect(JSON.stringify(p.body)).not.toMatch(/sentetik/i);
+    // Hiç kayıt yokken göstergeler sıfır değil "eksik"
+    expect(p.body.coverage.noData).toBe(true);
+    expect(p.body.kpis.netRevenue).toMatchObject({ current: null, status: 'missing' });
+    expect(p.body.kpis.availableCash).toMatchObject({ current: null, status: 'missing' });
+    expect(p.body.kpis.collections).toMatchObject({ current: null, status: 'missing' });
+    const oz = await a.get('/api/ozet?compare=mtd');
+    expect(oz.status).toBe(200);
+    expect(oz.body.headline.netRevenue).toMatchObject({ value: null, status: 'missing', percent: null });
     const audit = await db.auditLog.findFirst({ where: { tenantId: r.tenantId, action: 'tenant.provision' } });
     expect(audit).not.toBeNull();
   });

@@ -20,6 +20,8 @@ export interface CoverageInput {
   /** Banka ve kasa kaynakları güncel mi (son başarılı güncelleme dönem sonunu kapsıyor) */
   cashSourcesComplete: boolean;
   missingSources?: string[];
+  /** Kapsamda dönem sonuna kadar hiç kayıt yok: göstergeler sıfır değil "eksik" gösterilir */
+  noData?: boolean;
 }
 
 export interface SummaryMetrics {
@@ -44,6 +46,14 @@ const d = (v: MoneyInput | undefined) => money(v ?? 0);
  * flows: dönem içindeki satır toplamları; balances: dönem sonu itibarıyla bakiyeler.
  */
 export function computeSummary(flows: KindTotals, balances: KindTotals, coverage: CoverageInput): SummaryMetrics {
+  if (coverage.noData) {
+    const miss = (measure: Metric['measure']): Metric => ({ value: null, status: 'missing', measure, note: 'Kapsamda henüz kayıt yok' });
+    return {
+      grossRevenue: miss('period_total'), returnsAndDiscounts: miss('period_total'), netRevenue: miss('period_total'), cogs: miss('period_total'),
+      opex: miss('period_total'), costsAndExpenses: miss('period_total'), managementResult: miss('period_total'),
+      availableCash: miss('point_balance'), posPending: miss('point_balance'), blocked: miss('point_balance'), receivables: miss('point_balance'), payables: miss('point_balance'),
+    };
+  }
   const gross = d(flows.REVENUE).neg();
   const contra = d(flows.CONTRA_REVENUE);
   const net = gross.minus(contra);

@@ -74,6 +74,8 @@ export class ReportService {
 
   /** Eksik kaynak kontrolü: gelir üreten işletmenin maliyet kaynağı dönem sonunu kapsamalı */
   async coverage(tx: Tx, scope: Scope, f: ReportFilter, r: core.DateRange): Promise<core.CoverageInput & { details: { businessId: string; kind: string; coveredThrough: string | null }[] }> {
+    const any = await tx.$queryRaw<{ x: number }[]>`SELECT 1 x FROM journal_line l WHERE l.date <= ${r.to}::date AND ${this.where(scope, { ...f, activityId: undefined })} LIMIT 1`;
+    if (!any.length) return { costsComplete: false, cashSourcesComplete: false, missingSources: [], details: [], noData: true };
     const revBiz = await tx.$queryRaw<{ businessId: string }[]>`
       SELECT DISTINCT l."businessId" FROM journal_line l WHERE l.kind = 'REVENUE' AND l.date BETWEEN ${r.from}::date AND ${r.to}::date AND ${this.where(scope, f)}`;
     const ids = revBiz.map((b) => b.businessId);
