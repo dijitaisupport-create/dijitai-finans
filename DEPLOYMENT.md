@@ -9,6 +9,7 @@
 | Bileşen | Hedef |
 |---|---|
 | Alan adı | `finans.dijitai.tr` |
+| Sunucu IPv4 | `212.21.100.124` (kullanıcı bildirdi, 2026-12-12; SSH erişimi henüz yok) |
 | İşletim sistemi | Ubuntu 24.04 LTS, panelsiz kurulum |
 | Ters vekil / TLS | Nginx + Let's Encrypt (certbot, otomatik yenileme) |
 | API | NestJS, `dijitai-finans-api.service`, yalnız `127.0.0.1:4100` |
@@ -65,8 +66,9 @@ geri yükleme + kontroller ≈ 1 sn. Bu sayı canlı kapasite kanıtı değildir
 6. Migration: `release.sh` içinde `prisma migrate deploy` (sahip rolü). Uygulama asla sahip rolüyle çalışmaz; yapılandırma bunu reddeder.
 7. Sentetik veri **yüklenmez**. Üretimde `ALLOW_TEST_LOGIN=true` veya `COOKIE_SECURE!=true` ile API başlamaz.
 8. İlk müşteri ve merkez yöneticisi hesabı: yönetim betiği ile oluşturulur (yapılacak iş, bkz. PROGRESS.md). Patron hesapları kapsam atanana kadar kapalıdır.
-9. Nginx: site dosyası `sites-available`'a kopyalanır, `nginx -t` ile denenir, yalnız bu site etkinleştirilir. `certbot certonly --nginx -d finans.dijitai.tr`.
-10. Servisler: unit dosyaları `/etc/systemd/system`'e; `systemctl enable --now dijitai-finans-api dijitai-finans-web dijitai-finans-backup.timer dijitai-finans-restore-test.timer`.
+9. DNS: `dig +short A finans.dijitai.tr` sonucu `212.21.100.124` olmalı (sertifika alınmadan önce; buradan doğrulanamadı). AAAA kaydı varsa sunucunun IPv6 adresini göstermeli, yoksa kaldırılmalı.
+10. Nginx: site dosyası `sites-available`'a kopyalanır, `nginx -t` ile denenir, yalnız bu site etkinleştirilir. `certbot certonly --nginx -d finans.dijitai.tr`.
+11. Servisler: unit dosyaları `/etc/systemd/system`'e; `systemctl enable --now dijitai-finans-api dijitai-finans-web dijitai-finans-backup.timer dijitai-finans-restore-test.timer`.
 
 ## 5. Ağ ve güvenlik
 

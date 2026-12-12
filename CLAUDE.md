@@ -57,7 +57,7 @@ Sunucu satın alma veya yayın yapma. DEPLOYMENT.md içinde bağımsız servis, 
 
 ### Üretim ortamı hedefi (kullanıcı kararı, 2026-12)
 
-Bağımsız bir sunucu satın alındı ve kurulum aşamasında. Hedefler: alan adı `finans.dijitai.tr`; Ubuntu 24.04 LTS; Nginx; NestJS backend; Next.js frontend; PostgreSQL; Let's Encrypt SSL; panelsiz kurulum; bağımsız systemd uygulama servisleri; günlük şifreli, sunucu dışı yedekleme. Ayrıntılar `DEPLOYMENT.md` ve `deploy/` klasöründedir. Sunucu erişimi verilene ve yayın açıkça istenene kadar canlı sunucuya bağlanma ve yayın yapma; geliştirmeye yerelde devam et.
+Bağımsız bir sunucu satın alındı ve kurulum aşamasında. Hedefler: alan adı `finans.dijitai.tr` (sunucu IPv4 `212.21.100.124`); Ubuntu 24.04 LTS; Nginx; NestJS backend; Next.js frontend; PostgreSQL; Let's Encrypt SSL; panelsiz kurulum; bağımsız systemd uygulama servisleri; günlük şifreli, sunucu dışı yedekleme. Ayrıntılar `DEPLOYMENT.md` ve `deploy/` klasöründedir. Sunucu erişimi verilene ve yayın açıkça istenene kadar canlı sunucuya bağlanma ve yayın yapma; geliştirmeye yerelde devam et.
 
 ## 6. Uygulama sırası
 
