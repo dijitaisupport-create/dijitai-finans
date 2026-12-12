@@ -258,6 +258,9 @@ model LeaseContract {
   startDate   DateTime  @db.Date
   endDate     DateTime? @db.Date
   active      Boolean   @default(true)
+  /// Kiracı carisi (alacak bu cariye yazılır)
+  counterpartyId String? @db.Uuid
+  note        String?
 
   @@unique([tenantId, id])
   @@map("lease_contract")
@@ -290,6 +293,9 @@ model Employee {
   title         String
   monthlySalary Decimal @db.Decimal(18, 2)
   active        Boolean @default(true)
+  startDate     DateTime? @db.Date
+  endDate       DateTime? @db.Date
+  note          String?
 
   @@unique([tenantId, id])
   @@index([tenantId, businessId])
@@ -313,6 +319,10 @@ model Journal {
   /// Masraf kartından girilen kayıt ve dönemi (YYYY-AA)
   recurringExpenseId String? @db.Uuid
   recurringPeriod    String?
+  /// Kira tahakkukunun dönemi (YYYY-AA); sözleşme + dönem için tek geçerli kayıt
+  rentPeriod         String?
+  /// Maaş ödemesinin ait olduğu ay (YYYY-AA); personel + dönem için tek geçerli kayıt
+  salaryPeriod       String?
   transferId       String?   @db.Uuid
   importRowId      String?   @db.Uuid
   leaseId          String?   @db.Uuid

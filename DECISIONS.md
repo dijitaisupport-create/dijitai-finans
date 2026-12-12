@@ -67,3 +67,9 @@ Kaynak: kullanıcının yüklediği `docs/DIJITAI-KURUMSAL-TASARIM-STANDARDI-V1.
 - Onay elle: fatura gelmesi tek başına kayıt oluşturmaz. Giden faturada ikinci gelir riskine karşı ayrıca teyit istenir.
 - IADE türü ve döviz faturaları muhasebe değerlendirmesi gerektirdiği için otomatik kaydedilmez.
 
+## 2026-12-12 — Kiralar ve personel ekranları
+- Kullanıcı firmaların, personelin, faturaların ve kiraların nerede izlendiğini sordu; kiralar ve personel için derli toplu ekran yoktu. Kiralar (alınan + ödenen) ve Personel ekranları eklendi.
+- Kira tahakkuku elle/toplu düğmeyle yapılır, zamanlanmış otomatik tahakkuk yok (görev kuyruğu ihtiyaç olunca). Sözleşme kiracı carisine bağlandı; yoksa kiracı adıyla müşteri carisi açılır.
+- Maaş dönemi için `journal.salaryPeriod`, kira dönemi için `journal.rentPeriod` ve kısmi tekil indeksler; değişmezlik tetikleyicisi bu alanları da korur.
+- Personel listesinde ad/unvan merkez ekibine, maaş yalnız bordro iznine açık (finans çalışanlarında varsayılan kapalı).
+

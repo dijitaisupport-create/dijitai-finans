@@ -1,11 +1,10 @@
 import { Body, Controller, Get, Param, Post } from '@nestjs/common';
 import { z } from 'zod';
-import { money } from '@dijitai-finans/core';
 import { PrismaService } from '../common/prisma.service';
 import { DomainError } from '../common/errors';
 import { Auth, CenterStaff, Roles } from '../auth/decorators';
 import { AuthContext, canSeeBusiness } from '../auth/context';
-import { amount, dateOf, fmtDate, isoDate, uuid } from '../common/validate';
+import { dateOf, fmtDate, isoDate, uuid } from '../common/validate';
 
 const BusinessDto = z.object({ name: z.string().trim().min(2).max(120), shortName: z.string().trim().min(1).max(30) });
 const BranchDto = z.object({ name: z.string().trim().min(2).max(120), code: z.string().trim().min(1).max(20), city: z.string().trim().max(60).optional(), businessId: uuid, validFrom: isoDate });
@@ -24,7 +23,6 @@ const LegalDto = z.object({
   validFrom: isoDate,
   note: z.string().max(500).optional(),
 });
-const LeaseDto = z.object({ businessId: uuid, propertyName: z.string().trim().min(2).max(120), lesseeName: z.string().trim().min(2).max(120), activityId: uuid, monthlyRent: amount, dueDay: z.number().int().min(1).max(28).default(5), startDate: isoDate, endDate: isoDate.optional() });
 
 /** Şirket (işletme = yönetim birimi), şube ve faaliyet yönetimi */
 @Controller()
@@ -181,56 +179,6 @@ export class OrgController {
       const a = await tx.activity.create({ data: { tenantId: ctx.tenantId, code, name: dto.name } });
       await tx.auditLog.create({ data: { tenantId: ctx.tenantId, userId: ctx.userId, action: 'activity.create', entity: 'activity', entityId: a.id } });
       return { id: a.id, code };
-    });
-  }
-
-  /** Kira sözleşmeleri (kiraya veren olarak). Kiracı adı yalnız merkez ekibine görünür. */
-  @CenterStaff()
-  @Get('kira-sozlesmeleri')
-  leases(@Auth() ctx: AuthContext) {
-    return this.db.tx(ctx, async (tx) => {
-      const leases = await tx.leaseContract.findMany({ orderBy: { startDate: 'asc' } });
-      const props = await tx.property.findMany();
-      const bal = await tx.$queryRaw<{ leaseId: string; accrued: string; collected: string }[]>`
-        SELECT j."leaseId",
-          COALESCE(SUM(CASE WHEN l.kind = 'RECEIVABLE' AND l.amount > 0 THEN l.amount END), 0)::text AS accrued,
-          COALESCE(-SUM(CASE WHEN l.kind = 'RECEIVABLE' AND l.amount < 0 THEN l.amount END), 0)::text AS collected
-        FROM journal j JOIN journal_line l ON l."journalId" = j.id AND l."tenantId" = j."tenantId"
-        WHERE j."leaseId" IS NOT NULL GROUP BY j."leaseId"`;
-      return leases
-        .filter((l) => canSeeBusiness(ctx.scope, l.businessId))
-        .map((l) => {
-          const b = bal.find((x) => x.leaseId === l.id);
-          const accrued = money(b?.accrued ?? 0);
-          const collected = money(b?.collected ?? 0);
-          return {
-            id: l.id,
-            businessId: l.businessId,
-            property: props.find((p) => p.id === l.propertyId)?.name,
-            lesseeName: l.lesseeName,
-            monthlyRent: l.monthlyRent.toFixed(2),
-            dueDay: l.dueDay,
-            startDate: fmtDate(l.startDate),
-            endDate: fmtDate(l.endDate),
-            accrued: accrued.toFixed(2),
-            collected: collected.toFixed(2),
-            outstanding: accrued.minus(collected).toFixed(2),
-          };
-        });
-    });
-  }
-
-  @Roles('CENTER_ADMIN')
-  @Post('kira-sozlesmeleri')
-  createLease(@Auth() ctx: AuthContext, @Body() body: unknown) {
-    const dto = LeaseDto.parse(body);
-    return this.db.tx(ctx, async (tx) => {
-      if (!canSeeBusiness(ctx.scope, dto.businessId)) throw new DomainError('Kapsam dışı işletme', 'OUT_OF_SCOPE', 403);
-      const p = await tx.property.create({ data: { tenantId: ctx.tenantId, businessId: dto.businessId, name: dto.propertyName } });
-      const l = await tx.leaseContract.create({
-        data: { tenantId: ctx.tenantId, propertyId: p.id, businessId: dto.businessId, activityId: dto.activityId, lesseeName: dto.lesseeName, monthlyRent: dto.monthlyRent, dueDay: dto.dueDay, startDate: dateOf(dto.startDate), endDate: dto.endDate ? dateOf(dto.endDate) : null },
-      });
-      return { id: l.id };
     });
   }
 }

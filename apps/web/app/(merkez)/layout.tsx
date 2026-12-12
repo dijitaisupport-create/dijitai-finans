@@ -19,6 +19,7 @@ const NAV: { group: string; items: { href: string; label: string; adminOnly?: bo
     { href: '/hareketler', label: 'Gelir ve gider' },
     { href: '/hesaplar', label: 'Banka ve kasa' },
     { href: '/borc-alacak', label: 'Borç ve alacak' },
+    { href: '/kiralar', label: 'Kiralar' },
     { href: '/masraf-kartlari', label: 'Masraf kartları' },
     { href: '/e-fatura', label: 'e-Fatura' },
     { href: '/transferler', label: 'Para transferleri' },
@@ -29,6 +30,7 @@ const NAV: { group: string; items: { href: string; label: string; adminOnly?: bo
     { href: '/kurulum', label: 'Kurulum rehberi' },
     { href: '/isletmeler', label: 'İşletme ve şubeler' },
     { href: '/cariler', label: 'Cariler' },
+    { href: '/personel', label: 'Personel' },
     { href: '/gider-kalemleri', label: 'Gider kalemleri' },
   ] },
 ];

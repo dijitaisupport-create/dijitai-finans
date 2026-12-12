@@ -140,3 +140,10 @@ Geliştirme veritabanı: `pnpm --filter @dijitai-finans/api db:reset-dev` (yaln�
 - Test: core 55/55, API 49/49 (yeni 4: KDV ayrımı ve mükerrer, tevkifat, masraf kartı, yetki/kapsam/başka müşteri/döviz), Playwright 26/26 masaüstü + mobil, tip ve lint temiz.
 - Beklemede (dış erişim): NetteFatura SOAP servis adaptörü — 212.21.100.124 IP eşlemesi, NetteFatura kullanan işletmeler/VKN'ler, İşNet arayüz dokümanları. Gerçek fatura örneğiyle henüz sınanmadı.
 
+### 2026-12-12 — Kiralar ve personel
+- Migration `20261212210000_lease_tracking`: `lease_contract.counterpartyId/note`, `journal.rentPeriod` + `salaryPeriod` (tekil, ters kayıt hariç), `employee.startDate/endDate/note`, silme yetkileri kaldırıldı, değişmezlik tetikleyicisi genişletildi. Mevcut kira tahakkukları ve kiracı carileri geriye dönük bağlanır.
+- API: `/kiralar` (ay görünümü), `/kiralar/:id/tahakkuk`, `/kiralar/toplu-tahakkuk`, `/kiralar/:id/tahsilat`, `/kira-sozlesmeleri` (liste/ekle/düzenle; org denetleyicisinden taşındı), `/personel` (liste, ekle, düzenle), `/personel/:id/maas`.
+- Ekranlar: Kiralar (aldığımız/ödediğimiz kiralar, sözleşmeler, tahsilat), Personel (işletmelere göre, maaş durumu, kart, maaş kaydı).
+- Test: API 54/54 (yeni: kira 3, personel 2), Playwright 30/30 masaüstü + mobil, tip ve lint temiz.
+- Sıradaki: avans/kesinti, kira artış kuralı, gecikmiş kira ve masrafların inceleme kuyruğuna düşmesi.
+

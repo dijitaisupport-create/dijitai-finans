@@ -126,9 +126,9 @@ export async function seedPilot(db: PrismaClient, opts: { slug?: string; from?: 
   ];
   for (const [k, prop, lessee, rent, rel] of leaseDefs) {
     const p = await db.property.create({ data: { tenantId: T, businessId: biz[k], name: prop } });
-    const l = await db.leaseContract.create({ data: { tenantId: T, propertyId: p.id, businessId: biz[k], activityId: acts.RENTAL, lesseeName: lessee, monthlyRent: rent.toFixed(2), dueDay: 5, startDate: new Date('2025-01-01T00:00:00Z') } });
     // Kiracı cari kartı (sentetik ad, vergi no yok)
     const cp = await db.counterparty.create({ data: { tenantId: T, name: lessee, kind: 'CUSTOMER', note: 'Sentetik kiracı' } });
+    const l = await db.leaseContract.create({ data: { tenantId: T, propertyId: p.id, businessId: biz[k], activityId: acts.RENTAL, lesseeName: lessee, counterpartyId: cp.id, monthlyRent: rent.toFixed(2), dueDay: 5, startDate: new Date('2025-01-01T00:00:00Z') } });
     leases.push({ id: l.id, biz: biz[k], rent, reliability: rel, start: FROM, counterpartyId: cp.id });
   }
 
@@ -261,7 +261,7 @@ export async function seedPilot(db: PrismaClient, opts: { slug?: string; from?: 
       // Aylık kira tahakkuku ve tahsilat (kısmi/gecikmeli olabilir)
       if (dom === 1) {
         for (const l of leases) {
-          push(core.rentAccrual({ businessId: l.biz, activityId: acts.RENTAL, date: day, amount: l.rent.toFixed(2) }), `rent-${l.id}-${day}`, { leaseId: l.id, memo: 'Aylık kira tahakkuku', counterpartyId: l.counterpartyId, dueDate: `${day.slice(0, 8)}05` });
+          push(core.rentAccrual({ businessId: l.biz, activityId: acts.RENTAL, date: day, amount: l.rent.toFixed(2) }), `rent-${l.id}-${day}`, { leaseId: l.id, memo: 'Aylık kira tahakkuku', counterpartyId: l.counterpartyId, dueDate: `${day.slice(0, 8)}05`, rentPeriod: day.slice(0, 7) });
         }
       }
       if (dom === 6) {

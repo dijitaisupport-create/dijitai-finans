@@ -106,6 +106,20 @@ Bakiye göstergelerinde faaliyet filtresi uygulanmaz (nakit faaliyete bölünmez
 - **Desteklenen türler:** SATIS, TEVKIFAT, ISTISNA, IHRACKAYITLI, OZELMATRAH, KONAKLAMAVERGISI, SGK. IADE ve diğer türler otomatik kaydedilmez. TRY dışı para birimi doğrulanmış kur olmadan aktarılmaz.
 - **Düzeltme:** kayıt silinmez; geri almada gerekçeli ters kayıt oluşur, fatura bekleyene döner.
 
+## 4d. Kiralar
+
+- **Aldığımız kira:** sözleşme (taşınmaz, kiracı, kiracı carisi, aylık kira KDV hariç, ödeme günü 1–28, başlangıç/bitiş). Ayın kirası tahakkukla gelir olur: tarih ve vade = o ayın ödeme günü (sözleşme ay ortasında başlıyorsa başlangıç günü); kiracı carisine alacak. Bir sözleşmenin bir ayı için tek geçerli tahakkuk (veritabanı tekilliği); ters kayıttan sonra yeniden girilir. Elle hareket girişindeki kira tahakkuku da aynı kurala tabidir.
+- **Tahsilat:** kasa/banka girişi + alacağın kapanması, gelir yaratmaz. Hesap sözleşmenin işletmesine ait olmalı. Kısmi tahsilat en eski açık tahakkuka uygulanır (FIFO); fazla tutar sonraki tahakkuktan düşülür.
+- **Durum:** tahakkuk edilmedi / tahsilat bekleniyor / kısmi / tahsil edildi; vade geçmiş ve açık kalan tutar “gecikmede”. Açık alacak anlık bakiyedir; tahsil edilen ve tahakkuk dönem toplamıdır. Ters çevrilen kayıtlar ve ters kayıtları hesaba katılmaz.
+- Sözleşme kira tutarı değişince yalnız sonraki tahakkuklar etkilenir. Sözleşme silinmez; bitiş tarihi veya pasif. Kira artış/endeks kuralı yok.
+- **Ödediğimiz kira:** “İşyeri kirası (ödenen)” kalemli masraf kartları (§4b); aldığımız kirayla karıştırılmaz.
+
+## 4e. Personel ve maaş
+
+- Personel kartı (ad, unvan, işletme, şube, aylık net maaş, giriş/çıkış) kullanıcı hesabı açmaz. İşletme değiştirilemez; başka işletmeye geçişte çıkış + yeni kart.
+- Maaş ödemesi: gider “Personel maaşı” (personelin şubesi) + kasa/banka çıkışı; hesap personelin işletmesine ait olmalı (veritabanı tetikleyicisi de korur). Bir personelin bir ayı için tek geçerli ödeme (dönem işaretli); elle girilmiş dönemsiz maaş kayıtları ödeme tarihinin ayına sayılır.
+- Maaş tutarları ve ödemeler yalnız bordro izniyle görünür; denetim kaydına maaş tutarı yazılmaz. Patron kişi bazında bilgi göremez. Avans, kesinti ve SGK maliyeti henüz yok (paket 5).
+
 ## 5. Merkez ve dağıtım
 
 - Şube zorunlu değildir. Şubesiz satırlar `allocation` alanıyla **CENTER** (gerçekten merkeze ait) veya **UNALLOCATED** (henüz dağıtılmamış) olarak işaretlenir ve panelde ayrı satırlarda görünür.

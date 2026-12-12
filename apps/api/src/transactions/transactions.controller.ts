@@ -195,6 +195,8 @@ export class TransactionsController {
     let memo = dto.memo ?? null;
     let draft: core.JournalDraft;
     let leaseId: string | undefined;
+    let rentPeriod: string | undefined;
+    let leaseCounterparty: string | null = null;
     let employeeId: string | undefined;
 
     if (dto.category === PAYROLL_CATEGORY || dto.employeeId) {
@@ -256,6 +258,10 @@ export class TransactionsController {
         const lease = await tx.leaseContract.findUnique({ where: { id: dto.leaseId! } });
         if (!lease || lease.businessId !== dto.businessId) throw new DomainError('Kira sözleşmesi bu işletmeye ait değil', 'INVALID_REFERENCE');
         leaseId = lease.id;
+        rentPeriod = dto.date.slice(0, 7);
+        leaseCounterparty = lease.counterpartyId;
+        const done = await tx.journal.findFirst({ where: { leaseId, rentPeriod, reversedById: null, reversalOfId: null }, select: { idempotencyKey: true } });
+        if (done && done.idempotencyKey !== `entry:${dto.idempotencyKey}`) throw new DomainError(`Bu sözleşmenin ${rentPeriod} kirası zaten tahakkuk ettirildi. Yanlışsa kaydı ters çevirip yeniden girin.`, 'ALREADY_ACCRUED', 409);
         draft = core.rentAccrual({ ...dim, activityId: lease.activityId, amount: dto.amount });
         break;
       }
@@ -264,6 +270,7 @@ export class TransactionsController {
           const lease = await tx.leaseContract.findUnique({ where: { id: dto.leaseId } });
           if (!lease || lease.businessId !== dto.businessId) throw new DomainError('Kira sözleşmesi bu işletmeye ait değil', 'INVALID_REFERENCE');
           leaseId = lease.id;
+          leaseCounterparty = lease.counterpartyId;
           dim.activityId = lease.activityId;
         }
         draft = core.collection({ ...dim, moneyAccount: needMoney(), amount: dto.amount });
@@ -274,7 +281,7 @@ export class TransactionsController {
         draft = core.openingBalance({ businessId: dto.businessId, branchId: dto.branchId, date: dto.date, account: needMoney(), amount: dto.amount });
         break;
     }
-    return this.ledger.post(tx, ctx, draft, { idempotencyKey: `entry:${dto.idempotencyKey}`, memo, leaseId, employeeId, allocation: dto.allocation, counterpartyId: dto.counterpartyId ?? null, dueDate: dto.dueDate ?? null });
+    return this.ledger.post(tx, ctx, draft, { idempotencyKey: `entry:${dto.idempotencyKey}`, memo, leaseId, rentPeriod, employeeId, allocation: dto.allocation, counterpartyId: dto.counterpartyId ?? leaseCounterparty, dueDate: dto.dueDate ?? null });
   }
 
   /** Gerekçeli düzeltme: ters kayıt oluşturur */

@@ -26,6 +26,10 @@ export interface PostMeta {
   /** Masraf kartı ve dönemi (YYYY-AA) */
   recurringExpenseId?: string | null;
   recurringPeriod?: string | null;
+  /** Kira tahakkukunun dönemi (YYYY-AA) */
+  rentPeriod?: string | null;
+  /** Maaş ödemesinin ait olduğu ay (YYYY-AA) */
+  salaryPeriod?: string | null;
   /** Kapsam kontrolünü sistem işlemleri için atla (ör. seed) */
   system?: boolean;
 }
@@ -105,6 +109,8 @@ export class LedgerService {
         dueDate: meta.dueDate ? dateOf(meta.dueDate) : null,
         recurringExpenseId: meta.recurringExpenseId ?? null,
         recurringPeriod: meta.recurringExpenseId ? (meta.recurringPeriod ?? null) : null,
+        rentPeriod: meta.leaseId && draft.type === 'RENT_ACCRUAL' ? (meta.rentPeriod ?? null) : null,
+        salaryPeriod: meta.employeeId ? (meta.salaryPeriod ?? null) : null,
         createdById: ctx.userId || null,
       },
       select: { id: true },
