@@ -19,6 +19,7 @@ export const LEDGER_KINDS = [
   'CONTRA_REVENUE', // iade ve indirim
   'COGS', // satılan ürün/hizmet maliyeti
   'OPEX', // faaliyet gideri
+  'VAT', // KDV (yönetimsel izleme; beyan için değildir, faaliyet sonucuna girmez)
 ] as const;
 export type LedgerKind = (typeof LEDGER_KINDS)[number];
 
@@ -185,6 +186,33 @@ export function creditSale(p: Dim & { date: string; amount: MoneyInput; category
       { accountKey: 'REVENUE', kind: 'REVENUE', businessId: p.businessId, branchId: p.branchId, activityId: p.activityId, amount: a.neg().toFixed(2), category: p.category ?? 'Vadeli satış' },
     ],
   };
+}
+
+/**
+ * Gelen e-Fatura (alış): gider/maliyet KDV hariç tutarla, KDV ayrı satırda,
+ * tedarikçiye borç ödenecek tutarla (KDV dahil, tevkifat düşülmüş). Vergi tutarları karışmaz.
+ */
+export function purchaseInvoice(p: Dim & { date: string; kind: 'OPEX' | 'COGS'; category: string; net: MoneyInput; payable: MoneyInput }): JournalDraft {
+  const net = pos(p.net);
+  const payable = pos(p.payable);
+  const vat = payable.minus(net);
+  const lines: LineDraft[] = [{ accountKey: p.kind, kind: p.kind, businessId: p.businessId, branchId: p.branchId, activityId: p.activityId, amount: net.toFixed(2), category: p.category }];
+  if (!vat.isZero()) lines.push({ accountKey: 'VAT', kind: 'VAT', businessId: p.businessId, branchId: p.branchId, amount: vat.toFixed(2), category: 'İndirilecek KDV (yönetimsel)' });
+  lines.push({ accountKey: 'PAYABLE', kind: 'PAYABLE', businessId: p.businessId, branchId: p.branchId, amount: payable.neg().toFixed(2) });
+  return { type: p.kind === 'COGS' ? 'COST_ACCRUAL' : 'EXPENSE_ACCRUAL', date: p.date, lines };
+}
+
+/** Giden e-Fatura (vadeli satış): alacak KDV dahil, gelir KDV hariç, KDV ayrı satırda */
+export function salesInvoice(p: Dim & { date: string; category?: string; net: MoneyInput; receivable: MoneyInput }): JournalDraft {
+  const net = pos(p.net);
+  const rec = pos(p.receivable);
+  const vat = rec.minus(net);
+  const lines: LineDraft[] = [
+    { accountKey: 'RECEIVABLE', kind: 'RECEIVABLE', businessId: p.businessId, branchId: p.branchId, activityId: p.activityId, amount: rec.toFixed(2) },
+    { accountKey: 'REVENUE', kind: 'REVENUE', businessId: p.businessId, branchId: p.branchId, activityId: p.activityId, amount: net.neg().toFixed(2), category: p.category ?? 'Faturalı satış' },
+  ];
+  if (!vat.isZero()) lines.push({ accountKey: 'VAT', kind: 'VAT', businessId: p.businessId, branchId: p.branchId, amount: vat.neg().toFixed(2), category: 'Hesaplanan KDV (yönetimsel)' });
+  return { type: 'CREDIT_SALE', date: p.date, lines };
 }
 
 /** Alacak tahsilatı (kısmi olabilir) */

@@ -23,13 +23,14 @@ import { HealthController } from './health.controller';
 import { SetupController } from './setup/setup.controller';
 import { CounterpartiesController } from './counterparties/counterparties.controller';
 import { ExpensesController } from './expenses/expenses.controller';
+import { EInvoicesController } from './einvoices/einvoices.controller';
 
 @Module({})
 export class AppModule {
   static forRoot(config: AppConfig): DynamicModule {
     return {
       module: AppModule,
-      controllers: [HealthController, AuthController, OrgController, AccountsController, TransactionsController, TransfersController, ReconciliationController, PeriodsController, StockController, UsersController, ReportsController, SummaryController, ImportsController, SetupController, CounterpartiesController, ExpensesController],
+      controllers: [HealthController, AuthController, OrgController, AccountsController, TransactionsController, TransfersController, ReconciliationController, PeriodsController, StockController, UsersController, ReportsController, SummaryController, ImportsController, SetupController, CounterpartiesController, ExpensesController, EInvoicesController],
       providers: [
         { provide: CONFIG, useValue: config },
         PrismaService,

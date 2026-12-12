@@ -29,6 +29,7 @@ yönetimseldir; yasal konsolidasyon veya resmî mali tablo değildir.
 | REVENUE, CONTRA_REVENUE | Brüt gelir, iade ve indirim |
 | COGS | Satılan ürün/hizmet maliyeti |
 | OPEX | Faaliyet giderleri (POS komisyonu, kasa sayım farkı dahil) |
+| VAT | Yönetimsel KDV izleme satırı (e-Faturadan). Gelir, gider, sonuç ve nakit göstergelerine girmez; vergi beyanı değildir |
 
 ## 3. Göstergeler
 
@@ -92,6 +93,18 @@ Bakiye göstergelerinde faaliyet filtresi uygulanmaz (nakit faaliyete bölünmez
 - **Beklenen tutar** = sabit kartta tutar; tahmini kartta girilen tahmin, yoksa önceki son 3 kaydın ortalaması; hiç kayıt yoksa "bilinmiyor". Beklenen tutar tahmindir, gerçekleşmiş gider değildir.
 - **Kayıt:** faturanın gerçek tutarıyla; peşin ödendiyse gider + kasa/banka çıkışı, vadeliyse gider + borç (karttaki tedarikçi carisine, vade varsayılan olarak kart vadesi). Bir kartın bir dönemi için yalnız bir geçerli kayıt olur (veritabanı tekilliği); ters kayıttan sonra yeniden girilebilir.
 - **Durum:** kaydedildi / vadesi geçti (vade < bugün) / 7 gün içinde / ileride. Fark = gerçekleşen − beklenen; beklenen sıfır veya bilinmiyorsa yüzde üretilmez.
+
+## 4c. e-Fatura (UBL-TR)
+
+- Kaynak: entegratörden (NetteFatura vb.) indirilen resmî UBL-TR XML veya XML'leri içeren ZIP. PDF/HTML görüntü aktarılmaz. Tutarlar belgedeki `LegalMonetaryTotal` alanlarından alınır, satırlardan yeniden hesaplanmaz.
+- **Mükerrer:** fatura kimliği ETTN'dir (müşteri bazında tekil). Aynı ETTN ikinci kez havuza girmez; tarih ve tutar benzerliğiyle birleştirme yapılmaz.
+- **Onaysız fatura hiçbir göstergeye girmez.** Yükleme yalnız bekleyen kayıt oluşturur.
+- **Gelen fatura (alış):** tarih = fatura tarihi (gider dönemi). Gider/maliyet = KDV hariç tutar (`TaxExclusiveAmount`), borç = ödenecek tutar (`PayableAmount`, KDV dahil, tevkifat düşülmüş), aradaki fark VAT satırı. Örnek: 10.000 + KDV 2.000 − tevkifat 1.400 → gider 10.000, VAT 600, borç 10.600. Vade = faturadaki vade (yoksa boş).
+- **Giden fatura (satış):** alacak = ödenecek tutar, gelir = KDV hariç tutar, fark VAT. Satış POS/kasa/başka aktarımla zaten gelir yazıldıysa fatura kaydedilmez (yok sayılır); onayda bu ayrıca teyit edilir.
+- **Cari:** VKN eşleşmesi, yoksa birebir (normalleştirilmiş) ad. Gerçek kişinin TCKN'si saklanmaz. Yeni cari faturadaki unvan ve VKN ile açılır.
+- **Masraf kartına bağlama:** kartın fatura ayındaki dönemi bu kayıtla kapanır; aynı dönem zaten kaydedildiyse reddedilir (ikinci gider yok). Kart gerçekleşen tutarı KDV hariçtir.
+- **Desteklenen türler:** SATIS, TEVKIFAT, ISTISNA, IHRACKAYITLI, OZELMATRAH, KONAKLAMAVERGISI, SGK. IADE ve diğer türler otomatik kaydedilmez. TRY dışı para birimi doğrulanmış kur olmadan aktarılmaz.
+- **Düzeltme:** kayıt silinmez; geri almada gerekçeli ters kayıt oluşur, fatura bekleyene döner.
 
 ## 5. Merkez ve dağıtım
 

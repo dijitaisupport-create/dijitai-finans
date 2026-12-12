@@ -35,7 +35,7 @@ export const TYPE_LABEL: Record<string, string> = {
 };
 export const KIND_LABEL: Record<string, string> = {
   CASH: 'Kasa', BANK: 'Banka', POS_PENDING: 'Bekleyen POS', BLOCKED: 'Bloke', RECEIVABLE: 'Alacak', PAYABLE: 'Borç', INTERCO: 'Grup içi cari', LOAN: 'Kredi', ADVANCE: 'Avans',
-  OPENING_EQUITY: 'Açılış karşılığı', REVENUE: 'Gelir', CONTRA_REVENUE: 'İade ve indirim', COGS: 'Satılan ürün/hizmet maliyeti', OPEX: 'Faaliyet gideri',
+  OPENING_EQUITY: 'Açılış karşılığı', REVENUE: 'Gelir', CONTRA_REVENUE: 'İade ve indirim', COGS: 'Satılan ürün/hizmet maliyeti', OPEX: 'Faaliyet gideri', VAT: 'KDV (yönetimsel)',
 };
 export const ROLE_LABEL: Record<string, string> = { CENTER_ADMIN: 'Merkez yöneticisi', FINANCE_STAFF: 'Finans çalışanı', OWNER: 'Patron' };
 export const REVIEW_LABEL: Record<string, string> = {

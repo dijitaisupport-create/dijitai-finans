@@ -60,3 +60,10 @@ Kaynak: kullanıcının yüklediği `docs/DIJITAI-KURUMSAL-TASARIM-STANDARDI-V1.
 - Ödenen kira ayrı sözleşme modeli yerine sabit tutarlı masraf kartı (bitiş ayı = sözleşme bitişi). Kira artış/endeks kuralı yok; gerekirse ayrı paket.
 - Maaş kalemi karta bağlanmaz (bordro izni ve personel kuralı korunur).
 - Gecikmiş masraflar henüz inceleme kuyruğuna düşmüyor; takvimde "Vadesi geçti" olarak görünüyor.
+
+## 2026-12-12 — e-Fatura: önce dosya, sonra NetteFatura servisi
+- Kullanıcı NetteFatura (İşNet) kullanıyor; depo programındaki notlara göre İşNet resmi SOAP servisi IP + VKN eşlemesiyle (şifresiz) çalışıyor. Servis erişimi (212.21.100.124 için IP eşlemesi, test ortamı, arayüz dokümanı) gelene kadar UBL-TR XML/ZIP dosya aktarımı kuruldu. Servis adaptörü aynı `e_invoice` havuzuna yazacak, yalnız okuyacak (fatura kesme yok). Depo programının kodu kopyalanmadı.
+- KDV yönetimsel `VAT` satırında izlenir; gelir/gider vergi hariçtir ("Vergi dahil ve hariç tutarları karıştırma"). Bu bir KDV beyanı değildir.
+- Onay elle: fatura gelmesi tek başına kayıt oluşturmaz. Giden faturada ikinci gelir riskine karşı ayrıca teyit istenir.
+- IADE türü ve döviz faturaları muhasebe değerlendirmesi gerektirdiği için otomatik kaydedilmez.
+

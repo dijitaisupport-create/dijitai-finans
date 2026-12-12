@@ -130,3 +130,13 @@ Geliştirme veritabanı: `pnpm --filter @dijitai-finans/api db:reset-dev` (yaln�
 - Ekranlar: Masraf kartları (ay takvimi, beklenen/gerçekleşen/fark, tek adımda fatura kaydı, kart ekle/düzenle/pasife al), Gider kalemleri; hareket formunda kalem seçici.
 - Sentetik veri: şube elektrik/su/ödenen kira ve işletme muhasebe kartları, mevcut aylık kayıtlar kartlara bağlı.
 - Test: core 51/51, API 45/45, Playwright 22/22 (masaüstü + mobil), tip ve lint temiz.
+
+### 2026-12-12 — e-Fatura (UBL-TR) dosya aktarımı
+- Migration `20261212190000_e_invoice`: `LedgerKind` + VAT, `e_invoice` (ETTN müşteri bazında tekil, bileşik FK, RLS, silme yetkisi yok, POSTED ⇔ journalId kısıtı).
+- Çekirdek: `core/ubl.ts` (DOCTYPE/ENTITY reddi, TCKN saklanmaz), `purchaseInvoice` / `salesInvoice`.
+- API: `/e-fatura/yukle` (XML/ZIP, boyut ve adet sınırı), `/e-fatura` liste, `/e-fatura/:id` (uyarılar, cari ve kalem önerisi, masraf kartı eşleşmesi), `/onayla`, `/yoksay`, `/geri-al`.
+- Ekran: e-Fatura (yükleme, bekleyen/kaydedilen/yok sayılan, inceleme ve onay penceresi).
+- Sentetik örnekler: `docs/ornek-dosyalar/e-fatura/` (elektrik, tevkifatlı temizlik).
+- Test: core 55/55, API 49/49 (yeni 4: KDV ayrımı ve mükerrer, tevkifat, masraf kartı, yetki/kapsam/başka müşteri/döviz), Playwright 26/26 masaüstü + mobil, tip ve lint temiz.
+- Beklemede (dış erişim): NetteFatura SOAP servis adaptörü — 212.21.100.124 IP eşlemesi, NetteFatura kullanan işletmeler/VKN'ler, İşNet arayüz dokümanları. Gerçek fatura örneğiyle henüz sınanmadı.
+

@@ -10,7 +10,7 @@ packages/core   Saf TypeScript finans motoru (decimal.js): dönemler, kayıt şa
 apps/api        NestJS 11 + Prisma 7 + PostgreSQL 16 (RLS, kısıtlı uygulama rolü)
 apps/web        Next.js 16 + React 19, Dijitai tasarım tokenları ve ortak bileşenler
 deploy/         systemd, Nginx, ortam şablonları, yedek/geri yükleme/kapasite betikleri (yayın yapılmadı)
-docs/           Sentetik örnek aktarım dosyaları
+docs/           Sentetik örnek aktarım dosyaları (CSV/XLSX, e-Fatura UBL-TR XML: docs/ornek-dosyalar/e-fatura)
 ```
 
 ## Gereksinimler

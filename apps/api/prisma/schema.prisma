@@ -44,6 +44,7 @@ enum LedgerKind {
   CONTRA_REVENUE
   COGS
   OPEX
+  VAT
 }
 
 enum MoneyAccountKind {
@@ -83,6 +84,17 @@ enum ExpenseKind {
 enum AmountMode {
   FIXED
   ESTIMATED
+}
+
+enum InvoiceDirection {
+  IN
+  OUT
+}
+
+enum InvoiceStatus {
+  PENDING
+  POSTED
+  IGNORED
 }
 
 enum SourceKind {
@@ -541,6 +553,50 @@ model RecurringExpense {
 
   @@unique([tenantId, id])
   @@map("recurring_expense")
+}
+
+/// e-Fatura (UBL-TR) kaydı: dosyadan veya ileride entegratör servisinden. ETTN ile tekildir.
+model EInvoice {
+  id                 String           @id @default(uuid()) @db.Uuid
+  tenantId           String           @db.Uuid
+  businessId         String           @db.Uuid
+  direction          InvoiceDirection
+  ettn               String
+  number             String
+  issueDate          DateTime         @db.Date
+  dueDate            DateTime?        @db.Date
+  profile            String?
+  typeCode           String?
+  currency           String
+  partyName          String
+  /// Yalnız VKN; gerçek kişinin TCKN'si saklanmaz
+  partyTaxId         String?
+  partyIsPerson      Boolean          @default(false)
+  /// Bizim taraf VKN (işletme eşlemesi doğrulaması için)
+  ownTaxId           String?
+  counterpartyId     String?          @db.Uuid
+  taxExclusive       Decimal          @db.Decimal(18, 2)
+  taxAmount          Decimal          @db.Decimal(18, 2)
+  withholding        Decimal          @db.Decimal(18, 2)
+  payable            Decimal          @db.Decimal(18, 2)
+  lines              Json
+  notes              Json
+  source             String
+  fileName           String
+  fileSha256         String
+  status             InvoiceStatus    @default(PENDING)
+  journalId          String?          @db.Uuid
+  categoryId         String?          @db.Uuid
+  ignoreReason       String?
+  createdById        String?          @db.Uuid
+  createdAt          DateTime         @default(now())
+  decidedById        String?          @db.Uuid
+  decidedAt          DateTime?
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, ettn])
+  @@index([tenantId, status])
+  @@map("e_invoice")
 }
 
 model ReviewItem {
