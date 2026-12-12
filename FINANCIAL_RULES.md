@@ -153,6 +153,13 @@ Bakiye göstergelerinde faaliyet filtresi uygulanmaz (nakit faaliyete bölünmez
 - Fark = gerçekleşen − bütçe; gerçekleşme oranı yalnız bütçe > 0 iken. Bütçe girilmemiş kalem "bütçe yok" olur, sıfır sayılmaz; bölümde hiç bütçe yoksa bölüm toplam bütçesi boş, sonuç bütçesi iki bölüm de girilince hesaplanır.
 - Önceki aydan kopyalama hedef ayda girilmiş satırları ezmez. Şube kapsamlı kullanıcı işletme bütçesini göremez.
 
+## 4k. Şube kârlılığı ve ortak gider dağıtımı
+- Doğrudan sonuç (şube) = şubenin net satışı − maliyeti − gideri (aynı ay, tahakkuk esaslı). Şubesiz satırlar "Merkez (şubesiz)" satırında; merkeze ait ve dağıtılmamış giderler ayrıca belirtilir.
+- Dağıtım havuzu = işletmenin şubesiz maliyet + gider satırları (CENTER ve UNALLOCATED). Merkez gelirleri dağıtılmaz.
+- Kural işletme başına ve ay itibarıyla: net satış payı (negatif satış sıfır ağırlık), personel sayısı (ay içinde çalışan kartlar), eşit, sabit oranlar (toplam %100). O aya kadarki en son kural geçerlidir.
+- Bölüşüm kuruş düzeyinde en büyük kalan yöntemiyle yapılır; paylar toplamı havuza eşittir. Dağıtım defter kaydı üretmez; dağıtım öncesi ve sonrası iki ayrı görünümdür, toplamları eşittir ve birlikte toplanmaz. Ağırlık toplamı sıfırsa dağıtım yapılmaz ve nedeni gösterilir.
+- Satışı olup maliyet kaydı olmayan şubede sonuç "kesin değil" olarak işaretlenir. İşletme düzeyi yetki gerekir; patron erişemez.
+
 ## 5. Merkez ve dağıtım
 
 - Şube zorunlu değildir. Şubesiz satırlar `allocation` alanıyla **CENTER** (gerçekten merkeze ait) veya **UNALLOCATED** (henüz dağıtılmamış) olarak işaretlenir ve panelde ayrı satırlarda görünür.

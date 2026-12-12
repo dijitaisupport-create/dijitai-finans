@@ -14,6 +14,7 @@ const NAV: { group: string; items: { href: string; label: string; adminOnly?: bo
     { href: '/panel', label: 'Grup Finans Paneli' },
     { href: '/karsilastirma', label: 'Aylık karşılaştırma' },
     { href: '/butce', label: 'Bütçe' },
+    { href: '/sube-karliligi', label: 'Şube kârlılığı' },
     { href: '/ozet', label: 'Patron Özeti önizleme', adminOnly: true },
   ] },
   { group: 'İşlemler', items: [

@@ -775,3 +775,20 @@ model BudgetLine {
   @@unique([tenantId, businessId, month, kind, category], map: "budget_line_key")
   @@map("budget_line")
 }
+
+/// Ortak gider dağıtım kuralı (yönetimsel görünüm, defter kaydı üretmez). Ay için geçerli olan, o aya kadarki en son kuraldır.
+model AllocationRule {
+  id             String   @id @default(uuid()) @db.Uuid
+  tenantId       String   @db.Uuid
+  businessId     String   @db.Uuid
+  validFromMonth String
+  basis          String
+  /// FIXED için { şubeKimliği: oran }
+  weights        Json?
+  note           String?
+  updatedById    String?  @db.Uuid
+  updatedAt      DateTime @default(now())
+
+  @@unique([tenantId, businessId, validFromMonth], map: "allocation_rule_key")
+  @@map("allocation_rule")
+}

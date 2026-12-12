@@ -184,3 +184,9 @@ Geliştirme veritabanı: `pnpm --filter @dijitai-finans/api db:reset-dev` (yaln�
 - Migration `20261213030000_budget` (budget_line, RLS). API: GET/PUT /butce, POST /butce/kopyala. Web: Genel bakış › Bütçe (giriş, kopyalama, fark, gerçekleşme, durum metni).
 - Testler: API 62/62, Playwright 52/52, lint temiz. Yayında değil; yeni migration var.
 - Paket 5 tamamlandı (personel/avans, düzenli ödemeler = masraf kartları, kredi, bütçe, 7/30/90 nakit tahmini). Sıradaki: paket 4 kalanı (gün sonu kasa/POS mutabakatı iyileştirmeleri) veya paket 6.
+
+### 2026-12-12 — Yayın 9505afa; şube kârlılığı
+- 9505afa canlıya alındı (yedek finans_finans_prod_20261212T144313Z.dump.age; loans + budget migration).
+- core `allocate` (en büyük kalan, toplam korunur). Migration `20261213050000_allocation_rule`. API: GET/PUT /dagitim-kurali/:businessId, GET /sube-karliligi. Web: Genel bakış › Şube kârlılığı (dağıtım öncesi/sonrası, kural düzenleme).
+- Testler: core 62/62, API 63/63, Playwright 54/54, lint temiz. Yayında değil; yeni migration var.
+- Sıradaki: paket 4 kalanı — gün sonu kasa/POS/banka mutabakat ekranı, grup içi eşleştirme, düzeltme geçmişi görünümü.
