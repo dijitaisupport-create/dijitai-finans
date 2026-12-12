@@ -9,7 +9,7 @@ User=dijitai-finans
 Group=dijitai-finans
 WorkingDirectory=/opt/dijitai-finans/current/apps/api
 EnvironmentFile=/etc/dijitai-finans/api.env
-ExecStart=/usr/bin/node dist/main.js
+ExecStart=/usr/local/bin/node dist/main.js
 Restart=on-failure
 RestartSec=5
 # Kaynak sınırları (kapasite ölçümünden sonra ayarlanır)
