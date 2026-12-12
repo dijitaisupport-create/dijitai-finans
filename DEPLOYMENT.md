@@ -55,6 +55,12 @@ geri yükleme + kontroller ≈ 1 sn. Bu sayı canlı kapasite kanıtı değildir
 
 ## 4. İlk kurulum sırası (sunucuda, yetkili kişi)
 
+0. **SSH erişimi:** bağlanacak makinede `ssh-keygen -t ed25519 -C dijitai-finans-deploy` ile anahtar üretilir; gizli anahtar o makineden çıkmaz.
+   Sunucu konsolunda root olarak `bash deploy/scripts/bootstrap-server.sh "<.pub içeriği>"` çalıştırılır: `dijitai-deploy`
+   (yalnız anahtarla giriş, kurulum dönemi sudo), servis kullanıcıları ve dizinler oluşur; sshd ve güvenlik duvarı ayarlarına dokunulmaz.
+   İlk bağlantıda betiğin yazdığı sunucu parmak iziyle karşılaştırılır. Kurulum bitince sudo yalnız servis yönetimi ve `release.sh` ile sınırlanır;
+   ardından `PasswordAuthentication no` ve `ufw` (yalnız SSH, 80, 443) etkinleştirilir. Bulut geliştirme ortamı doğrudan SSH açamaz (port 22 çıkışı kapalı, 2026-12-12 denendi).
+
 1. Paketler: `nginx postgresql-16 certbot python3-certbot-nginx age rclone git curl` ve Node.js 22 LTS (resmî NodeSource ya da tarball, sürüm sabitlenir), `corepack enable`.
 2. İşletim sistemi kullanıcıları (oturum kabuğu yok):
    `useradd --system --home /opt/dijitai-finans --shell /usr/sbin/nologin dijitai-finans`
