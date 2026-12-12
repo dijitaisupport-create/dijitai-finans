@@ -1,10 +1,10 @@
 'use client';
 import Link from 'next/link';
-import { FormEvent, useState } from 'react';
-import { api, newKey } from '@/lib/api';
-import { useApi, useSubmit } from '@/lib/hooks';
-import { date, KIND_LABEL, tl } from '@/lib/format';
-import { Alert, Button, Card, Dialog, EmptyState, ErrorState, Field, Loading, Money, MoneyInput, normalizeAmount, PageHeader, SelectOptions, StatusBadge, ProcedureNote } from '@/components/ui';
+import { useState } from 'react';
+import { useApi } from '@/lib/hooks';
+import { date, KIND_LABEL } from '@/lib/format';
+import { Button, Card, EmptyState, ErrorState, Field, Loading, Money, PageHeader, SelectOptions, StatusBadge, ProcedureNote } from '@/components/ui';
+import { CountDialog, PosDialog } from '@/components/cash-dialogs';
 import { bizName, branchName, useMeta } from '@/components/shell/meta';
 
 interface Acc { id: string; name: string; kind: string; businessId: string; branchId: string | null; isAvailable: boolean; ibanLast4: string | null; balance: string; lastDate: string | null; inflow: string; outflow: string; source: { name: string; coveredThrough: string | null } | null }
@@ -71,66 +71,5 @@ export default function AccountsPage() {
       {dialog?.kind === 'pos' ? <PosDialog acc={dialog.acc} onClose={() => setDialog(null)} onDone={() => { setDialog(null); void reload(); }} /> : null}
       {dialog?.kind === 'count' ? <CountDialog acc={dialog.acc} onClose={() => setDialog(null)} onDone={() => void reload()} /> : null}
     </>
-  );
-}
-
-function PosDialog({ acc, onClose, onDone }: { acc: Acc; onClose: () => void; onDone: () => void }) {
-  const meta = useMeta();
-  const banks = meta.accounts.filter((a) => a.kind === 'BANK' && a.businessId === acc.businessId);
-  const [key] = useState(newKey());
-  const [gross, setGross] = useState(acc.balance.replace('.', ','));
-  const [net, setNet] = useState('');
-  const [bank, setBank] = useState(banks[0]?.id ?? '');
-  const [d, setD] = useState(new Date().toISOString().slice(0, 10));
-  const g = Number(normalizeAmount(gross) || 0);
-  const n = Number(normalizeAmount(net) || 0);
-  const s = useSubmit(async () => {
-    await api('/pos/gecis', { method: 'POST', json: { posAccountId: acc.id, bankAccountId: bank, gross: normalizeAmount(gross), net: normalizeAmount(net), date: d, idempotencyKey: key } });
-    onDone();
-  });
-  return (
-    <Dialog open onClose={onClose} title="POS banka geçişi">
-      <form className="stack" onSubmit={(e: FormEvent) => { e.preventDefault(); void s.run(); }}>
-        <p style={{ margin: 0 }}>{acc.name} · bekleyen: <strong>{tl(acc.balance)}</strong>. Komisyon (brüt − banka girişi) bir kez gider yazılır; ikinci satış oluşmaz.</p>
-        <Field label="Banka hesabı">{(id) => <select id={id} value={bank} onChange={(e) => setBank(e.target.value)}><SelectOptions items={banks} /></select>}</Field>
-        <Field label="Kapanan brüt POS tutarı">{(id) => <MoneyInput id={id} value={gross} onChange={setGross} />}</Field>
-        <Field label="Bankaya geçen net tutar">{(id) => <MoneyInput id={id} value={net} onChange={setNet} />}</Field>
-        <Field label="Geçiş tarihi">{(id) => <input id={id} type="date" value={d} onChange={(e) => setD(e.target.value)} />}</Field>
-        {g > 0 && n > 0 ? <Alert tone={n > g ? 'critical' : 'info'} title={n > g ? 'Banka girişi brüt tutarı aşamaz' : `Önerilen komisyon: ${tl((Math.round(g * 100) - Math.round(n * 100)) / 100)} (%${(((g - n) / g) * 100).toLocaleString('tr-TR', { maximumFractionDigits: 2 })})`} /> : null}
-        {s.error ? <Alert tone="critical" title="Kaydedilemedi">{s.error.message}</Alert> : null}
-        <div className="row"><Button variant="primary" type="submit" busy={s.busy}>Geçişi kaydet</Button><Button type="button" onClick={onClose}>Vazgeç</Button></div>
-      </form>
-    </Dialog>
-  );
-}
-
-function CountDialog({ acc, onClose, onDone }: { acc: Acc; onClose: () => void; onDone: () => void }) {
-  const [counted, setCounted] = useState('');
-  const [d, setD] = useState(new Date().toISOString().slice(0, 10));
-  const [result, setResult] = useState<{ expected: string; counted: string; difference: string } | null>(null);
-  const s = useSubmit(async () => {
-    const r = await api<{ expected: string; counted: string; difference: string }>('/mutabakat/kasa-sayim', { method: 'POST', json: { accountId: acc.id, date: d, counted: normalizeAmount(counted) } });
-    setResult(r);
-    onDone();
-  });
-  return (
-    <Dialog open onClose={onClose} title={`Gün sonu kasa sayımı · ${acc.name}`}>
-      {result ? (
-        <>
-          <Alert tone={result.difference === '0.00' ? 'good' : 'warning'} title={result.difference === '0.00' ? 'Kasa tuttu' : `Sayım farkı: ${tl(result.difference, { sign: true })}`}>
-            Beklenen {tl(result.expected)}, sayılan {tl(result.counted)}. {result.difference !== '0.00' ? 'Fark kayda alındı ve inceleme kuyruğuna eklendi.' : ''}
-          </Alert>
-          <Button variant="primary" onClick={onClose}>Kapat</Button>
-        </>
-      ) : (
-        <form className="stack" onSubmit={(e) => { e.preventDefault(); void s.run(); }}>
-          <p style={{ margin: 0 }}>Beklenen tutar, sayım günü sonundaki defter bakiyesidir ve sunucuda hesaplanır.</p>
-          <Field label="Sayım tarihi">{(id) => <input id={id} type="date" value={d} onChange={(e) => setD(e.target.value)} />}</Field>
-          <Field label="Sayılan nakit">{(id) => <MoneyInput id={id} value={counted} onChange={setCounted} />}</Field>
-          {s.error ? <Alert tone="critical" title="Kaydedilemedi">{s.error.message}</Alert> : null}
-          <div className="row"><Button variant="primary" type="submit" busy={s.busy} disabled={!counted}>Sayımı kaydet</Button><Button type="button" onClick={onClose}>Vazgeç</Button></div>
-        </form>
-      )}
-    </Dialog>
   );
 }

@@ -160,6 +160,15 @@ Bakiye göstergelerinde faaliyet filtresi uygulanmaz (nakit faaliyete bölünmez
 - Bölüşüm kuruş düzeyinde en büyük kalan yöntemiyle yapılır; paylar toplamı havuza eşittir. Dağıtım defter kaydı üretmez; dağıtım öncesi ve sonrası iki ayrı görünümdür, toplamları eşittir ve birlikte toplanmaz. Ağırlık toplamı sıfırsa dağıtım yapılmaz ve nedeni gösterilir.
 - Satışı olup maliyet kaydı olmayan şubede sonuç "kesin değil" olarak işaretlenir. İşletme düzeyi yetki gerekir; patron erişemez.
 
+## 4l. Gün sonu mutabakatı (`GET /api/gun-sonu`, ekran `/gun-sonu`)
+
+- Kapsam: seçilen gün (varsayılan bugün, Europe/Istanbul; gelecek gün reddedilir), yetkili işletme ve şubelerdeki etkin kasa, bekleyen POS ve banka hesapları. Patron erişemez. Yalnız okur; sayım `POST /mutabakat/kasa-sayim`, POS geçişi `POST /pos/gecis` ile yapılır.
+- Her hesap için: gün başı = günden önceki defter bakiyesi; giren/çıkan = o günün artı/eksi satırları; gün sonu = gün başı + giren − çıkan (anlık bakiye, dönem toplamı değil).
+- Kasa: beklenen = gün sonu defter bakiyesi (sayım ucuyla aynı formül). Durum: Sayıldı / Sayım girilmedi (o gün hareket var, sayım yok) / Hareket yok. Son 7 günde hareketi olup sayımı olmayan günler ayrıca listelenir. Sayım farkı toplamı yalnız o günün sayımlarıdır.
+- Bekleyen POS: önceki günlerden bekleyen, bugünkü kart satışı, bankaya geçen (brüt), gün sonu bekleyen. En eski bekleyen satış günü FIFO ile bulunur (geçişler en eski satışları kapatır). Bu gün 2 günden eskiyse "Geçiş gecikti".
+- Banka: giriş, çıkış, gün sonu bakiye; ekstre durumu işletmenin BANK veri kaynağının `coveredThrough` alanından (seçilen günü kapsıyorsa "Ekstre geldi", kaynak yoksa "Ekstre kaynağı yok"). Eksik ekstre sıfır sayılmaz, yalnız işaretlenir.
+- Şube kartı "Gün kapandı" = sayımı eksik kasa ve gecikmiş POS yok. Ekstre eksikliği kartı açık tutmaz (banka ekstresi genelde ertesi gün gelir), ayrı sayılır.
+
 ## 5. Merkez ve dağıtım
 
 - Şube zorunlu değildir. Şubesiz satırlar `allocation` alanıyla **CENTER** (gerçekten merkeze ait) veya **UNALLOCATED** (henüz dağıtılmamış) olarak işaretlenir ve panelde ayrı satırlarda görünür.

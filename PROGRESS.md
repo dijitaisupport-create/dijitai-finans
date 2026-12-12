@@ -190,3 +190,10 @@ Geliştirme veritabanı: `pnpm --filter @dijitai-finans/api db:reset-dev` (yaln�
 - core `allocate` (en büyük kalan, toplam korunur). Migration `20261213050000_allocation_rule`. API: GET/PUT /dagitim-kurali/:businessId, GET /sube-karliligi. Web: Genel bakış › Şube kârlılığı (dağıtım öncesi/sonrası, kural düzenleme).
 - Testler: core 62/62, API 63/63, Playwright 54/54, lint temiz. Yayında değil; yeni migration var.
 - Sıradaki: paket 4 kalanı — gün sonu kasa/POS/banka mutabakat ekranı, grup içi eşleştirme, düzeltme geçmişi görünümü.
+
+### 2026-12-12 — Gün sonu mutabakatı ekranı
+- API `GET /api/gun-sonu?date&businessId` (src/dayend): şube/gün bazında kasa (gün başı, giren, çıkan, beklenen, sayılan, fark, son 7 günün eksik sayım günleri), bekleyen POS (FIFO en eski bekleyen, 2 günden eskiyse gecikmiş), banka (ekstre kapsamı). Gelecek gün 422, kapsam dışı işletme 403, patron 403.
+- Web `/gun-sonu` (Kontrol menüsü): özet kutuları, şube kartları "Gün kapandı / Açık", kasa sayımı ve POS geçişi aynı ekrandan; diyaloglar `components/cash-dialogs.tsx` ortak bileşenine taşındı (Banka ve kasa ekranı da bunu kullanıyor), varsayılan tarih Europe/Istanbul günü veya seçilen gün.
+- Testler: API `test/dayend.test.ts` 2/2 (tam takım 65/65), e2e `e2e/gun-sonu.spec.ts` masaüstü+mobil 4/4, tam e2e 57/58 → başarısız olan belgeler.spec mobil testi tekrar çalıştırmada geçti (kararsız, kod değişikliğiyle ilgisiz). Lint temiz. Migration yok.
+- Sıradaki: grup içi işlem eşleştirme ekranı, düzeltme geçmişi görünümü.
+

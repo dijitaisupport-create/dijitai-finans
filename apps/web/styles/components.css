@@ -176,3 +176,18 @@ html[data-saving] button[type='submit'], html[data-saving] .dj-btn[data-variant=
 
 /* Nakit tahmini */
 .dj-forecast-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: var(--dj-space-3); }
+
+/* Gün sonu */
+.dj-dayend-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: var(--dj-space-3); }
+.dj-dayend-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.dj-dayend-list > li { display: flex; flex-direction: column; gap: var(--dj-space-2); padding: var(--dj-space-3) 0; border-top: 1px solid var(--dj-border); align-items: flex-start; }
+.dj-dayend-list > li:first-child { border-top: 0; padding-top: 0; }
+.dj-dayend-head { display: flex; justify-content: space-between; align-items: center; gap: var(--dj-space-2); width: 100%; flex-wrap: wrap; }
+.dj-dayend-name { font-weight: var(--dj-weight-semibold, 600); }
+.dj-dayend-figs { margin: 0; width: 100%; display: flex; flex-direction: column; gap: 2px; }
+.dj-dayend-figs > div { display: flex; justify-content: space-between; align-items: baseline; gap: var(--dj-space-3); min-width: 0; }
+.dj-dayend-figs dt { font-size: var(--dj-text-sm); color: var(--dj-text-secondary); }
+.dj-dayend-figs dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+.dj-dayend-note { margin: 0; font-size: var(--dj-text-sm); }
+.dj-linklike { background: none; border: 0; padding: 0; font: inherit; color: var(--dj-link); cursor: pointer; font-weight: var(--dj-weight-medium); }
+.dj-linklike:hover, .dj-linklike:focus-visible { text-decoration: underline; text-underline-offset: 3px; }
