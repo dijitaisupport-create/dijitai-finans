@@ -106,3 +106,10 @@ Geliştirme veritabanı: `pnpm --filter @dijitai-finans/api db:reset-dev` (yaln�
 
 ### 2026-12-12 13:50 — Yayın 95ebd8b
 - install-app.sh surum ile (systemd birimleri de güncellendi). Migration yok, servisler active, günlükte uyarı yok. Geri dönüş: release.sh 4142f6b.
+
+### 2026-12-12 — Sunucu dışı yedek (Cloudflare R2) açıldı
+- `deploy/scripts/setup-offsite-r2.sh` ile rclone.conf (640 root:dijitai-finans-backup) ve OFFSITE_TARGET yazıldı; iki alıcılı age şifreleme (sahip + restore-test.key).
+- Sahip özel anahtarı kullanıcının bilgisayarına kopyalandı (özet eşleşti), sunucudaki kopya güvenli silindi. Kullanıcıdan ikinci güvenli kopya istendi.
+- `install-app.sh yedek`: ilk yedek ve .sha256 R2'de, rclone check 0 fark; zamanlayıcılar günlük 03:30, pazar 05:00. Elle geri yükleme testi geçti (dengesiz kayıt 0, çakışan bağ 0).
+- Onay bekleyen: yayın öncesi iki şifresiz elle dökümün silinmesi, `claude/kurumsal-kimlik` dalının silinmesi, isteğe bağlı healthchecks.io izleme.
+- Sıradaki: XLSX aktarımı, kayıtlı aktarım şablonları, cari hesaplar, borç/alacak.

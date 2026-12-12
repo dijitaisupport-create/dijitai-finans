@@ -2,7 +2,7 @@
 
 > Durum (2026-12-12): **pilot kurulum yayında** — https://finans.dijitai.tr, sürüm `95ebd8b` (2026-12-12 13:50, `install-app.sh surum` ile; önceki `4142f6b`; yayın öncesi elle yedekler sunucuda) (`claude/ilk-surum`), kullanıcı onayıyla
 > §4 adımları 1–5 ve 7 uygulandı. Let's Encrypt sertifikası e-postasız, bitiş 2027-03-12, `certbot renew --dry-run` başarılı.
-> İlk yönetici hesabı kullanıcı tarafından açıldı (adım 6, 2026-12-12). **Açık:** sunucu dışı yedek (adım 8) — yedek açılmadan gerçek veri girilmemeli. Diğer Dijitai ürünlerinin servis, port,
+> İlk yönetici hesabı kullanıcı tarafından açıldı (adım 6, 2026-12-12). Sunucu dışı yedek (adım 7b + 8) 2026-12-12'de açıldı: Cloudflare R2 kovası `dijitai-finans-yedek`, ilk yedek gönderildi, elle geri yükleme testi geçti, günlük 03:30 yedek ve pazar 05:00 geri yükleme testi zamanlayıcıları etkin. Sahip anahtarı yalnız kullanıcının bilgisayarında (sunucudaki kopya silindi). Diğer Dijitai ürünlerinin servis, port,
 > veritabanı, Nginx sitesi ve yedeklerine dokunulmaz.
 
 ## 1. Hedef ortam
