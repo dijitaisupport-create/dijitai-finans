@@ -1,11 +1,11 @@
 -- Dijitai Finans — üretim veritabanı ve rolleri (yalnız bu ürün için).
 -- Sunucuda postgres süper kullanıcısıyla, migration'lardan ÖNCE bir kez çalıştırılır:
---   sudo -u postgres psql -v owner_pw="'...'" -v app_pw="'...'" -f 01-roles.sql
+--   install-app.sh parolaları psql'e standart girdiden \set ile verir (komut satırında görünmez).
 -- Parolalar komut satırında değil, gizli dosyadan okunmalı (DEPLOYMENT.md §4).
 -- Diğer Dijitai ürünlerinin veritabanı ve rollerine dokunmaz.
 
-CREATE ROLE finans_owner LOGIN PASSWORD :owner_pw NOSUPERUSER NOCREATEDB NOCREATEROLE CONNECTION LIMIT 5;
-CREATE ROLE finans_app   LOGIN PASSWORD :app_pw   NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS CONNECTION LIMIT 40;
+CREATE ROLE finans_owner LOGIN PASSWORD :'owner_pw' NOSUPERUSER NOCREATEDB NOCREATEROLE CONNECTION LIMIT 5;
+CREATE ROLE finans_app   LOGIN PASSWORD :'app_pw'   NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS CONNECTION LIMIT 40;
 -- Yedek rolü: pg_dump RLS'li tabloları tam okuyabilmek için BYPASSRLS ister; yalnız SELECT hakkı vardır.
 -- CREATEDB yalnız geri yükleme testinin geçici veritabanı içindir. Giriş yalnız yerel peer kimliğiyle (pg_hba).
 CREATE ROLE finans_backup LOGIN NOSUPERUSER CREATEDB NOCREATEROLE BYPASSRLS CONNECTION LIMIT 3;
