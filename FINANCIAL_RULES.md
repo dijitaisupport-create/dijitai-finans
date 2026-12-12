@@ -147,6 +147,12 @@ Bakiye göstergelerinde faaliyet filtresi uygulanmaz (nakit faaliyete bölünmez
 - Taksit ödemesi: anapara kredi borcunu azaltır (sonuca girmez), faiz "Kredi faizi" faaliyet gideri; hesaptan toplam çıkar. Bir taksit için tek geçerli ödeme (veritabanı tekil indeksi); yanlışsa ters kayıt ve yeniden ödeme. Taksit krediyi kullanan işletmenin hesabından ödenir.
 - Kalan anapara = ödenmemiş taksitlerin anapara toplamı (anlık bakiye). Ödenmemiş taksitler nakit tahminine vade tarihinde kesin çıkış olarak, vadesi geçenler kontrol listesine ve ay kapanışına girer.
 
+## 4j. Bütçe
+- Hedef işletme + ay + kalem bazındadır: net satış hedefi (REVENUE) ve maliyet/gider kalemleri (COGS/OPEX, kalem adıyla). Bütçe finansal kayıt üretmez; merkez yöneticisi girer, değişiklik denetim kaydına yazılır.
+- Gerçekleşen: aynı aydaki defter satırları (tahakkuk esaslı, KDV hariç). Net satış = −(gelir + iade/indirim satırları); gider = kalem adına göre OPEX/COGS satırları. Ödeme tarihine bakılmaz.
+- Fark = gerçekleşen − bütçe; gerçekleşme oranı yalnız bütçe > 0 iken. Bütçe girilmemiş kalem "bütçe yok" olur, sıfır sayılmaz; bölümde hiç bütçe yoksa bölüm toplam bütçesi boş, sonuç bütçesi iki bölüm de girilince hesaplanır.
+- Önceki aydan kopyalama hedef ayda girilmiş satırları ezmez. Şube kapsamlı kullanıcı işletme bütçesini göremez.
+
 ## 5. Merkez ve dağıtım
 
 - Şube zorunlu değildir. Şubesiz satırlar `allocation` alanıyla **CENTER** (gerçekten merkeze ait) veya **UNALLOCATED** (henüz dağıtılmamış) olarak işaretlenir ve panelde ayrı satırlarda görünür.

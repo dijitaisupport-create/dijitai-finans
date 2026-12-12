@@ -759,3 +759,19 @@ model LoanInstallment {
   @@unique([tenantId, loanId, no], map: "loan_installment_no_key")
   @@map("loan_installment")
 }
+
+/// Bütçe hedefi (işletme + ay + kalem). Finansal kayıt değildir. REVENUE satırında kalem boştur (net satış hedefi).
+model BudgetLine {
+  id          String   @id @default(uuid()) @db.Uuid
+  tenantId    String   @db.Uuid
+  businessId  String   @db.Uuid
+  month       String
+  kind        String
+  category    String   @default("")
+  amount      Decimal  @db.Decimal(18, 2)
+  updatedById String?  @db.Uuid
+  updatedAt   DateTime @default(now())
+
+  @@unique([tenantId, businessId, month, kind, category], map: "budget_line_key")
+  @@map("budget_line")
+}

@@ -179,3 +179,8 @@ Geliştirme veritabanı: `pnpm --filter @dijitai-finans/api db:reset-dev` (yaln�
 - Migration `20261213010000_loans` (loan, loan_installment, journal.loanInstallmentId + tekil kısmi indeks, değişmezlik tetikleyicisi genişletildi, RLS). core: loanDisbursement, loanInstallmentPaid, loanOpening. API: GET/POST /krediler, GET /krediler/:id, POST /krediler/:id/taksit/:no/ode. Taksitler nakit tahmini (LOAN, kesin), ay kapanışı ve kontrol listesine (LOAN_OVERDUE) bağlandı. Web: İşlemler › Krediler (eşit taksit oluşturucu, satır düzenleme, anapara toplam denetimi, taksit ödeme). MoneyInput'a erişilebilir ad (label) eklendi.
 - Testler: core 59/59, API 61/61, Playwright 48/48, lint temiz. Yayında değil; yeni migration var.
 - Sıradaki: bütçe.
+
+### 2026-12-12 — Bütçe
+- Migration `20261213030000_budget` (budget_line, RLS). API: GET/PUT /butce, POST /butce/kopyala. Web: Genel bakış › Bütçe (giriş, kopyalama, fark, gerçekleşme, durum metni).
+- Testler: API 62/62, Playwright 52/52, lint temiz. Yayında değil; yeni migration var.
+- Paket 5 tamamlandı (personel/avans, düzenli ödemeler = masraf kartları, kredi, bütçe, 7/30/90 nakit tahmini). Sıradaki: paket 4 kalanı (gün sonu kasa/POS mutabakatı iyileştirmeleri) veya paket 6.

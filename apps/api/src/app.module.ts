@@ -26,6 +26,7 @@ import { ExpensesController } from './expenses/expenses.controller';
 import { EInvoicesController } from './einvoices/einvoices.controller';
 import { LeasesController } from './leases/leases.controller';
 import { EmployeesController } from './employees/employees.controller';
+import { BudgetController } from './budget/budget.controller';
 import { LoansController } from './loans/loans.controller';
 import { ForecastController } from './forecast/forecast.controller';
 import { DocumentsController } from './documents/documents.controller';
@@ -35,7 +36,7 @@ export class AppModule {
   static forRoot(config: AppConfig): DynamicModule {
     return {
       module: AppModule,
-      controllers: [HealthController, AuthController, OrgController, AccountsController, TransactionsController, TransfersController, ReconciliationController, PeriodsController, StockController, UsersController, ReportsController, SummaryController, ImportsController, SetupController, CounterpartiesController, ExpensesController, EInvoicesController, LeasesController, EmployeesController, DocumentsController, ForecastController, LoansController],
+      controllers: [HealthController, AuthController, OrgController, AccountsController, TransactionsController, TransfersController, ReconciliationController, PeriodsController, StockController, UsersController, ReportsController, SummaryController, ImportsController, SetupController, CounterpartiesController, ExpensesController, EInvoicesController, LeasesController, EmployeesController, DocumentsController, ForecastController, LoansController, BudgetController],
       providers: [
         { provide: CONFIG, useValue: config },
         PrismaService,
