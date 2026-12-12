@@ -169,6 +169,13 @@ Bakiye göstergelerinde faaliyet filtresi uygulanmaz (nakit faaliyete bölünmez
 - Banka: giriş, çıkış, gün sonu bakiye; ekstre durumu işletmenin BANK veri kaynağının `coveredThrough` alanından (seçilen günü kapsıyorsa "Ekstre geldi", kaynak yoksa "Ekstre kaynağı yok"). Eksik ekstre sıfır sayılmaz, yalnız işaretlenir.
 - Şube kartı "Gün kapandı" = sayımı eksik kasa ve gecikmiş POS yok. Ekstre eksikliği kartı açık tutmaz (banka ekstresi genelde ertesi gün gelir), ayrı sayılır.
 
+## 4m. Grup içi işlemler ve eşleştirme (`/api/grup-ici`, ekran `/grup-ici`)
+
+- Grup içi cari bakiyesi: her işletmenin `INTERCO` satırlarının karşı işletmeye göre toplamı, seçilen bitiş günü itibarıyla anlık bakiye. Çiftte iki tarafın toplamı (fark) sıfır olmalı. Fark gizlenmez; yolda olan para (taraflar farklı günlerde) veya eksik kayıt anlamına gelir. Karşı taraf kullanıcının kapsamı dışındaysa onun bakiyesi ve fark gösterilmez.
+- Eşleştirme adayı: iki farklı işletmenin banka/kasa hesabında, ters çevrilmemiş ve transfere bağlı olmayan bir çıkış (ödeme veya gider) ile bir giriş (tahsilat veya satış); aynı para birimi, tutar birebir aynı, tarihler en fazla 3 gün arayla, iki taraf da kullanıcının kapsamında. Açıklamada karşı işletmenin adı geçiyorsa "Güçlü öneri", yoksa "Kontrol edin"; bir kayıt birden fazla adayla eşleşiyorsa "Birden fazla aday". Otomatik birleştirme yapılmaz (yalnız tarih ve tutar yeterli sayılmaz).
+- Eşleştir (onay izni gerekir): iki ilk kayıt kendi tarihinde gerekçeli ters kayıtla kaldırılır, her taraf kendi gününde `INTERCO_TRANSFER` bacağı olarak yazılır (para hesabı ↔ grup içi cari). Banka bakiyeleri değişmez, gelir ve gider düşer, doğrulanmış (VERIFIED) işletmeler arası transfer kaydı oluşur. Kilitli aya düşen eşleştirme reddedilir. Tutarı farklı çift eşleştirilemez. Tekrar deneme ikinci kayıt üretmez.
+- Eşleşme değil: çift bir daha önerilmez (`interco_dismissal`), defter değişmez.
+
 ## 5. Merkez ve dağıtım
 
 - Şube zorunlu değildir. Şubesiz satırlar `allocation` alanıyla **CENTER** (gerçekten merkeze ait) veya **UNALLOCATED** (henüz dağıtılmamış) olarak işaretlenir ve panelde ayrı satırlarda görünür.

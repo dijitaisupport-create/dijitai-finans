@@ -197,3 +197,10 @@ Geliştirme veritabanı: `pnpm --filter @dijitai-finans/api db:reset-dev` (yaln�
 - Testler: API `test/dayend.test.ts` 2/2 (tam takım 65/65), e2e `e2e/gun-sonu.spec.ts` masaüstü+mobil 4/4, tam e2e 57/58 → başarısız olan belgeler.spec mobil testi tekrar çalıştırmada geçti (kararsız, kod değişikliğiyle ilgisiz). Lint temiz. Migration yok.
 - Sıradaki: grup içi işlem eşleştirme ekranı, düzeltme geçmişi görünümü.
 
+### 2026-12-12 — Grup içi işlemler ve eşleştirme
+- Sorun: banka ekstresi aktarımında işletmeler arası virman bir tarafta gider/ödeme, diğer tarafta satış/tahsilat olarak düşüyor; grup toplamında sahte gelir ve gider oluşuyordu.
+- API `src/interco`: `GET /grup-ici` (grup içi cari bakiyeleri ve fark, doğrulama bekleyen transferler, eşleştirme önerileri), `POST /grup-ici/eslestir` (onay izni; ters kayıt + her taraf kendi gününde transfer bacağı, VERIFIED transfer), `POST /grup-ici/ayir` (eşleşme değil). Core `intercoTransferLeg`. Migration `20261213070000_interco_dismissal` (yayında değil).
+- Web `/grup-ici` (Kontrol menüsü): öneri kartları (neden, güçlü/kontrol edin, birden fazla aday), eşleştirme penceresi açıklama zorunlu, bakiye tablosu, doğrulama bekleyenler.
+- Testler: core 63/63, API 67/67 (yeni `test/interco.test.ts` 2/2: gelir ve gider 20.000 düşer, banka bakiyeleri aynı, ara gün farkı görünür; tutar farkı 422, onay izni yok 403, kapsam dışı görünmez, patron 403), e2e 62/62 (yeni `e2e/grup-ici.spec.ts` masaüstü+mobil), lint temiz.
+- Sıradaki: düzeltme geçmişi görünümü.
+

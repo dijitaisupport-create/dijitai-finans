@@ -261,6 +261,25 @@ export function intercoTransfer(p: { date: string; fromBusinessId: string; toBus
   };
 }
 
+/**
+ * İşletmeler arası transferin tek bacağı: iki işletmenin banka/kasa hareketleri farklı günlerde
+ * göründüğünde her taraf kendi gününde kayda alınır. signed < 0 çıkış (gönderen), > 0 giriş (alan).
+ * Para hesabının karşılığı grup içi cari (INTERCO) olur; gelir veya gider oluşmaz.
+ */
+export function intercoTransferLeg(p: { date: string; businessId: string; counterpartyBusinessId: string; account: { key: string; kind: 'CASH' | 'BANK' }; branchId?: string | null; signed: MoneyInput }): JournalDraft {
+  const a = money(p.signed);
+  if (a.isZero()) throw new Error('Tutar sıfır olamaz');
+  if (p.businessId === p.counterpartyBusinessId) throw new Error('İşletmeler arası transferde iki farklı işletme gerekir');
+  return {
+    type: 'INTERCO_TRANSFER',
+    date: p.date,
+    lines: [
+      { accountKey: p.account.key, kind: p.account.kind, businessId: p.businessId, branchId: p.branchId ?? null, amount: a.toFixed(2) },
+      { accountKey: 'INTERCO', kind: 'INTERCO', businessId: p.businessId, counterpartyBusinessId: p.counterpartyBusinessId, amount: a.neg().toFixed(2) },
+    ],
+  };
+}
+
 /** Açılış bakiyesi: gelir değildir, açılış özkaynağı karşılığıyla girilir */
 export function openingBalance(p: { businessId: string; date: string; account: { key: string; kind: 'CASH' | 'BANK' }; amount: MoneyInput; branchId?: string | null }): JournalDraft {
   const a = pos(p.amount);

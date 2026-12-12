@@ -792,3 +792,16 @@ model AllocationRule {
   @@unique([tenantId, businessId, validFromMonth], map: "allocation_rule_key")
   @@map("allocation_rule")
 }
+
+/// Grup içi eşleştirmede reddedilen aday çift (tekrar önerilmez)
+model IntercoDismissal {
+  id           String   @id @default(uuid()) @db.Uuid
+  tenantId     String   @db.Uuid
+  outJournalId String   @db.Uuid
+  inJournalId  String   @db.Uuid
+  createdById  String?  @db.Uuid
+  createdAt    DateTime @default(now())
+
+  @@unique([tenantId, outJournalId, inJournalId], map: "interco_dismissal_key")
+  @@map("interco_dismissal")
+}

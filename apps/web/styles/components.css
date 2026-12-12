@@ -191,3 +191,13 @@ html[data-saving] button[type='submit'], html[data-saving] .dj-btn[data-variant=
 .dj-dayend-note { margin: 0; font-size: var(--dj-text-sm); }
 .dj-linklike { background: none; border: 0; padding: 0; font: inherit; color: var(--dj-link); cursor: pointer; font-weight: var(--dj-weight-medium); }
 .dj-linklike:hover, .dj-linklike:focus-visible { text-decoration: underline; text-underline-offset: 3px; }
+
+/* Grup içi eşleştirme */
+.dj-interco-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.dj-interco-list > li { display: flex; flex-direction: column; gap: var(--dj-space-2); padding: var(--dj-space-3) 0; border-top: 1px solid var(--dj-border); }
+.dj-interco-list > li:first-child { border-top: 0; padding-top: 0; }
+.dj-interco-head { display: flex; justify-content: space-between; align-items: center; gap: var(--dj-space-2); flex-wrap: wrap; font-variant-numeric: tabular-nums; }
+.dj-interco-legs { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: var(--dj-space-3); }
+.dj-interco-legs > div { display: flex; flex-direction: column; gap: 2px; font-size: var(--dj-text-sm); min-width: 0; padding: var(--dj-space-2) var(--dj-space-3); background: var(--dj-surface-2); border-radius: var(--dj-radius-sm); }
+.dj-interco-memo { overflow-wrap: anywhere; }
+.dj-stack-cell { display: flex; flex-direction: column; gap: 2px; }

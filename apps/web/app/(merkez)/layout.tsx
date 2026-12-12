@@ -29,7 +29,7 @@ const NAV: { group: string; items: { href: string; label: string; adminOnly?: bo
     { href: '/transferler', label: 'Para transferleri' },
     { href: '/aktarim', label: 'Veri aktarımı' },
   ] },
-  { group: 'Kontrol', items: [{ href: '/mutabakat', label: 'Kontrol ve mutabakat' }, { href: '/gun-sonu', label: 'Gün sonu' }, { href: '/belgeler', label: 'Eksik belgeler' }, { href: '/kapanis', label: 'Ay kapanışı' }] },
+  { group: 'Kontrol', items: [{ href: '/mutabakat', label: 'Kontrol ve mutabakat' }, { href: '/gun-sonu', label: 'Gün sonu' }, { href: '/grup-ici', label: 'Grup içi işlemler' }, { href: '/belgeler', label: 'Eksik belgeler' }, { href: '/kapanis', label: 'Ay kapanışı' }] },
   { group: 'Tanımlar', items: [
     { href: '/kurulum', label: 'Kurulum rehberi' },
     { href: '/isletmeler', label: 'İşletme ve şubeler' },
