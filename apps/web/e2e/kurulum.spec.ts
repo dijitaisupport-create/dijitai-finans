@@ -17,8 +17,11 @@ test('kurulum rehberi: boş müşteri adımları sırayla tamamlar, panel gerçe
   await page.getByLabel('Parola').fill(PW);
   await page.getByRole('button', { name: 'Giriş yap' }).click();
   await page.waitForURL(/\/panel$/);
-  await expect(page.getByText('Bu kapsamda henüz kayıt yok')).toBeVisible();
-  await page.getByRole('link', { name: 'Kurulum rehberini aç' }).click();
+  // Yeni müşteri: eksik gösterge kartları yerine başlangıç kartı ve sıradaki adım
+  await expect(page.getByRole('heading', { name: 'Kuruluma başlayın' })).toBeVisible();
+  await expect(page.locator('.dj-kpi')).toHaveCount(0);
+  await expect(page.getByText('Sıradaki adım', { exact: true })).toBeVisible();
+  await page.getByRole('link', { name: 'Kuruluma devam et' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Kurulum rehberi' })).toBeVisible();
   await expect(page.getByText('1 / 9 adım tamamlandı')).toBeVisible();
 
@@ -71,6 +74,6 @@ test('kurulum rehberi: boş müşteri adımları sırayla tamamlar, panel gerçe
 
   await page.getByRole('link', { name: 'Panele git' }).click();
   await page.waitForURL(/\/panel$/);
-  await expect(page.getByText('Bu kapsamda henüz kayıt yok')).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Kuruluma başlayın' })).toHaveCount(0);
   await expect(page.locator('.dj-kpi', { hasText: 'Kullanılabilir' }).first()).toContainText('1.500,00');
 });

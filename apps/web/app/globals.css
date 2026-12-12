@@ -18,21 +18,30 @@ h1, h2, h3 { font-family: var(--dj-font-heading); line-height: 1.25; margin: 0; 
 /* Uygulama iskeleti: lacivert menü, açık çalışma alanı (Standart §6) */
 .shell { display: grid; grid-template-columns: var(--dj-sidebar) 1fr; min-height: 100vh; }
 .nav { background: var(--dj-nav-bg); color: var(--dj-nav-text); padding: var(--dj-space-4); display: flex; flex-direction: column; gap: 2px; position: sticky; top: 0; height: 100vh; overflow-y: auto; }
-.nav .brand { padding: 0 0 var(--dj-space-4); margin-bottom: var(--dj-space-2); border-bottom: 1px solid var(--dj-nav-divider); }
+.nav .brand { display: flex; flex-direction: column; gap: var(--dj-space-2); padding: var(--dj-space-1) 0 var(--dj-space-4); margin-bottom: var(--dj-space-2); border-bottom: 1px solid var(--dj-nav-divider); }
 .nav .brand-product { display: block; font-family: var(--dj-font-heading); font-weight: var(--dj-weight-bold); font-size: var(--dj-text-sm); color: var(--dj-nav-text); margin-top: var(--dj-space-3); }
-.nav .brand small { display: block; font-size: var(--dj-text-xs); color: var(--dj-nav-muted); margin-top: 2px; }
+.nav .brand small { display: block; font-size: var(--dj-text-xs); color: var(--dj-nav-muted); padding-left: 2px; }
 .nav-group { font-size: var(--dj-text-xs); font-weight: var(--dj-weight-medium); letter-spacing: 0.04em; text-transform: uppercase; color: var(--dj-nav-muted); padding: var(--dj-space-3) var(--dj-space-3) var(--dj-space-1); }
 .nav a { color: var(--dj-nav-text); text-decoration: none; padding: 10px var(--dj-space-3); border-radius: var(--dj-radius-md); min-height: 40px; display: flex; align-items: center; border-left: 3px solid transparent; }
 .nav a:hover { background: var(--dj-nav-hover); }
 .nav a[aria-current='page'] { background: var(--dj-nav-active-bg); border-left-color: var(--dj-nav-active-indicator); font-weight: var(--dj-weight-medium); }
 .nav :focus-visible { outline-color: var(--dj-nav-active-indicator); }
 .nav .spacer { flex: 1; min-height: var(--dj-space-4); }
-.nav .who { font-size: var(--dj-text-sm); color: var(--dj-nav-muted); padding: var(--dj-space-3) var(--dj-space-2) 0; border-top: 1px solid var(--dj-nav-divider); display: flex; flex-direction: column; gap: var(--dj-space-2); }
-.nav .who strong { color: var(--dj-nav-text); font-weight: var(--dj-weight-medium); }
+.nav { scrollbar-width: thin; scrollbar-color: var(--dj-nav-active-bg) transparent; }
+.nav .who { border-top: 1px solid var(--dj-nav-divider); padding-top: var(--dj-space-2); font-size: var(--dj-text-sm); }
+.nav .who summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: var(--dj-space-3); padding: var(--dj-space-2); border-radius: var(--dj-radius-md); min-height: 44px; }
+.nav .who summary::-webkit-details-marker { display: none; }
+.nav .who summary:hover { background: var(--dj-nav-hover); }
+.nav .who summary::after { content: '▾'; margin-left: auto; color: var(--dj-nav-muted); }
+.nav .who[open] summary::after { content: '▴'; }
+.nav .who-avatar { flex: 0 0 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; background: var(--dj-nav-active-bg); color: var(--dj-nav-text); font-weight: var(--dj-weight-bold); border: 1px solid var(--dj-nav-active-indicator); }
+.nav .who-name { display: flex; flex-direction: column; min-width: 0; color: var(--dj-nav-muted); font-size: var(--dj-text-xs); }
+.nav .who-name strong { color: var(--dj-nav-text); font-weight: var(--dj-weight-medium); font-size: var(--dj-text-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nav .who-menu { display: flex; flex-direction: column; gap: var(--dj-space-2); padding: var(--dj-space-2); }
 .nav .who .dj-btn, .nav .who select { background: transparent; color: var(--dj-nav-text); border-color: var(--dj-nav-divider); }
-.nav .who select { font: inherit; font-size: var(--dj-text-sm); min-height: 36px; border: 1px solid var(--dj-nav-divider); border-radius: var(--dj-radius-md); padding: 0 var(--dj-space-2); }
+.nav .who select { font: inherit; font-size: var(--dj-text-sm); min-height: 36px; border: 1px solid var(--dj-nav-divider); border-radius: var(--dj-radius-md); padding: 0 var(--dj-space-2); width: 100%; }
 .nav .who select option { color: #15182f; }
-.nav .who label { display: flex; flex-direction: column; gap: 4px; font-size: var(--dj-text-xs); }
+.nav .who label { display: flex; flex-direction: column; gap: 4px; font-size: var(--dj-text-xs); color: var(--dj-nav-muted); }
 
 /* Logo: koyu zeminde "dijit" beyaz varyant (kullanıcı onayı 2026-12-12); dizilim logo | Ürün */
 .dj-logo { display: block; height: auto; }
@@ -72,7 +81,7 @@ h1, h2, h3 { font-family: var(--dj-font-heading); line-height: 1.25; margin: 0; 
 .apptop-sub { color: var(--dj-nav-muted); font-weight: var(--dj-weight-medium); }
 @media (max-width: 640px) { .apptop { padding: var(--dj-space-2) var(--dj-space-4); } .apptop-title { font-size: var(--dj-text-sm); } }
 
-.main { padding: var(--dj-space-6); min-width: 0; max-width: 1440px; }
+.main { padding: var(--dj-space-6); min-width: 0; width: 100%; max-width: 1760px; }
 .topbar { display: none; }
 
 @media (max-width: 860px) {

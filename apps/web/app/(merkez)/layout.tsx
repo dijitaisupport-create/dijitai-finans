@@ -53,8 +53,7 @@ export default function CenterLayout({ children }: { children: React.ReactNode }
       <div className="shell">
         <nav className="nav" id="ana-menu" data-open={open} aria-label="Ana menü">
           <div className="brand">
-            <Brandmark width={112} />
-            <span className="brand-product">Finans Kontrol Merkezi</span>
+            <Brandmark width={96} />
             <small>{meta.data!.group?.name ?? 'Grup tanımlanmadı'}</small>
           </div>
           {NAV.map((g) => {
@@ -69,11 +68,16 @@ export default function CenterLayout({ children }: { children: React.ReactNode }
             ) : null;
           })}
           <div className="spacer" />
-          <div className="who">
-            <div><strong>{me.data.user.name}</strong><br />{ROLE_LABEL[me.data.user.role]}</div>
-            <ThemeSelect />
-            <div><button className="dj-btn" data-size="sm" onClick={logout}>Çıkış yap</button></div>
-          </div>
+          <details className="who">
+            <summary>
+              <span className="who-avatar" aria-hidden>{me.data.user.name.trim().charAt(0).toLocaleUpperCase('tr-TR')}</span>
+              <span className="who-name"><strong>{me.data.user.name}</strong><span>{ROLE_LABEL[me.data.user.role]}</span></span>
+            </summary>
+            <div className="who-menu">
+              <ThemeSelect />
+              <button className="dj-btn" data-size="sm" onClick={logout}>Çıkış yap</button>
+            </div>
+          </details>
         </nav>
         <main className="main" id="icerik">{children}</main>
       </div>

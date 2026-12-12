@@ -97,3 +97,9 @@ Geliştirme veritabanı: `pnpm --filter @dijitai-finans/api db:reset-dev` (yaln�
 - Kullanıcı onayıyla (`yeni sürümü yayınla`) release.sh ile yayınlandı: kurulum rehberi, tasarım kalıpları, kurumsal kimlik. Migration yok. Servisler active, /giris ve /api/saglik 200.
 - Yayın öncesi elle pg_dump sunucuda (/var/backups/dijitai-finans/); sunucu dışı kopya yok.
 - Not: release.sh nginx ayarını güncellemez; ssl_stapling satırları sunucuda hâlâ duruyor (zararsız uyarı). systemd web/api birimlerine SuccessExitStatus=143 eklendi (sonraki kurulumda install-app `surum` adımıyla uygulanır).
+
+### 2026-12-12 — Panel ve menü görünüm düzeltmeleri (kullanıcı geri bildirimi)
+- Menü: logo dizilimi menüye sığar (96 px), "Finans Kontrol Merkezi" tekrarı kaldırıldı, kullanıcı/tema/çıkış tek açılır profil alanında, koyu kaydırma çubuğu.
+- Panel: kurulum tamamlanmamış ve kayıt yokken 11 "Eksik" kartı yerine "Kuruluma başlayın" kartı (zorunlu adım ilerlemesi, sıradaki adım vurgulu); başlık düğmesi "Kuruluma devam et". Kurulum bitmiş ama filtre kapsamı boşsa sade boş durum mesajı, kart yok.
+- Geniş ekranda içerik 1760 px'e kadar genişler.
+- Test: tip/lint temiz, Playwright 14/14 (kurulum testi başlangıç kartını ve kart yokluğunu doğrular).

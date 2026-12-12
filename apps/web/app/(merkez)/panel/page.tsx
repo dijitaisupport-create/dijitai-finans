@@ -8,6 +8,42 @@ import { HBarList } from '@/components/ui/charts';
 import { ScopeFilters, scopeQuery, ScopeValue } from '@/components/filters/ScopeFilters';
 import { actName, branchName, bizName, useMeta } from '@/components/shell/meta';
 
+interface SetupStatus { steps: { key: string; title: string; state: 'done' | 'todo' | 'optional' }[]; completed: number; ready: boolean }
+
+/** Yeni müşteri: gösterge kartları yerine kurulum ilerlemesi ve sıradaki adım (eksik kartlar kalabalığı gösterilmez) */
+function SetupStart({ s }: { s: SetupStatus }) {
+  const next = s.steps.findIndex((x) => x.state === 'todo');
+  const required = s.steps.filter((x) => x.state !== 'optional');
+  const doneReq = required.filter((x) => x.state === 'done').length;
+  return (
+    <section className="dj-card dj-start" aria-labelledby="baslangic-h">
+      <div className="dj-start-head">
+        <div>
+          <h2 id="baslangic-h">Kuruluma başlayın</h2>
+          <p className="muted">Panel, işletmeleriniz ve açılış bakiyeleriniz girildikçe gerçek kayıtlardan hesaplanır. Göstergeler kurulumdan sonra burada görünür.</p>
+        </div>
+        <div className="dj-start-progress">
+          <strong>{doneReq} / {required.length}</strong> <span className="muted">zorunlu adım</span>
+          <progress value={doneReq} max={required.length} aria-label="Kurulum ilerlemesi" />
+        </div>
+      </div>
+      <ol className="dj-start-steps">
+        {s.steps.map((x, i) => (
+          <li key={x.key} data-state={x.state} data-next={i === next || undefined}>
+            <span className="dj-start-mark" aria-hidden>{x.state === 'done' ? '✓' : i + 1}</span>
+            <a href={`/kurulum#adim-${i + 1}`}>{x.title}</a>
+            <span className="muted">{x.state === 'done' ? 'Tamam' : x.state === 'optional' ? 'İsteğe bağlı' : i === next ? 'Sıradaki adım' : 'Yapılacak'}</span>
+          </li>
+        ))}
+      </ol>
+      <div className="row">
+        <Link className="dj-btn" data-variant="primary" href={next >= 0 ? `/kurulum#adim-${next + 1}` : '/kurulum'}>{next >= 0 ? `Sıradaki adım: ${s.steps[next].title}` : 'Kurulum rehberini aç'}</Link>
+        <Link className="dj-btn" href="/aktarim">Dosya aktar</Link>
+      </div>
+    </section>
+  );
+}
+
 interface Panel {
   period: { kind: string; current: { from: string; to: string }; previous: { from: string; to: string }; label: string };
   kpis: Record<string, KpiData>;
@@ -37,6 +73,8 @@ export default function PanelPage() {
   }, [mode, month, scope]);
   const { data, error, loading, reload } = useApi<Panel>(q);
 
+  const setup = useApi<SetupStatus>('/kurulum/durum');
+  const setupPending = !!setup.data && !setup.data.ready;
   const src = (metric: string, extra = '') => (data ? `/kaynak?metric=${metric}&from=${data.period.current.from}&to=${data.period.current.to}${scopeQuery(scope) ? `&${scopeQuery(scope)}` : ''}${extra}` : undefined);
   const prevLabel = data ? `${date(data.period.previous.from)}–${date(data.period.previous.to)}` : '';
 
@@ -45,7 +83,7 @@ export default function PanelPage() {
       <PageHeader
         title="Grup Finans Paneli"
         description="Yönetimsel rakamlar (yasal konsolidasyon değildir). Her rakamdan kaynak kayıtlara inebilirsiniz."
-        actions={<Link className="dj-btn" data-variant="primary" href="/hareketler/yeni">Hareket kaydet</Link>}
+        actions={setupPending ? <Link className="dj-btn" data-variant="primary" href="/kurulum">Kuruluma devam et</Link> : <Link className="dj-btn" data-variant="primary" href="/hareketler/yeni">Hareket kaydet</Link>}
       />
       <form className="dj-filters" aria-label="Panel filtreleri" onSubmit={(e) => e.preventDefault()}>
         <div className="dj-field" style={{ maxWidth: 'none', flex: '0 0 auto' }}>
@@ -64,12 +102,15 @@ export default function PanelPage() {
             <strong style={{ color: 'var(--dj-text)' }}>{date(data.period.current.from)} – {date(data.period.current.to)}</strong> · {data.period.label} ({prevLabel}). Tutarlar TRY, saat dilimi Europe/Istanbul.
           </p>
           {data.coverage.noData ? (
-            <EmptyState
-              title="Bu kapsamda henüz kayıt yok"
-              reason="Göstergeler sıfır değil, eksik olarak gösterilir. Başlamak için işletme ve şubeleri tanımlayın, ardından açılış bakiyelerini girin veya banka/kasa dosyası aktarın."
-              action={<div className="row"><Link className="dj-btn" data-variant="primary" href="/kurulum">Kurulum rehberini aç</Link><Link className="dj-btn" href="/aktarim">Dosya aktar</Link></div>}
-            />
+            setup.data && !setup.data.ready ? <SetupStart s={setup.data} /> : (
+              <EmptyState
+                title="Bu kapsamda henüz kayıt yok"
+                reason="Seçtiğiniz işletme, şube veya faaliyet için bu döneme kadar kayıt bulunmuyor. Göstergeler kayıt girilince hesaplanır; boş kapsam sıfır olarak gösterilmez."
+                action={<div className="row"><Link className="dj-btn" data-variant="primary" href="/hareketler/yeni">Hareket kaydet</Link><Link className="dj-btn" href="/aktarim">Dosya aktar</Link></div>}
+              />
+            )
           ) : null}
+          {data.coverage.noData ? null : (<>
           {data.coverage.missingSources.length ? (
             <Alert tone="warning" title="Bazı kaynaklar dönem sonunu kapsamıyor: sonuç geçici">
               Eksik: {data.coverage.missingSources.join(', ')}. Eksik veri sıfır kabul edilmez; kâr/zarar kesinleşmez.
@@ -159,6 +200,7 @@ export default function PanelPage() {
               </div>
             </Card>
           </div>
+          </>)}
         </div>
       ) : null}
     </>
