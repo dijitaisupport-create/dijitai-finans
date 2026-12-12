@@ -103,3 +103,6 @@ Geliştirme veritabanı: `pnpm --filter @dijitai-finans/api db:reset-dev` (yaln�
 - Panel: kurulum tamamlanmamış ve kayıt yokken 11 "Eksik" kartı yerine "Kuruluma başlayın" kartı (zorunlu adım ilerlemesi, sıradaki adım vurgulu); başlık düğmesi "Kuruluma devam et". Kurulum bitmiş ama filtre kapsamı boşsa sade boş durum mesajı, kart yok.
 - Geniş ekranda içerik 1760 px'e kadar genişler.
 - Test: tip/lint temiz, Playwright 14/14 (kurulum testi başlangıç kartını ve kart yokluğunu doğrular).
+
+### 2026-12-12 13:50 — Yayın 95ebd8b
+- install-app.sh surum ile (systemd birimleri de güncellendi). Migration yok, servisler active, günlükte uyarı yok. Geri dönüş: release.sh 4142f6b.

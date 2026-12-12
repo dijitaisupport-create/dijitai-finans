@@ -1,6 +1,6 @@
 # Dijitai Finans — Yayın ve işletim planı
 
-> Durum (2026-12-12): **pilot kurulum yayında** — https://finans.dijitai.tr, sürüm `4142f6b` (2026-12-12 13:35 yayın; önceki `e545a97`, yayın öncesi elle yedek sunucuda) (`claude/ilk-surum`), kullanıcı onayıyla
+> Durum (2026-12-12): **pilot kurulum yayında** — https://finans.dijitai.tr, sürüm `95ebd8b` (2026-12-12 13:50, `install-app.sh surum` ile; önceki `4142f6b`; yayın öncesi elle yedekler sunucuda) (`claude/ilk-surum`), kullanıcı onayıyla
 > §4 adımları 1–5 ve 7 uygulandı. Let's Encrypt sertifikası e-postasız, bitiş 2027-03-12, `certbot renew --dry-run` başarılı.
 > İlk yönetici hesabı kullanıcı tarafından açıldı (adım 6, 2026-12-12). **Açık:** sunucu dışı yedek (adım 8) — yedek açılmadan gerçek veri girilmemeli. Diğer Dijitai ürünlerinin servis, port,
 > veritabanı, Nginx sitesi ve yedeklerine dokunulmaz.
