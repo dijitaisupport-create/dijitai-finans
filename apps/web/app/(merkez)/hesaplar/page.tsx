@@ -4,7 +4,7 @@ import { FormEvent, useState } from 'react';
 import { api, newKey } from '@/lib/api';
 import { useApi, useSubmit } from '@/lib/hooks';
 import { date, KIND_LABEL, tl } from '@/lib/format';
-import { Alert, Button, Card, Dialog, EmptyState, ErrorState, Field, Loading, Money, MoneyInput, normalizeAmount, PageHeader, SelectOptions, StatusBadge } from '@/components/ui';
+import { Alert, Button, Card, Dialog, EmptyState, ErrorState, Field, Loading, Money, MoneyInput, normalizeAmount, PageHeader, SelectOptions, StatusBadge, ProcedureNote } from '@/components/ui';
 import { bizName, branchName, useMeta } from '@/components/shell/meta';
 
 interface Acc { id: string; name: string; kind: string; businessId: string; branchId: string | null; isAvailable: boolean; ibanLast4: string | null; balance: string; lastDate: string | null; inflow: string; outflow: string; source: { name: string; coveredThrough: string | null } | null }
@@ -20,6 +20,13 @@ export default function AccountsPage() {
   return (
     <>
       <PageHeader title="Banka ve kasa" description="Anlık bakiyeler, bekleyen POS ve gün sonu kasa sayımı. Kullanılabilir nakit = kullanılabilir banka + kasa (bekleyen POS ve bloke hariç)." actions={<Link className="dj-btn" data-variant="primary" href="/transferler">Para transferi yap</Link>} />
+      <ProcedureNote>
+        <ul>
+          <li>Kullanılabilir nakit, kullanılabilir banka ve kasa bakiyelerinin toplamıdır. Bekleyen POS ve bloke tutar ayrı gösterilir.</li>
+          <li>POS geçişinde bankaya geçen net tutarı girin; brüt ile net arasındaki fark komisyon olarak bir kez kaydedilir.</li>
+          <li>Gün sonunda kasayı sayın ve sayılan tutarı girin. Beklenenle fark, kasa farkı hareketi ve inceleme kaydı olarak açılır.</li>
+        </ul>
+      </ProcedureNote>
       <form className="dj-filters" onSubmit={(e) => e.preventDefault()}>
         <Field label="İşletme">{(id) => <select id={id} value={filterBiz} onChange={(e) => setFilterBiz(e.target.value)}><SelectOptions items={meta.businesses.map((b) => ({ id: b.id, name: b.shortName }))} placeholder="Tüm işletmeler" /></select>}</Field>
         {data ? <p style={{ margin: 0, alignSelf: 'center' }}><strong>Kullanılabilir nakit: <Money value={totalAvail} /></strong> <span className="muted">({date(data.asOf)} itibarıyla anlık bakiye)</span></p> : null}

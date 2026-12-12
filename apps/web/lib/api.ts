@@ -11,7 +11,35 @@ export class ApiError extends Error {
   }
 }
 
+/**
+ * Mükerrer gönderim koruması (Dijitai ortak kalıbı): aynı yöntem + adres + içerik sürerken ikinci kez gönderilmez.
+ * Bir yazma isteği sürerken <html data-saving> işaretlenir; CSS gönder düğmelerini soluklaştırıp tıklanamaz yapar.
+ * Sunucu ayrıca idempotencyKey ile tekrar denemeye dayanıklıdır; bu katman yalnız arayüzdeki çift tıklamayı keser.
+ */
+const inflight = new Set<string>();
+function markSaving() {
+  if (typeof document !== 'undefined') {
+    if (inflight.size) document.documentElement.dataset.saving = 'true';
+    else delete document.documentElement.dataset.saving;
+  }
+}
+
 export async function api<T>(path: string, init?: RequestInit & { json?: unknown }): Promise<T> {
+  const method = (init?.method ?? 'GET').toUpperCase();
+  if (method === 'GET') return request<T>(path, init);
+  const key = `${method} ${path} ${init?.json !== undefined ? JSON.stringify(init.json) : typeof init?.body === 'string' ? init.body : ''}`;
+  if (inflight.has(key)) throw new ApiError(0, 'DUPLICATE_SUBMIT', 'Aynı işlem zaten gönderiliyor. Sonucu bekleyin.');
+  inflight.add(key);
+  markSaving();
+  try {
+    return await request<T>(path, init);
+  } finally {
+    inflight.delete(key);
+    markSaving();
+  }
+}
+
+async function request<T>(path: string, init?: RequestInit & { json?: unknown }): Promise<T> {
   const headers: Record<string, string> = { Accept: 'application/json' };
   let body = init?.body;
   if (init?.json !== undefined) {

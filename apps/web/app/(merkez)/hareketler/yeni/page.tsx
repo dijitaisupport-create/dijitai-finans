@@ -4,7 +4,7 @@ import { FormEvent, useMemo, useState } from 'react';
 import { api, ApiError, newKey } from '@/lib/api';
 import { useApi, useSubmit } from '@/lib/hooks';
 import { tl } from '@/lib/format';
-import { Alert, Button, Card, Field, MoneyInput, normalizeAmount, PageHeader, SelectOptions } from '@/components/ui';
+import { Alert, Button, Card, Field, MoneyInput, normalizeAmount, PageHeader, SelectOptions, SearchSelect } from '@/components/ui';
 import { useMeta } from '@/components/shell/meta';
 
 const TYPES = [
@@ -95,10 +95,7 @@ export default function NewEntry() {
             {type !== 'RENT_ACCRUAL' ? (
               <Field label="Şube" optional hint="Boş bırakılırsa şubesiz kayıt olur">
                 {(id) => (
-                  <select id={id} value={branchId} onChange={(e) => { setBranch(e.target.value); setAccount(''); }}>
-                    <option value="">Şubesiz</option>
-                    {meta.branches.filter((b) => b.businessId === businessId).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-                  </select>
+                  <SearchSelect id={id} label="Şube" value={branchId} onChange={(v) => { setBranch(v); setAccount(''); }} placeholder="Şubesiz" options={meta.branches.filter((b) => b.businessId === businessId).map((b) => ({ id: b.id, name: b.name }))} />
                 )}
               </Field>
             ) : null}
@@ -138,11 +135,9 @@ export default function NewEntry() {
               {(id) => <MoneyInput id={id} value={amount} onChange={setAmount} required />}
             </Field>
             {t.acc.length ? (
-              <Field label={type === 'CARD_SALE' ? 'Bekleyen POS hesabı' : 'Kasa / banka hesabı'} error={fieldErr(submit.error, 'accountId')} hint={accounts.length ? undefined : 'Bu işletmede uygun hesap yok; İşletme ve şubeler sayfasından ekleyin'}>
+              <Field label={type === 'CARD_SALE' ? 'Bekleyen POS hesabı' : 'Kasa / banka hesabı'} error={fieldErr(submit.error, 'accountId')} hint={accounts.length ? undefined : 'Bu işletmede uygun hesap yok; Kurulum rehberinin 4. adımından ekleyin'}>
                 {(id) => (
-                  <select id={id} value={accountId} onChange={(e) => setAccount(e.target.value)} required>
-                    <SelectOptions items={accounts} placeholder="Hesap seçin" />
-                  </select>
+                  <SearchSelect id={id} label="Hesap" value={accountId} onChange={setAccount} placeholder="Hesap seçin" options={accounts.map((a) => ({ id: a.id, name: a.name }))} />
                 )}
               </Field>
             ) : null}

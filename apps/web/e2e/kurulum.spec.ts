@@ -39,6 +39,13 @@ test('kurulum rehberi: boş müşteri adımları sırayla tamamlar, panel gerçe
   await s5.getByLabel('Hesap', { exact: true }).selectOption({ label: 'Kafe kasası (Deneme Kafe)' });
   await s5.getByLabel('Tutar').fill('1.500,00');
   await s5.getByRole('button', { name: 'Açılış bakiyesini kaydet' }).click();
+  // Önce vazgeç: kayıt oluşmaz, girilen değer korunur
+  await expect(page.getByRole('dialog')).toContainText('1.500,00 ₺');
+  await page.getByRole('dialog').getByRole('button', { name: 'Vazgeç' }).click();
+  await expect(s5.getByText('Yapılacak')).toBeVisible();
+  await expect(s5.getByLabel('Tutar')).toHaveValue('1.500,00');
+  await s5.getByRole('button', { name: 'Açılış bakiyesini kaydet' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Açılış bakiyesini kaydet' }).click();
   await expect(s5.getByText('Tamam · 1 açılış kaydı')).toBeVisible();
 
   const s8 = page.locator('#adim-8');

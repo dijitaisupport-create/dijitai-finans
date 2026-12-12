@@ -104,6 +104,9 @@ test('finans çalışanı: CSV aktarımı ön izleme, onay ve ikinci yüklemede 
   await expect(page.locator('.dj-kpi', { hasText: 'Hatalı' }).locator('.dj-kpi-value')).toHaveText('1');
   await shots('aktarim-onizleme', page);
   await page.getByRole('button', { name: '2 satırı aktar' }).click();
+  // Kritik onay: sonucu ve geri alma yolunu gösterir
+  await expect(page.getByRole('dialog')).toContainText('ters kayıtla');
+  await page.getByRole('dialog').getByRole('button', { name: '2 satırı aktar' }).click();
   await expect(page.getByText('2 hareket kaydedildi')).toBeVisible();
   await upload();
   await expect(page.getByText('daha önce aktarılmış')).toBeVisible();

@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useApi, useSubmit } from '@/lib/hooks';
 import { ApiError } from '@/lib/api';
 import { dateTime } from '@/lib/format';
-import { Alert, Button, Card, EmptyState, ErrorState, Field, Loading, PageHeader, SelectOptions, StatusBadge } from '@/components/ui';
+import { Alert, Button, Card, EmptyState, ErrorState, Field, Loading, PageHeader, SelectOptions, StatusBadge, ProcedureNote } from '@/components/ui';
 import { accName, useMeta } from '@/components/shell/meta';
 
 interface Batch { id: string; fileName: string; sourceLabel: string; status: string; rowCount: number; validCount: number; errorCount: number; duplicateCount: number; postedCount: number; createdAt: string; moneyAccountId: string }
@@ -33,6 +33,14 @@ export default function ImportsPage() {
   return (
     <>
       <PageHeader title="Veri aktarımı (CSV / Excel)" description="Banka ekstresi, kasa defteri, Luca veya Genresman dışa aktarımları salt okunur olarak alınır. Yükle → sütunları eşle → ön izle → onayla. Aynı dosya veya örtüşen dönem tekrar gelirse mükerrer hareket oluşmaz." />
+      <ProcedureNote>
+        <ol>
+          <li>Kaynak programdan (banka, Luca, Genresman, kasa defteri) dönemi kapsayan CSV veya Excel dosyasını alın.</li>
+          <li>Dosyayı ve işleneceği banka/kasa hesabını seçip ön izlemeyi açın. Sistem sütunları önerir; tarih ve tutar sütunları zorunludur.</li>
+          <li>Hatalı satırlar nedeniyle listelenir ve aktarılmaz. Daha önce işlenmiş satırlar “mükerrer” olarak atlanır.</li>
+          <li>Onayladığınızda geçerli satırlar kesin hareket olur. Yanlış satır silinmez, ters kayıtla düzeltilir.</li>
+        </ol>
+      </ProcedureNote>
       <div className="stack">
         <Card title="Dosya yükle" subtitle="Desteklenen: .csv (; veya , ayraçlı, UTF-8) ve .xlsx (ilk sayfa, ilk satır başlık). En fazla 10 MB / 20.000 satır.">
           {!canImport ? <Alert tone="warning" title="Aktarım izniniz yok">Aktarım için merkez yöneticisinden “içe aktarma” izni isteyin.</Alert> : (

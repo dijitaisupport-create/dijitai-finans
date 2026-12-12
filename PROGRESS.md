@@ -79,3 +79,11 @@ Geliştirme veritabanı: `pnpm --filter @dijitai-finans/api db:reset-dev` (yaln�
 - E2E için `apps/api/src/scripts/e2e-empty-tenant.ts` (yalnız localhost *_dev/_test) her çalıştırmada boş sentetik müşteri açar.
 - Test: api 35/35, tip kontrolü ve lint temiz, Playwright 14/14 (masaüstü 1440 + mobil 375; yeni kurulum senaryosu dahil).
 - Sıradaki: kurumsal görsel kimlik (logo dosyası bekleniyor), sunucuya yayın (kullanıcı onayıyla).
+
+### 2026-12-12 — Dijitai tasarım notları uygulandı
+- Kullanıcının ilettiği notlar `docs/DIJITAI_TASARIM_NOTLARI.md` olarak eklendi (uygulama durumu tablosu sonunda).
+- Ortak bileşenler (`components/ui`): `SearchSelect` (10+ seçenekte arama, Türkçe küçük harf, çok kelimeli eşleşme, "X / Y seçenek", "Eşleşme yok; aramayı kısaltın."), `ProcedureNote`, `useConfirm` (sonuç + geri alma yolu + fiil+nesne düğme).
+- `lib/api.ts`: aynı yöntem+adres+içerik sürerken ikinci istek gönderilmez; `html[data-saving]` gönder düğmelerini soluklaştırır.
+- Kritik onay: aktarımı onayla/iptal et, dönemi kilitle, transferi doğrula/reddet, açılış bakiyesi. Buton metinleri: "Transferi doğrula/reddet", "İncelemeyi kapat".
+- Süreç notu: aktarım, banka ve kasa, transferler, mutabakat.
+- Test: tip kontrolü ve lint temiz; Playwright 14/14 (masaüstü + mobil; onay penceresinde vazgeç yolu dahil). SearchSelect'in arama kutusu sentetik veride 10 seçeneği aşan liste olmadığından tarayıcıda görülmedi (Test edilmedi).

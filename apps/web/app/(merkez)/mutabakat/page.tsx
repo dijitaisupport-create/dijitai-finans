@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { api } from '@/lib/api';
 import { useApi, useSubmit } from '@/lib/hooks';
 import { date, dateTime, REVIEW_LABEL } from '@/lib/format';
-import { Alert, Button, Card, Dialog, EmptyState, ErrorState, Field, Loading, Money, PageHeader, StatusBadge } from '@/components/ui';
+import { Alert, Button, Card, Dialog, EmptyState, ErrorState, Field, Loading, Money, PageHeader, StatusBadge, ProcedureNote, useConfirm } from '@/components/ui';
 import { bizName, useMeta } from '@/components/shell/meta';
 
 interface Q {
@@ -34,6 +34,10 @@ export default function ReconPage() {
   });
   const [lockBiz, setLockBiz] = useState(meta.businesses[0]?.id ?? '');
   const [lockMonth, setLockMonth] = useState('');
+  const [confirmEl, confirm] = useConfirm();
+  const askLock = async () => {
+    if (await confirm({ title: 'Dönemi kilitle', confirmLabel: 'Dönemi kilitle', message: <p style={{ margin: 0 }}><strong>{bizName(meta, lockBiz)}</strong> için <strong>{lockMonth}</strong> dönemine artık yeni kayıt, düzeltme veya ters kayıt girilemez. Açık inceleme kalmadığından emin olun.</p>, undo: 'Kilit bu ekrandan açılamaz. Kilitli döneme ait düzeltme, açık bir sonraki dönemde gerekçeli kayıtla yapılır.' })) void lock.run();
+  };
   const lock = useSubmit(async () => {
     await api('/donemler/kilitle', { method: 'POST', json: { businessId: lockBiz, month: lockMonth } });
     await locks.reload();
@@ -42,6 +46,13 @@ export default function ReconPage() {
   return (
     <>
       <PageHeader title="Kontrol ve mutabakat" description="Kasa sayım farkları, doğrulanmamış grup içi işlemler, aktarım hataları ve otomatik kontroller. Her kayda sorumlu atanabilir; çözüm gerekçesi denetim kaydına yazılır." actions={<Link className="dj-btn" href="/hesaplar">Kasa sayımı gir</Link>} />
+      <ProcedureNote>
+        <ol>
+          <li>Kasa farkları, doğrulama bekleyen iç transferler ve aktarım hataları inceleme kuyruğuna düşer.</li>
+          <li>Her kayda bir sorumlu atayın. Sorumlu nedeni araştırıp çözüm açıklamasıyla kaydı kapatır; açıklama denetim kaydına yazılır.</li>
+          <li>Ay içindeki tüm incelemeler kapandığında dönemi kilitleyin. Kilitli döneme kayıt girilemez.</li>
+        </ol>
+      </ProcedureNote>
       <div className="stack">
         <Card title="Otomatik kontroller" subtitle="Her açılışta yeniden hesaplanır. Belirsiz farklar gizlenmez.">
           {q.data ? (q.data.checks.length ? (
@@ -92,7 +103,7 @@ export default function ReconPage() {
           </Card>
           <Card title="Dönem kapanışı" subtitle="Kilitli döneme yeni kayıt veya düzeltme girilemez (veritabanında da engellenir).">
             {meta.permissions.includes('period_close') ? (
-              <form className="dj-form" onSubmit={(e) => { e.preventDefault(); void lock.run(); }}>
+              <form className="dj-form" onSubmit={(e) => { e.preventDefault(); void askLock(); }}>
                 <Field label="İşletme">{(id) => <select id={id} value={lockBiz} onChange={(e) => setLockBiz(e.target.value)}>{meta.businesses.map((b) => <option key={b.id} value={b.id}>{b.shortName}</option>)}</select>}</Field>
                 <Field label="Ay">{(id) => <input id={id} type="month" value={lockMonth} onChange={(e) => setLockMonth(e.target.value)} required />}</Field>
                 {lock.error ? <div style={{ gridColumn: '1/-1' }}><Alert tone="critical" title="Kilitlenemedi">{lock.error.message}</Alert></div> : null}
@@ -107,8 +118,9 @@ export default function ReconPage() {
         <p style={{ margin: 0 }}>{resolve?.title}</p>
         <Field label="Çözüm açıklaması" hint="En az 5 karakter. Örn. “Sayım tekrarlandı, fark kasiyer hatası; tutanak alındı.”">{(id) => <textarea id={id} value={text} onChange={(e) => setText(e.target.value)} />}</Field>
         {res.error ? <Alert tone="critical" title="Kapatılamadı">{res.error.message}</Alert> : null}
-        <div className="row"><Button variant="primary" busy={res.busy} disabled={text.trim().length < 5} onClick={() => void res.run()}>Kapat</Button><Button onClick={() => setResolve(null)}>Vazgeç</Button></div>
+        <div className="row"><Button variant="primary" busy={res.busy} disabled={text.trim().length < 5} onClick={() => void res.run()}>İncelemeyi kapat</Button><Button onClick={() => setResolve(null)}>Vazgeç</Button></div>
       </Dialog>
+    {confirmEl}
     </>
   );
 }

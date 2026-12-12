@@ -103,3 +103,16 @@ details.dj-tableview summary { cursor: pointer; font-size: var(--dj-text-sm); co
 .dj-steps { margin: var(--dj-space-3) 0 0; padding-left: 20px; columns: 2; column-gap: var(--dj-space-5); }
 .dj-steps li { break-inside: avoid; padding: 2px 0; }
 @media (max-width: 640px) { .dj-steps { columns: 1; } }
+
+/* Mükerrer gönderim koruması: yazma isteği sürerken gönder düğmeleri soluk ve tıklanamaz */
+html[data-saving] button[type='submit'], html[data-saving] .dj-btn[data-variant='primary'], html[data-saving] .dj-btn[data-variant='danger'] { opacity: 0.55; pointer-events: none; }
+
+/* Aranabilir seçici */
+.dj-search-select { display: flex; flex-direction: column; gap: var(--dj-space-1); }
+.dj-search-select .dj-hint { margin: 0; }
+
+/* Süreç notu */
+.dj-procedure { border: 1px solid var(--dj-border); border-radius: var(--dj-radius-md, 8px); background: var(--dj-surface-1); padding: var(--dj-space-3) var(--dj-space-4); }
+.dj-procedure summary { cursor: pointer; font-weight: 600; min-height: 32px; display: flex; align-items: center; }
+.dj-procedure ol, .dj-procedure ul { margin: var(--dj-space-2) 0 0; padding-left: 20px; }
+.dj-procedure li { margin: 2px 0; }

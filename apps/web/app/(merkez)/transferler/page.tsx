@@ -3,7 +3,7 @@ import { FormEvent, useState } from 'react';
 import { api, newKey } from '@/lib/api';
 import { useApi, useSubmit } from '@/lib/hooks';
 import { date } from '@/lib/format';
-import { Alert, Button, Card, EmptyState, ErrorState, Field, Loading, Money, MoneyInput, normalizeAmount, PageHeader, StatusBadge } from '@/components/ui';
+import { Alert, Button, Card, EmptyState, ErrorState, Field, Loading, Money, MoneyInput, normalizeAmount, PageHeader, StatusBadge, ProcedureNote, useConfirm } from '@/components/ui';
 import { accName, bizName, useMeta } from '@/components/shell/meta';
 import Link from 'next/link';
 
@@ -35,10 +35,24 @@ export default function TransfersPage() {
     void list.reload();
   });
   const canApprove = meta.permissions.includes('approve');
+  const [confirmEl, confirm] = useConfirm();
+  const decide = async (t: { id: string; amount: string }, decision: 'VERIFIED' | 'REJECTED') => {
+    const ok = await confirm(decision === 'VERIFIED'
+      ? { title: 'Transferi doğrula', confirmLabel: 'Transferi doğrula', message: <p style={{ margin: 0 }}>Transferin iki işletmenin kayıtlarında da aynı tutarla göründüğünü onaylıyorsunuz. Doğrulanan iç transfer grup görünümünde karşılıklı elenir.</p>, undo: 'Doğrulama kararı geri alınamaz; denetim kaydına yazılır. Hatalı transfer, hareket ayrıntısından gerekçeli ters kayıtla düzeltilir.' }
+      : { title: 'Transferi reddet', confirmLabel: 'Transferi reddet', danger: true, message: <p style={{ margin: 0 }}>Transfer “reddedildi” olarak işaretlenir ve grup içi eşleşmeden çıkar. Nakit hareketi kendiliğinden silinmez.</p>, undo: 'Ret kararı geri alınamaz; denetim kaydına yazılır. Nakit tarafını düzeltmek için hareket ayrıntısından ters kayıt girin.' });
+    if (ok) void verify.run(t.id, decision);
+  };
   const accLabel = (a: (typeof money)[number]) => `${a.name} (${bizName(meta, a.businessId)})`;
   return (
     <>
       <PageHeader title="Para transferleri" description="Aynı işletmede hesaplar arası transfer karşılıklı iki hareket oluşturur. İşletmeler arası transfer bağlı kayıtla iki tarafta ayrı işlenir ve doğrulanana kadar incelemede kalır. Stok transferi ayrı iş akışıdır." />
+      <ProcedureNote>
+        <ul>
+          <li>Aynı işletmedeki hesaplar arası transfer hemen doğrulanır; toplam nakit ve sonuç değişmez.</li>
+          <li>İşletmeler arası transfer iki tarafta bağlı kayıt oluşturur ve doğrulama bekler. Kaydı giren kişi kendi transferini doğrulayamaz.</li>
+          <li>Transfer gelir veya gider yaratmaz.</li>
+        </ul>
+      </ProcedureNote>
       <div className="stack">
         <Card title="Yeni transfer">
           <form className="dj-form" onSubmit={(e: FormEvent) => { e.preventDefault(); setOk(null); void s.run(); }}>
@@ -70,7 +84,7 @@ export default function TransfersPage() {
                       <td>{t.kind === 'INTERCO' ? 'İşletmeler arası' : 'Aynı işletme'} · {t.purpose}</td>
                       <td><StatusBadge tone={t.verificationStatus === 'VERIFIED' ? 'good' : t.verificationStatus === 'REJECTED' ? 'critical' : 'warning'}>{t.verificationStatus === 'VERIFIED' ? 'Doğrulandı' : t.verificationStatus === 'REJECTED' ? 'Reddedildi' : 'Doğrulama bekliyor'}</StatusBadge></td>
                       <td className="num"><Money value={t.amount} /></td>
-                      <td>{t.verificationStatus === 'UNVERIFIED' && canApprove ? <div className="row"><Button size="sm" onClick={() => void verify.run(t.id, 'VERIFIED')}>Doğrula</Button><Button size="sm" variant="danger" onClick={() => void verify.run(t.id, 'REJECTED')}>Reddet</Button></div> : null}</td>
+                      <td>{t.verificationStatus === 'UNVERIFIED' && canApprove ? <div className="row"><Button size="sm" onClick={() => void decide(t, 'VERIFIED')}>Transferi doğrula</Button><Button size="sm" variant="danger" onClick={() => void decide(t, 'REJECTED')}>Transferi reddet</Button></div> : null}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -79,6 +93,7 @@ export default function TransfersPage() {
           ) : null}
         </Card>
       </div>
+    {confirmEl}
     </>
   );
 }

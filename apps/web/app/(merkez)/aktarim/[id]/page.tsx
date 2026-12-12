@@ -4,7 +4,7 @@ import { use, useState } from 'react';
 import { api } from '@/lib/api';
 import { useApi, useSubmit } from '@/lib/hooks';
 import { date, dateTime } from '@/lib/format';
-import { Alert, Button, Card, ErrorState, Field, Loading, Money, PageHeader, StatusBadge } from '@/components/ui';
+import { Alert, Button, Card, ErrorState, Field, Loading, Money, PageHeader, StatusBadge, useConfirm } from '@/components/ui';
 import { accName, useMeta } from '@/components/shell/meta';
 
 interface Detail {
@@ -27,6 +27,7 @@ export default function ImportDetail({ params }: { params: Promise<{ id: string 
   const [outflowAs, setOutflow] = useState<'PAYABLE_PAYMENT' | 'EXPENSE'>('PAYABLE_PAYMENT');
   const [result, setResult] = useState<{ posted: number; duplicates: number; errors: number } | null>(null);
   const prior = typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('onceki') === '1';
+  const [confirmEl, confirm] = useConfirm();
   const mapping = draft ?? d.data?.mapping ?? {};
   const remap = useSubmit(async () => {
     await api(`/aktarim/${id}/eslestirme`, { method: 'PUT', json: Object.fromEntries(Object.entries(mapping).filter(([, v]) => v)) });
@@ -112,8 +113,12 @@ export default function ImportDetail({ params }: { params: Promise<{ id: string 
             </div>
             {commit.error ? <Alert tone="critical" title="Aktarım tamamlanamadı">{commit.error.message}</Alert> : null}
             <div className="row" style={{ marginTop: 12 }}>
-              <Button variant="primary" busy={commit.busy} disabled={!b.counts.valid || dirty} onClick={() => void commit.run()}>{b.counts.valid} satırı aktar</Button>
-              <Button variant="ghost" busy={cancel.busy} onClick={() => void cancel.run()}>Aktarımı iptal et</Button>
+              <Button variant="primary" busy={commit.busy} disabled={!b.counts.valid || dirty} onClick={async () => {
+                if (await confirm({ title: `${b.counts.valid} satırı aktar`, confirmLabel: `${b.counts.valid} satırı aktar`, message: <p style={{ margin: 0 }}>{b.counts.valid} geçerli satır <strong>{accName(meta, b.moneyAccountId)}</strong> hesabına kesin hareket olarak işlenecek. {b.counts.errors ? `${b.counts.errors} hatalı satır aktarılmaz.` : ''} {b.counts.duplicates ? `${b.counts.duplicates} mükerrer satır atlanır.` : ''}</p>, undo: 'Kesinleşen hareket silinmez. Yanlış satır, hareket ayrıntısından gerekçeli ters kayıtla düzeltilir. Dosya tekrar yüklenirse mükerrer kayıt oluşmaz.' })) void commit.run();
+              }}>{b.counts.valid} satırı aktar</Button>
+              <Button variant="ghost" busy={cancel.busy} onClick={async () => {
+                if (await confirm({ title: 'Aktarımı iptal et', confirmLabel: 'Aktarımı iptal et', danger: true, message: <p style={{ margin: 0 }}>Bu ön izleme kapatılır, hiçbir finansal hareket oluşmaz.</p>, undo: 'İptal edilen aktarım silinmez, geçmişte kalır. Aynı dosyayı yeniden yükleyerek baştan başlayabilirsiniz.' })) void cancel.run();
+              }}>Aktarımı iptal et</Button>
               {dirty ? <span className="muted">Önce eşlemeyi uygulayın.</span> : null}
             </div>
           </Card>
@@ -124,6 +129,7 @@ export default function ImportDetail({ params }: { params: Promise<{ id: string 
           </Card>
         ) : null}
       </div>
+    {confirmEl}
     </>
   );
 }

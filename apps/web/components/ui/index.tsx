@@ -3,7 +3,7 @@
  * Dijitai ortak UI bileşenleri (v0.1). Ekranlar yalnız bunları kullanır; ekran bazında kopya bileşen yazılmaz.
  */
 import Link from 'next/link';
-import { ReactNode, useEffect, useId, useRef } from 'react';
+import { ReactNode, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { ApiError } from '@/lib/api';
 import { pct, tl } from '@/lib/format';
 
@@ -229,4 +229,79 @@ export function SelectOptions({ items, placeholder }: { items: { id: string; nam
       ))}
     </>
   );
+}
+
+/** Türkçe küçük harf + çok kelimeli eşleşme: her kelime seçenek adında geçmeli */
+export function trMatch(text: string, query: string): boolean {
+  const t = text.toLocaleLowerCase('tr-TR');
+  return query.toLocaleLowerCase('tr-TR').split(/\s+/).filter(Boolean).every((w) => t.includes(w));
+}
+
+/**
+ * Seçici: 10 ve üzeri seçenekte arama kutusu açılır (Dijitai ortak kalıbı).
+ * Seçili değer süzgeçte kaybolmaz; eşleşme yoksa sonraki adım yazılır.
+ */
+export function SearchSelect({ id, value, onChange, options, placeholder = 'Seçin', label }: { id: string; value: string; onChange: (v: string) => void; options: { id: string; name: string }[]; placeholder?: string; label?: string }) {
+  const [q, setQ] = useState('');
+  const shown = useMemo(() => (q.trim() ? options.filter((o) => o.id === value || trMatch(o.name, q)) : options), [options, q, value]);
+  const select = (
+    <select id={id} value={value} onChange={(e) => onChange(e.target.value)}>
+      <option value="">{placeholder}</option>
+      {shown.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
+    </select>
+  );
+  if (options.length < 10) return select;
+  const matches = shown.filter((o) => o.id !== value || trMatch(o.name, q)).length;
+  return (
+    <div className="dj-search-select">
+      <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Ara…" aria-label={`${label ?? 'Seçenek'} içinde ara`} aria-controls={id} />
+      {select}
+      <span className="dj-hint" aria-live="polite">{q.trim() && !matches ? 'Eşleşme yok; aramayı kısaltın.' : `${q.trim() ? matches : options.length} / ${options.length} seçenek`}</span>
+    </div>
+  );
+}
+
+/** Süreç notu: süreç ekranlarında kısa "nasıl çalışır" açıklaması (kapatılabilir) */
+export function ProcedureNote({ title = 'Nasıl çalışır?', children, open }: { title?: string; children: ReactNode; open?: boolean }) {
+  return (
+    <details className="dj-procedure" open={open}>
+      <summary>{title}</summary>
+      {children}
+    </details>
+  );
+}
+
+export interface ConfirmOptions {
+  title: string;
+  /** Ne olacak: kapsam ve sonuç */
+  message: ReactNode;
+  /** Geri alınabilir mi, nasıl düzeltilir */
+  undo: string;
+  /** Fiil + nesne, ör. "Dönemi kilitle" */
+  confirmLabel: string;
+  danger?: boolean;
+}
+
+/**
+ * Kritik onay (Dijitai ortak kalıbı): sonucu ve geri alma yolunu açıkça yazar, düğme fiil + nesnedir.
+ * Kullanım: const [confirmEl, confirm] = useConfirm(); if (await confirm({...})) ...; JSX içinde {confirmEl}
+ */
+export function useConfirm(): [ReactNode, (o: ConfirmOptions) => Promise<boolean>] {
+  const [state, setState] = useState<(ConfirmOptions & { resolve: (v: boolean) => void }) | null>(null);
+  const confirm = useCallback((o: ConfirmOptions) => new Promise<boolean>((resolve) => setState({ ...o, resolve })), []);
+  const close = (v: boolean) => {
+    state?.resolve(v);
+    setState(null);
+  };
+  const el = (
+    <Dialog open={!!state} onClose={() => close(false)} title={state?.title ?? ''}>
+      <div>{state?.message}</div>
+      <Alert tone="info" title="Geri alma">{state?.undo}</Alert>
+      <div className="row">
+        <Button variant={state?.danger ? 'danger' : 'primary'} onClick={() => close(true)} autoFocus>{state?.confirmLabel}</Button>
+        <Button onClick={() => close(false)}>Vazgeç</Button>
+      </div>
+    </Dialog>
+  );
+  return [el, confirm];
 }

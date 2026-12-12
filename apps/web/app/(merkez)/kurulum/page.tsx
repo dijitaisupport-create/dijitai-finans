@@ -4,7 +4,7 @@ import { useState, type ReactNode } from 'react';
 import { api, newKey } from '@/lib/api';
 import { useApi, useSubmit } from '@/lib/hooks';
 import { date } from '@/lib/format';
-import { Alert, Button, Card, ErrorState, Field, Loading, MoneyInput, PageHeader, StatusBadge, normalizeAmount } from '@/components/ui';
+import { Alert, Button, Card, ErrorState, Field, Loading, MoneyInput, PageHeader, StatusBadge, normalizeAmount, SearchSelect, useConfirm } from '@/components/ui';
 import { useMeta, useMetaReload, bizName, type Meta } from '@/components/shell/meta';
 
 type StepState = 'done' | 'todo' | 'optional';
@@ -26,13 +26,21 @@ const SOURCE_KIND: Record<string, string> = { SALES: 'Satışlar', COSTS: 'Maliy
 const today = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Istanbul' });
 const firstOfMonth = () => `${today().slice(0, 8)}01`;
 
+/** Kullanıcı onay penceresinde vazgeçti: hata değildir, form olduğu gibi kalır */
+class Cancelled extends Error {}
+
 /** Tek bir kurulum adımının satır içi formu. Başarılı kayıttan sonra alanlar temizlenir, durum yeniden hesaplanır. */
 function StepForm({ fields, submitLabel, initial, onSubmit, done }: { fields: FieldDef[]; submitLabel: string; initial?: Record<string, string | string[]>; onSubmit: (v: Record<string, string | string[]>) => Promise<unknown>; done: () => void }) {
   const start = () => ({ ...Object.fromEntries(fields.map((f) => [f.name, f.type === 'multi' ? [] : ''])), ...initial });
   const [v, setV] = useState<Record<string, string | string[]>>(start);
   const [ok, setOk] = useState(false);
   const s = useSubmit(async () => {
-    await onSubmit(v);
+    try {
+      await onSubmit(v);
+    } catch (e) {
+      if (e instanceof Cancelled) return;
+      throw e;
+    }
     setV(start());
     setOk(true);
     done();
@@ -54,10 +62,7 @@ function StepForm({ fields, submitLabel, initial, onSubmit, done }: { fields: Fi
             {(id) =>
               f.type === 'money' ? <MoneyInput id={id} value={v[f.name] as string} onChange={(x) => set(f.name, x)} /> :
               f.type === 'select' ? (
-                <select id={id} value={v[f.name] as string} onChange={(e) => set(f.name, e.target.value)}>
-                  <option value="">Seçin</option>
-                  {f.options.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
-                </select>
+                <SearchSelect id={id} label={f.label} value={v[f.name] as string} onChange={(x) => set(f.name, x)} options={f.options} />
               ) :
               f.type === 'multi' ? (
                 <fieldset id={id} className="dj-checks" aria-label={f.label}>
@@ -102,6 +107,7 @@ export default function SetupGuidePage() {
   const meta = useMeta();
   const reloadMeta = useMetaReload();
   const status = useApi<Status>('/kurulum/durum');
+  const [confirmEl, confirm] = useConfirm();
   const sources = useApi<Source[]>('/veri-kaynaklari');
   const admin = meta.role === 'CENTER_ADMIN';
   const canOpen = meta.permissions.includes('approve');
@@ -199,8 +205,10 @@ export default function SetupGuidePage() {
                 { name: 'date', label: 'Açılış tarihi', type: 'date' },
                 { name: 'amount', label: 'Tutar', type: 'money', hint: 'Bankada o gün görünen bakiye veya kasa sayımı' },
               ]}
-              onSubmit={(v) => {
+              onSubmit={async (v) => {
                 const acc = meta.accounts.find((a) => a.id === v.accountId)!;
+                const ok = await confirm({ title: 'Açılış bakiyesini kaydet', confirmLabel: 'Açılış bakiyesini kaydet', message: <p style={{ margin: 0 }}><strong>{acc.name}</strong> hesabına <strong>{v.date as string}</strong> tarihli <strong>{v.amount as string} ₺</strong> açılış bakiyesi kesin kayıt olarak işlenecek. Açılış bakiyesi gelir sayılmaz.</p>, undo: 'Kesinleşen kayıt silinmez. Tutar yanlışsa hareket ayrıntısından gerekçeli ters kayıtla düzeltip doğrusunu yeniden girin.' });
+                if (!ok) throw new Cancelled();
                 return api('/hareketler', { method: 'POST', json: { type: 'OPENING', idempotencyKey: newKey(), businessId: acc.businessId, accountId: acc.id, date: v.date, amount: normalizeAmount(v.amount as string) } });
               }} />
           ) : <p className="muted" style={{ margin: 0 }}>Açılış bakiyesi onay izni gerektirir. Merkez yöneticisinden isteyin.</p>}
@@ -274,6 +282,7 @@ export default function SetupGuidePage() {
           ) : <p className="muted" style={{ margin: 0 }}>Hesap açmak kullanıcı yönetimi izni gerektirir.</p>}
         </Step>
       </div>
+    {confirmEl}
     </>
   );
 }

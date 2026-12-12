@@ -29,3 +29,6 @@ Her karar: tarih, karar, gerekçe, geri dönüş koşulu. Geçici kararlar "geç
 
 18. Üretim hedefi kullanıcı kararıdır (CLAUDE.md §5 alt bölüm). Portlar 4100 (API) / 3100 (web), yalnız 127.0.0.1. Yedek: `age` + `rclone`; sunucu dışı sağlayıcı seçimi beklemede.
 19. Web üretimde Next.js `standalone` çıktısıyla `node server.js` olarak çalışır; yerel testte `next start` kullanılır.
+
+## 2026-12-12 — Dijitai ortak UX kalıpları
+Kullanıcının ilettiği Dijitai tasarım notları (docs/DIJITAI_TASARIM_NOTLARI.md) esas alındı. Milla'daki kalıplar kod kopyalanmadan bu depodaki ortak bileşenlerle yeniden yazıldı: mükerrer gönderim koruması api katmanında (sunucudaki idempotencyKey'e ek), kritik onay `useConfirm`, aranabilir seçici `SearchSelect` (eşik 10), süreç notu `ProcedureNote`. Sekmeli iş merkezi uygulanmadı: grup paneli yönetim özeti olarak kalır, bekleyen işler mutabakat kuyruğundadır.
