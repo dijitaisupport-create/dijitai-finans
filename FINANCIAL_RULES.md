@@ -176,6 +176,14 @@ Bakiye göstergelerinde faaliyet filtresi uygulanmaz (nakit faaliyete bölünmez
 - Eşleştir (onay izni gerekir): iki ilk kayıt kendi tarihinde gerekçeli ters kayıtla kaldırılır, her taraf kendi gününde `INTERCO_TRANSFER` bacağı olarak yazılır (para hesabı ↔ grup içi cari). Banka bakiyeleri değişmez, gelir ve gider düşer, doğrulanmış (VERIFIED) işletmeler arası transfer kaydı oluşur. Kilitli aya düşen eşleştirme reddedilir. Tutarı farklı çift eşleştirilemez. Tekrar deneme ikinci kayıt üretmez.
 - Eşleşme değil: çift bir daha önerilmez (`interco_dismissal`), defter değişmez.
 
+## 4n. Düzeltme geçmişi (`GET /api/duzeltmeler`, ekran `/duzeltmeler`)
+
+- Kaynak: `reversalOfId` dolu ters kayıtlar ve ilk kayıtları. Kayıt silinmez; düzeltme = gerekçeli ters kayıt (+ gerekirse yeni doğru kayıt).
+- Tarih filtresi düzeltmenin yapıldığı gün (oluşturma zamanı, Europe/Istanbul); ters kaydın defter tarihi ve ilk kaydın tarihi ayrıca gösterilir. Varsayılan: içinde bulunulan ayın başından bugüne. En çok 500 satır.
+- Kapsam: ilk kaydın tüm satırları kullanıcının kapsamındaysa listelenir. Maaş kayıtlarında bordro izni yoksa tutar, açıklama ve gerekçe gizlenir ve toplamdan çıkar (sayısı belirtilir). Patron erişemez.
+- Geç düzeltme: düzeltmenin yapıldığı ay, ilk kaydın ayından farklı.
+- Toplam tutar ilk kayıtların pozitif satır toplamıdır; grup içi eşleştirmede iki taraf ayrı düzeltme olarak sayılır.
+
 ## 5. Merkez ve dağıtım
 
 - Şube zorunlu değildir. Şubesiz satırlar `allocation` alanıyla **CENTER** (gerçekten merkeze ait) veya **UNALLOCATED** (henüz dağıtılmamış) olarak işaretlenir ve panelde ayrı satırlarda görünür.

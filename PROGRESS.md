@@ -204,3 +204,9 @@ Geliştirme veritabanı: `pnpm --filter @dijitai-finans/api db:reset-dev` (yaln�
 - Testler: core 63/63, API 67/67 (yeni `test/interco.test.ts` 2/2: gelir ve gider 20.000 düşer, banka bakiyeleri aynı, ara gün farkı görünür; tutar farkı 422, onay izni yok 403, kapsam dışı görünmez, patron 403), e2e 62/62 (yeni `e2e/grup-ici.spec.ts` masaüstü+mobil), lint temiz.
 - Sıradaki: düzeltme geçmişi görünümü.
 
+### 2026-12-12 — Düzeltme geçmişi
+- API `GET /api/duzeltmeler?from&to&businessId&userId` (src/corrections): ters kayıtlar, gerekçe, düzelten kişi ve zaman, ilk kayıt (tür, tarih, giren, tutar), geç düzeltme işareti, kişi bazında sayım; bordro izni yoksa maaş kaydı ayrıntısı gizli. Migration yok.
+- Web `/duzeltmeler` (Kontrol menüsü): özet kutuları, tarih/işletme/düzelten filtresi, ilk kayda ve ters kayda bağlantı.
+- Testler: API 68/68 (yeni `test/corrections.test.ts`), e2e 66/66 (yeni `e2e/duzeltmeler.spec.ts`), lint temiz.
+- Paket 4 tamam (gün sonu, grup içi, sorumlu atama, düzeltme geçmişi, dönem kapanışı). Sıradaki: paket 6 kalanı (depo/sevk/reçete/fire; Depo Operasyon ile sınır kararı kullanıcıda) veya paket 7 (kaynak gösteren öneriler, günlük yönetici özeti).
+
