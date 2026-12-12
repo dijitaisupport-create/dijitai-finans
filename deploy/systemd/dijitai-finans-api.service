@@ -4,6 +4,7 @@ After=network-online.target postgresql.service
 Wants=network-online.target
 
 [Service]
+SuccessExitStatus=143
 Type=simple
 User=dijitai-finans
 Group=dijitai-finans

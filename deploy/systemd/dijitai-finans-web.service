@@ -3,6 +3,7 @@ Description=Dijitai Finans Web (Next.js standalone)
 After=network-online.target dijitai-finans-api.service
 
 [Service]
+SuccessExitStatus=143
 Type=simple
 User=dijitai-finans
 Group=dijitai-finans

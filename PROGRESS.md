@@ -92,3 +92,8 @@ Geliştirme veritabanı: `pnpm --filter @dijitai-finans/api db:reset-dev` (yaln�
 - Logo SVG (orijinal PDF'den, yeniden çizilmeden), lacivert + mor tokenlar, koyu tema ve tema seçici, Manrope/Inter yerel, gruplu lacivert menü, "Dijitai | Finans Kontrol Merkezi" adı, giriş ekranında logo, Patron Özeti üst çubuğu. Ayrıntı ve farklar DECISIONS.md.
 - Test: tip kontrolü ve lint temiz; Playwright 14/14; ekran kontrolü 1440 ve 375/360 px, açık ve koyu tema, sayfada yatay taşma yok.
 - Açık: onaylı koyu zemin logo varyantı (şimdilik beyaz plaka), Lucide ikonları, grafik paletinde mor ana seri.
+
+### 2026-12-12 13:35 — Yayın 4142f6b
+- Kullanıcı onayıyla (`yeni sürümü yayınla`) release.sh ile yayınlandı: kurulum rehberi, tasarım kalıpları, kurumsal kimlik. Migration yok. Servisler active, /giris ve /api/saglik 200.
+- Yayın öncesi elle pg_dump sunucuda (/var/backups/dijitai-finans/); sunucu dışı kopya yok.
+- Not: release.sh nginx ayarını güncellemez; ssl_stapling satırları sunucuda hâlâ duruyor (zararsız uyarı). systemd web/api birimlerine SuccessExitStatus=143 eklendi (sonraki kurulumda install-app `surum` adımıyla uygulanır).
