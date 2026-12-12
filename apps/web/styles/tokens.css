@@ -1,56 +1,91 @@
 /*
- * Dijitai Tasarım Dili — geçici ortak token seti (v0.1, Dijitai Finans).
- * Depoda onaylı Dijitai bileşeni olmadığı için küçük bir set tanımlandı; kararlar DECISIONS.md'de.
- * Ekranlar keyfi değer kullanmaz, yalnız bu tokenları kullanır.
+ * Dijitai Kurumsal Kimlik ve Tasarım Standardı V1.0 — Dijitai Finans tema tokenları.
+ * Kaynak: docs/DIJITAI-KURUMSAL-TASARIM-STANDARDI-V1.0.md §3–§5. Marka paleti önceki kimlik çalışmasından,
+ * semantik renkler ve koyu tema V1.0 önerisidir (kesin onay değildir; farklar DECISIONS.md'de).
+ * Bileşenler yalnız bu tokenları kullanır; bileşen içinde sabit HEX yazılmaz.
+ * Kontrast (WCAG oranı, bu değerlerle ölçüldü): metin/zemin 16.1, ikincil metin/beyaz 6.1, mor/beyaz 6.0,
+ * form sınırı/beyaz 3.5; koyu temada metin 14.8, ikincil 8.6, mor düğme metni 5.4.
  */
 :root {
-  /* Yüzeyler */
-  --dj-surface-0: #f6f7f9; /* sayfa düzlemi */
-  --dj-surface-1: #ffffff; /* kart */
-  --dj-surface-2: #eef1f5; /* vurgu alanı, tablo başlığı */
-  --dj-border: #dde2e9;
-  --dj-border-strong: #c2c9d3;
+  /* Marka */
+  --dj-navy: #15182f;
+  --dj-navy-2: #27345a;
+  --dj-purple: #7044d7;
+  --dj-purple-light: #a379ef;
+  --dj-purple-soft: #f1ecfd;
 
-  /* Metin (kontrast beyaz üzerinde ölçüldü: primary 15.9:1, secondary 6.4:1, muted 4.6:1) */
-  --dj-text: #17202b;
-  --dj-text-secondary: #4b5767;
-  --dj-text-muted: #637083;
+  /* Yüzeyler */
+  --dj-surface-0: #f6f5fa; /* çalışma alanı (canvas) */
+  --dj-surface-1: #ffffff; /* kart */
+  --dj-surface-2: #f6f5fa; /* hafif yüzey, tablo başlığı */
+  --dj-border: #e4e3ee;
+  --dj-border-strong: #85899c; /* form sınırı: 3:1 üstü */
+
+  /* Metin */
+  --dj-text: #15182f;
+  --dj-text-secondary: #5d6173;
+  --dj-text-muted: #5d6173;
   --dj-text-inverse: #ffffff;
 
-  /* Marka ve eylem */
-  --dj-brand: #1c4fc4; /* 6.9:1 beyaz üzerinde */
-  --dj-brand-hover: #163f9e;
-  --dj-brand-soft: #e7eefc;
-  --dj-focus: #1c4fc4;
+  /* Eylem */
+  --dj-brand: #7044d7; /* ana eylem, aktif durum */
+  --dj-brand-hover: #6034c0;
+  --dj-on-brand: #ffffff;
+  --dj-brand-soft: #f1ecfd; /* seçili alan */
+  --dj-brand-soft-text: #7044d7;
+  --dj-focus: #7044d7;
+  --dj-link: #6034c0;
+
+  /* Navigasyon */
+  --dj-nav-bg: #15182f;
+  --dj-nav-text: #f6f5fa;
+  --dj-nav-muted: #b9bdd2;
+  --dj-nav-hover: rgba(246, 245, 250, 0.08);
+  --dj-nav-active-bg: #27345a;
+  --dj-nav-active-indicator: #a379ef;
+  --dj-nav-divider: rgba(246, 245, 250, 0.14);
+  --dj-logo-plate: #ffffff; /* onaylı koyu zemin logosu yok: logo açık zeminde gösterilir */
 
   /* Durum (renk tek başına anlam taşımaz; ikon + metinle kullanılır) */
-  --dj-good: #0b6e1c;
-  --dj-good-soft: #e4f4e7;
-  --dj-warning: #8a5a00;
-  --dj-warning-soft: #fff3d6;
-  --dj-critical: #b42324;
-  --dj-critical-soft: #fde8e8;
-  --dj-info: #1c4fc4;
-  --dj-info-soft: #e7eefc;
+  --dj-good: #166534;
+  --dj-good-soft: #dcfce7;
+  --dj-good-line: #a7e3b9;
+  --dj-warning: #92400e;
+  --dj-warning-soft: #fef3c7;
+  --dj-warning-line: #f3d27a;
+  --dj-critical: #b91c1c;
+  --dj-critical-soft: #fee2e2;
+  --dj-critical-line: #f5b4b4;
+  --dj-info: #1d4ed8;
+  --dj-info-soft: #dbeafe;
+  --dj-info-line: #b3cdf7;
 
-  /* Grafik (dataviz referans paleti; doğrulayıcıdan geçti) */
+  /* Katman */
+  --dj-backdrop: rgba(21, 24, 47, 0.5);
+  --dj-shadow-1: 0 1px 2px rgba(21, 24, 47, 0.05), 0 1px 3px rgba(21, 24, 47, 0.07);
+  --dj-shadow-3: 0 20px 50px rgba(21, 24, 47, 0.25);
+  --dj-tooltip-bg: #15182f;
+  --dj-tooltip-text: #f6f5fa;
+
+  /* Grafik (dataviz referans paleti; doğrulayıcıdan geçti, değiştirilmedi) */
   --dj-series-1: #257de0;
   --dj-series-2: #f47230;
   --dj-series-3: #00b894;
   --dj-grid: #e7e7e7;
   --dj-axis: #c2c2c2;
 
-  /* Tipografi */
-  --dj-font: system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans', sans-serif;
+  /* Tipografi: Manrope başlık, Inter arayüz (yerel dosya, OFL) */
+  --dj-font: 'Inter Variable', 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --dj-font-heading: 'Manrope Variable', 'Manrope', system-ui, -apple-system, 'Segoe UI', sans-serif;
   --dj-text-xs: 0.75rem;
   --dj-text-sm: 0.875rem;
   --dj-text-md: 1rem;
-  --dj-text-lg: 1.125rem;
-  --dj-text-xl: 1.375rem;
-  --dj-text-2xl: 1.75rem;
+  --dj-text-lg: 1rem; /* kart başlığı 16/24 */
+  --dj-text-xl: 1.25rem; /* bölüm başlığı 20/28 */
+  --dj-text-2xl: 1.75rem; /* sayfa başlığı 28/36 */
   --dj-weight-regular: 400;
   --dj-weight-medium: 500;
-  --dj-weight-bold: 650;
+  --dj-weight-bold: 700;
 
   /* Boşluk (4px ölçek) */
   --dj-space-1: 4px;
@@ -61,12 +96,56 @@
   --dj-space-6: 32px;
   --dj-space-7: 48px;
 
-  /* Köşe ve gölge */
-  --dj-radius-sm: 6px;
-  --dj-radius-md: 10px;
-  --dj-radius-lg: 14px;
-  --dj-shadow-1: 0 1px 2px rgba(16, 24, 40, 0.06), 0 1px 3px rgba(16, 24, 40, 0.08);
+  /* Köşe: 6 küçük kontrol, 8 input/düğme, 12 kart, 16 modal */
+  --dj-radius-sm: 8px;
+  --dj-radius-xs: 6px;
+  --dj-radius-md: 8px;
+  --dj-radius-lg: 12px;
+  --dj-radius-xl: 16px;
 
   /* Dokunma hedefi */
   --dj-touch: 44px;
+  --dj-sidebar: 248px;
+
+  color-scheme: light;
+}
+
+/* Koyu tema: mekanik ters çevirme değil, standarttaki ayrı değerler */
+:root[data-theme='dark'] {
+  --dj-surface-0: #111326;
+  --dj-surface-1: #1b2038;
+  --dj-surface-2: #222944;
+  --dj-border: #353d58;
+  --dj-border-strong: #858da8;
+  --dj-text: #f6f5fa;
+  --dj-text-secondary: #b9bdd2;
+  --dj-text-muted: #b9bdd2;
+  --dj-text-inverse: #15182f;
+  --dj-brand: #a379ef;
+  --dj-brand-hover: #b998f5;
+  --dj-on-brand: #15182f;
+  --dj-brand-soft: #30264d;
+  --dj-brand-soft-text: #d4bfff;
+  --dj-focus: #a379ef;
+  --dj-link: #c3a6f5;
+  --dj-good: #86efac;
+  --dj-good-soft: #15372a;
+  --dj-good-line: #2c5c45;
+  --dj-warning: #fcd34d;
+  --dj-warning-soft: #3b2e19;
+  --dj-warning-line: #6a5226;
+  --dj-critical: #fca5a5;
+  --dj-critical-soft: #43252d;
+  --dj-critical-line: #6e3a45;
+  --dj-info: #93c5fd;
+  --dj-info-soft: #1d304f;
+  --dj-info-line: #34527f;
+  --dj-backdrop: rgba(5, 6, 15, 0.7);
+  --dj-shadow-1: none;
+  --dj-shadow-3: 0 20px 50px rgba(0, 0, 0, 0.5);
+  --dj-tooltip-bg: #f6f5fa;
+  --dj-tooltip-text: #15182f;
+  --dj-grid: #353d58;
+  --dj-axis: #6b7390;
+  color-scheme: dark;
 }

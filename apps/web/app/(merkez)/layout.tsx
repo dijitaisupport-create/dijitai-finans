@@ -7,18 +7,25 @@ import { useApi, type Me } from '@/lib/hooks';
 import { ROLE_LABEL } from '@/lib/format';
 import { Button, ErrorState, Loading } from '@/components/ui';
 import { Meta, MetaContext, MetaReloadContext } from '@/components/shell/meta';
+import { Logo, ProductName, ThemeSelect } from '@/components/brand';
 
-const NAV = [
-  { href: '/panel', label: 'Grup Finans Paneli' },
-  { href: '/kurulum', label: 'Kurulum rehberi' },
-  { href: '/hareketler', label: 'Gelir ve gider' },
-  { href: '/hesaplar', label: 'Banka ve kasa' },
-  { href: '/transferler', label: 'Para transferleri' },
-  { href: '/aktarim', label: 'Veri aktarımı' },
-  { href: '/karsilastirma', label: 'Aylık karşılaştırma' },
-  { href: '/mutabakat', label: 'Kontrol ve mutabakat' },
-  { href: '/isletmeler', label: 'İşletme ve şubeler' },
-  { href: '/ozet', label: 'Patron Özeti önizleme', adminOnly: true },
+const NAV: { group: string; items: { href: string; label: string; adminOnly?: boolean }[] }[] = [
+  { group: 'Genel bakış', items: [
+    { href: '/panel', label: 'Grup Finans Paneli' },
+    { href: '/karsilastirma', label: 'Aylık karşılaştırma' },
+    { href: '/ozet', label: 'Patron Özeti önizleme', adminOnly: true },
+  ] },
+  { group: 'İşlemler', items: [
+    { href: '/hareketler', label: 'Gelir ve gider' },
+    { href: '/hesaplar', label: 'Banka ve kasa' },
+    { href: '/transferler', label: 'Para transferleri' },
+    { href: '/aktarim', label: 'Veri aktarımı' },
+  ] },
+  { group: 'Kontrol', items: [{ href: '/mutabakat', label: 'Kontrol ve mutabakat' }] },
+  { group: 'Tanımlar', items: [
+    { href: '/kurulum', label: 'Kurulum rehberi' },
+    { href: '/isletmeler', label: 'İşletme ve şubeler' },
+  ] },
 ];
 
 export default function CenterLayout({ children }: { children: React.ReactNode }) {
@@ -40,21 +47,32 @@ export default function CenterLayout({ children }: { children: React.ReactNode }
     <MetaContext.Provider value={meta.data}>
       <MetaReloadContext.Provider value={() => void meta.reload()}>
       <div className="topbar">
-        <strong>Dijitai Finans</strong>
+        <span className="row" style={{ alignItems: 'center', gap: 8 }}><Logo width={84} plate /><span className="visually-hidden">Finans Kontrol Merkezi</span></span>
         <Button size="sm" onClick={() => setOpen((o) => !o)} aria-expanded={open} aria-controls="ana-menu">{open ? 'Menüyü kapat' : 'Menü'}</Button>
       </div>
       <div className="shell">
         <nav className="nav" id="ana-menu" data-open={open} aria-label="Ana menü">
-          <div className="brand">Dijitai Finans<small>{meta.data!.group?.name ?? 'Kontrol Merkezi'}</small></div>
-          {NAV.filter((n) => !n.adminOnly || me.data!.user.role === 'CENTER_ADMIN').map((n) => (
-            <Link key={n.href} href={n.href} onClick={() => setOpen(false)} aria-current={path === n.href || path.startsWith(`${n.href}/`) ? 'page' : undefined}>{n.label}</Link>
-          ))}
+          <div className="brand">
+            <Logo width={132} plate />
+            <ProductName className="brand-product" />
+            <small>{meta.data!.group?.name ?? 'Grup tanımlanmadı'}</small>
+          </div>
+          {NAV.map((g) => {
+            const items = g.items.filter((n) => !n.adminOnly || me.data!.user.role === 'CENTER_ADMIN');
+            return items.length ? (
+              <div key={g.group} role="group" aria-label={g.group}>
+                <div className="nav-group" aria-hidden>{g.group}</div>
+                {items.map((n) => (
+                  <Link key={n.href} href={n.href} onClick={() => setOpen(false)} aria-current={path === n.href || path.startsWith(`${n.href}/`) ? 'page' : undefined}>{n.label}</Link>
+                ))}
+              </div>
+            ) : null;
+          })}
           <div className="spacer" />
           <div className="who">
-            {me.data.user.name}
-            <br />
-            <span>{ROLE_LABEL[me.data.user.role]}</span>
-            <div style={{ marginTop: 8 }}><button className="dj-btn" data-size="sm" onClick={logout}>Çıkış yap</button></div>
+            <div><strong>{me.data.user.name}</strong><br />{ROLE_LABEL[me.data.user.role]}</div>
+            <ThemeSelect />
+            <div><button className="dj-btn" data-size="sm" onClick={logout}>Çıkış yap</button></div>
           </div>
         </nav>
         <main className="main" id="icerik">{children}</main>

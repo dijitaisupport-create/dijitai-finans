@@ -93,6 +93,31 @@ Her pakette uygun birim, gerçek izole PostgreSQL entegrasyon ve Playwright uçt
 
 Aşağıdaki iki ortak standardı uygula. Depoda onaylı Dijitai görsel bileşenleri varsa kullan. Yoksa küçük bir ortak tema tanımla ve geçici görsel kararları kaydet. Başka ürünün kodunu kopyalama. Finans ekranlarında tutarları sağa hizala, karşılaştırmalarda aynı ölçü ve dönemleri kullan. Patron ekranında birincil görev özet okumaktır. Gereksiz işlem düğmesi ekleme.
 
+## Dijitai Kurumsal Tasarım ve UX Sözleşmesi
+
+Bu projede `docs/DIJITAI-KURUMSAL-TASARIM-STANDARDI-V1.0.md`
+kurumsal tasarım ve kullanıcı deneyimi için zorunlu referanstır.
+Varsa ürünün onaylanmış özel tasarım standardını da oku (`docs/DIJITAI_TASARIM_NOTLARI.md`).
+
+Her UI/UX çalışmasından önce:
+1. Mevcut logo, renk tokenları, fontlar, ortak bileşenler ve ekranları incele.
+2. Ana Dijitai kimliğini ve ürünün onaylı istisnalarını koru.
+3. Kullanıcının görevini ve mevcut iş kurallarını belirle.
+4. Karmaşıklığı kullanıcıya yükleme; tanınabilir seçimler, güvenli öneriler,
+   kademeli detaylar ve açık Türkçe işlem metinleri kullan.
+5. Merkezi token ve ortak bileşenlerle geliştir. Keyfi logo/renk/font değiştirme.
+6. Mobil, tablet, masaüstü, açık/koyu tema ve erişilebilirliği kontrol et.
+7. Yetki, veri doğruluğu, mevcut özellikler ve güvenlik korunmadan işi bitirme.
+8. Değişiklik sonunda ilgili kabul kriterlerini ve testleri raporla.
+
+Marka veya iş kuralını değiştiren kararları kendiliğinden alma.
+Geri alınabilir, kapsam içi UI iyileştirmelerini mevcut standartla uygula.
+Üretim sunucusuna yayın, veritabanı migration'ı veya kapsam dışı değişiklik
+bu tasarım sözleşmesiyle otomatik yetkilendirilmiş sayılmaz.
+
+Uygulama yerleri: tokenlar `apps/web/styles/tokens.css`, logo `apps/web/public/brand/dijitai-logo.svg`
+(kaynak `assets/brand/dijitailogo.pdf`), marka bileşenleri `apps/web/components/brand`. Farklar ve geçici kararlar DECISIONS.md'de.
+
 ## Dijitai Design System — ortak sözleşme v1.0
 
 Bu belge mevcut tasarım sistemini yeniden yaratmayı veya tüm ürünlere aynı renk/tema dayatmayı gerektirmez. Önce projedeki bileşenleri ve tokenları kullan. Yeni bileşen gerekiyorsa ortak katmanda tanımla, ekran bazında kopyalama yapma. Ürün kimliği, mobil ve yaşa özel ihtiyaçlar korunur.

@@ -1,5 +1,6 @@
 'use client';
 import Link from 'next/link';
+import { Logo, ProductName } from '@/components/brand';
 import { useMemo, useState } from 'react';
 import { api } from '@/lib/api';
 import { useApi, type Me } from '@/lib/hooks';
@@ -46,8 +47,11 @@ export default function OwnerSummary() {
   const prev = data ? `${date(data.period.previous.from)}–${date(data.period.previous.to)}` : '';
   return (
     <>
-      <header className="topbar" style={{ display: 'flex' }}>
-        <strong>Dijitai Finans · Patron Özeti</strong>
+      <header className="apptop">
+        <span className="row" style={{ alignItems: 'center', gap: 10 }}>
+          <Logo width={92} plate />
+          <span className="apptop-title"><ProductName sep /> <span className="apptop-sub">· Patron Özeti</span></span>
+        </span>
         <div className="row" style={{ alignItems: 'center' }}>
           {me.data?.user.role === 'CENTER_ADMIN' ? <Link className="dj-btn" data-size="sm" href="/panel">Panele dön</Link> : null}
           <span style={{ fontSize: 'var(--dj-text-sm)' }}>{me.data?.user.name}</span>

@@ -87,3 +87,8 @@ Geliştirme veritabanı: `pnpm --filter @dijitai-finans/api db:reset-dev` (yaln�
 - Kritik onay: aktarımı onayla/iptal et, dönemi kilitle, transferi doğrula/reddet, açılış bakiyesi. Buton metinleri: "Transferi doğrula/reddet", "İncelemeyi kapat".
 - Süreç notu: aktarım, banka ve kasa, transferler, mutabakat.
 - Test: tip kontrolü ve lint temiz; Playwright 14/14 (masaüstü + mobil; onay penceresinde vazgeç yolu dahil). SearchSelect'in arama kutusu sentetik veride 10 seçeneği aşan liste olmadığından tarayıcıda görülmedi (Test edilmedi).
+
+### 2026-12-12 — Kurumsal kimlik (Standart V1.0)
+- Logo SVG (orijinal PDF'den, yeniden çizilmeden), lacivert + mor tokenlar, koyu tema ve tema seçici, Manrope/Inter yerel, gruplu lacivert menü, "Dijitai | Finans Kontrol Merkezi" adı, giriş ekranında logo, Patron Özeti üst çubuğu. Ayrıntı ve farklar DECISIONS.md.
+- Test: tip kontrolü ve lint temiz; Playwright 14/14; ekran kontrolü 1440 ve 375/360 px, açık ve koyu tema, sayfada yatay taşma yok.
+- Açık: onaylı koyu zemin logo varyantı (şimdilik beyaz plaka), Lucide ikonları, grafik paletinde mor ana seri.
