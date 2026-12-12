@@ -43,12 +43,19 @@ Portlar 4100/3100 diğer ürünlerle çakışmasın diye seçildi; kapasite öl�
 
 | Ölçü | Değer | Eşik / not |
 |---|---|---|
-| CPU çekirdek / yük ortalaması | ölçülmedi | Pilot için ≥2 çekirdek, yoğun saatte yük < çekirdek sayısı |
-| Boş RAM | ölçülmedi | API 768 MB + web 512 MB sınırı + PostgreSQL payı |
-| Disk boş alan | ölçülmedi | Veri + 7 günlük yerel yedek + %30 pay |
-| fsync'li 4K yazma gecikmesi | ölçülmedi | PostgreSQL için ortalama < 5 ms hedef |
-| PostgreSQL `max_connections` / kullanılan | ölçülmedi | finans_app 40 + sahip 5 + yedek 3 sığmalı |
-| Diğer ürünlerin yedek saatleri | ölçülmedi | Bu ürünün 03:30 yedeği çakışmamalı; çakışırsa timer saati değişir |
+| CPU çekirdek / yük ortalaması | 5 vCPU Xeon Gold 6138 @2.0 GHz (VMware), yük 0,07 | Yeterli |
+| Boş RAM | 9,9 GB toplam, ~9,4 GB kullanılabilir; swap 1,9 GB | Yeterli |
+| Disk boş alan | / ext4 (LVM) 107 GB, kullanılan 5,2 GB (%6) | Yeterli |
+| fsync'li 4K yazma gecikmesi | ~2 ms/fsync (~480 senkron yazma/sn, dd dsync 2000×4K = 4,17 sn) | Pilot için yeterli, hızlı değil; büyümede yeniden ölçülür |
+| PostgreSQL `max_connections` / kullanılan | Kurulu değil | Kurulumda 100 varsayılan; finans_app 40 + sahip 5 + yedek 3 sığar |
+| Diğer ürünlerin yedek saatleri | Sunucuda başka ürün yok (yalnız Ubuntu standart zamanlayıcıları) | 03:30 yedeği çakışmıyor |
+
+Ölçüm: 2026-12-12, `dijitai-deploy` ile salt okunur. Sunucu boş: dinleyen portlar yalnız 22 ve yerel 53; nginx, postgres, docker, node yok;
+/opt, /srv boş. Ubuntu 24.04.1, kernel 6.8.0-41.
+
+**Güvenlik bulgusu:** sunucunun SSH host anahtarı (ED25519 `SHA256:OBEb/6S5XuNtiQVn6sNhJrXMkE7CJkcOdCqUKhvRCNY`, 2025-02-02 tarihli)
+başka bir projenin sunucusu (153.56.184.60) ile aynı; sağlayıcı kalıbından kopyalanmış. Kurulumun ilk adımında host anahtarları yeniden üretilir
+(`rm /etc/ssh/ssh_host_*; dpkg-reconfigure openssh-server`), yeni parmak izi kaydedilir. machine-id de kalıp kopyası olabilir; diğer sunucuyla karşılaştırılmadı.
 
 Referans (geliştirme ortamı, sentetik 12 ay, 14.139 yevmiye / ~31 bin satır): şifreli döküm ≈ 2 MB, yedek 0,3 sn,
 geri yükleme + kontroller ≈ 1 sn. Bu sayı canlı kapasite kanıtı değildir.

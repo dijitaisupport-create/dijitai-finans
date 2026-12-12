@@ -50,7 +50,7 @@ Gerçek kullanıcı testi yapılmadı (otomasyonla yapılmış sayılmaz). **Yay
 
 ## Beklemedeki dış bağımlılıklar
 
-- Canlı sunucu SSH erişimi (IP bildirildi: 212.21.100.124; DNS kaydı buradan doğrulanamadı), kapasite ölçümü (`deploy/scripts/capacity-check.sh`), sunucu dışı yedek hedefi seçimi.
+- SSH erişimi kuruldu (2026-12-12, kullanıcının bilgisayarından `dijitai-deploy`), kapasite ölçüldü (DEPLOYMENT.md §3). Kurulum ve yayın onayı bekleniyor; DNS kaydı doğrulanmadı; kapasite ölçümü (`deploy/scripts/capacity-check.sh`), sunucu dışı yedek hedefi seçimi.
 - Gerçek Luca, Genresman, banka ve e-Fatura örnek dosyaları (adaptörler şimdilik sentetik örnekle sınandı).
 - Merkezi Dijitai kimlik sözleşmesi (şimdilik yerel sağlayıcı).
 - Hukuki yapı doğrulaması (vergi kimliği, unvan, konsolidasyon kapsamı).
