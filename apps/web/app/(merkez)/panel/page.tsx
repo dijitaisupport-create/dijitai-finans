@@ -145,6 +145,7 @@ export default function PanelPage() {
                 <table className="dj-table">
                   <thead><tr><th>İşletme</th><th>Kaynak</th><th>Kapsanan son tarih</th><th>Son başarılı güncelleme</th></tr></thead>
                   <tbody>
+                    {!data.sources.length ? <tr><td colSpan={4} className="muted">Henüz tanımlı veri kaynağı yok. İlk aktarımla birlikte burada görünür.</td></tr> : null}
                     {data.sources.filter((s) => !scope.businessId || s.businessId === scope.businessId).map((s) => (
                       <tr key={`${s.businessId}${s.kind}`}>
                         <td>{bizName(meta, s.businessId)}</td>

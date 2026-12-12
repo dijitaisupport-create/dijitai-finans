@@ -48,6 +48,7 @@
 
 .dj-kpi { background: var(--dj-surface-1); border: 1px solid var(--dj-border); border-radius: var(--dj-radius-md); padding: var(--dj-space-4); display: flex; flex-direction: column; gap: var(--dj-space-1); min-width: 0; }
 .dj-kpi .dj-kpi-label { font-size: var(--dj-text-sm); color: var(--dj-text-secondary); display: flex; justify-content: space-between; gap: var(--dj-space-2); }
+.dj-kpi .dj-kpi-label > :last-child { flex-shrink: 0; align-self: flex-start; }
 .dj-kpi .dj-kpi-value { font-size: var(--dj-text-xl); font-weight: var(--dj-weight-bold); overflow-wrap: anywhere; }
 .dj-kpi[data-size='lg'] .dj-kpi-value { font-size: var(--dj-text-2xl); }
 .dj-kpi .dj-kpi-meta { font-size: var(--dj-text-xs); color: var(--dj-text-muted); }

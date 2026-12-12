@@ -179,7 +179,7 @@ export function KpiTile({ label, kpi, previousLabel, href, size, upIsGood = true
         </div>
       ) : null}
       {kpi.note && kpi.status !== 'final' ? <div className="dj-kpi-meta">{kpi.note}</div> : null}
-      {href ? <Link className="dj-kpi-link" href={href}>Kaynak kayıtları gör →</Link> : null}
+      {href && kpi.status !== 'missing' ? <Link className="dj-kpi-link" href={href}>Kaynak kayıtları gör →</Link> : null}
     </div>
   );
 }
