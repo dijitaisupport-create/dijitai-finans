@@ -33,19 +33,29 @@ function LoginForm() {
     }
   }
   return (
-    <main style={{ minHeight: '100vh', display: 'grid', placeItems: 'center', padding: 'var(--dj-space-4)' }}>
-      <form onSubmit={submit} className="dj-card stack" style={{ width: 'min(420px, 100%)', padding: 'var(--dj-space-6)' }} aria-labelledby="giris-baslik" noValidate>
-        <div>
-          <div style={{ marginBottom: 'var(--dj-space-4)' }}><Brandmark width={150} tone="auto" /></div>
-          <h1 id="giris-baslik" style={{ fontSize: 'var(--dj-text-2xl)' }}><span className="visually-hidden">Dijitai </span>Finans Kontrol Merkezi</h1>
-          <p className="muted" style={{ margin: 'var(--dj-space-2) 0 0' }}>Kendi hesabınızla giriş yapın. Ortak parola kullanılmaz.</p>
+    <main className="dj-auth">
+      <section className="dj-auth-hero" aria-label="Dijitai Finans">
+        <Brandmark width={150} />
+        <div className="dj-auth-hero-body">
+          <p className="dj-eyebrow"><span aria-hidden="true" className="dot" />Dijitai Teknoloji</p>
+          <p className="dj-auth-title">Grup finansınız.<br /><span>Tek merkezde.</span></p>
+          <p className="dj-auth-lead">Banka, kasa, gelir ve gider kayıtlarınız için yönetim paneli.</p>
         </div>
-        {reason && REASONS[reason] ? <Alert tone="warning" title="Tekrar giriş gerekli">{REASONS[reason]}</Alert> : null}
-        {error ? <Alert tone="critical" title="Giriş yapılamadı">{error}</Alert> : null}
-        <Field label="E-posta">{(id) => <input id={id} type="email" autoComplete="username" required value={email} onChange={(e) => setEmail(e.target.value)} />}</Field>
-        <Field label="Parola">{(id) => <input id={id} type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} />}</Field>
-        <Button variant="primary" type="submit" busy={busy}>Giriş yap</Button>
-      </form>
+      </section>
+      <section className="dj-auth-panel">
+        <form onSubmit={submit} className="stack dj-auth-form" aria-labelledby="giris-baslik" noValidate>
+          <div>
+            <p className="dj-eyebrow" data-tone="brand">Dijitai | Finans Kontrol Merkezi</p>
+            <h1 id="giris-baslik">Giriş yapın</h1>
+            <p className="muted" style={{ margin: 'var(--dj-space-2) 0 0' }}>Kendi hesabınızla giriş yapın. Ortak parola kullanılmaz.</p>
+          </div>
+          {reason && REASONS[reason] ? <Alert tone="warning" title="Tekrar giriş gerekli">{REASONS[reason]}</Alert> : null}
+          {error ? <Alert tone="critical" title="Giriş yapılamadı">{error}</Alert> : null}
+          <Field label="E-posta">{(id) => <input id={id} type="email" autoComplete="username" required value={email} onChange={(e) => setEmail(e.target.value)} />}</Field>
+          <Field label="Parola">{(id) => <input id={id} type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} />}</Field>
+          <Button variant="primary" type="submit" busy={busy}>Giriş yap</Button>
+        </form>
+      </section>
     </main>
   );
 }

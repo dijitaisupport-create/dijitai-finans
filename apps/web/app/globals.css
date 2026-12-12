@@ -45,6 +45,26 @@ h1, h2, h3 { font-family: var(--dj-font-heading); line-height: 1.25; margin: 0; 
 .dj-brandmark[data-tone='light'] .dj-brandmark-product { color: var(--dj-nav-text); }
 .dj-product-sep { color: var(--dj-purple-light); font-weight: 400; margin: 0 6px; }
 
+/* Giriş ekranı: lacivert marka alanı + form alanı (dijitai.tr/yonetim düzeni) */
+.dj-auth { min-height: 100vh; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.dj-auth-hero { background: var(--dj-nav-bg-gradient); color: var(--dj-nav-text); padding: var(--dj-space-6) var(--dj-space-7); display: flex; flex-direction: column; gap: var(--dj-space-7); }
+.dj-auth-hero-body { margin: auto 0; max-width: 34rem; }
+.dj-auth-title { font-family: var(--dj-font-heading); font-weight: 800; font-size: clamp(2rem, 3.6vw, 3.1rem); line-height: 1.08; letter-spacing: -0.04em; margin: var(--dj-space-4) 0; color: var(--dj-nav-text); }
+.dj-auth-title span { color: var(--dj-purple-light); }
+.dj-auth-lead { color: var(--dj-nav-muted); margin: 0; max-width: 30rem; line-height: 1.6; }
+.dj-auth-panel { background: var(--dj-surface-1); display: grid; place-items: center; padding: var(--dj-space-6) var(--dj-space-5); }
+.dj-auth-form { width: min(400px, 100%); }
+.dj-auth-form h1 { font-size: var(--dj-text-2xl); font-weight: 800; letter-spacing: -0.02em; margin-top: var(--dj-space-2); }
+.dj-eyebrow { margin: 0; font-size: 0.6875rem; font-weight: var(--dj-weight-bold); letter-spacing: 0.14em; text-transform: uppercase; color: var(--dj-nav-muted); display: inline-flex; align-items: center; gap: var(--dj-space-2); }
+.dj-eyebrow[data-tone='brand'] { color: var(--dj-brand-soft-text); }
+.dj-eyebrow .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--dj-purple-light); }
+@media (max-width: 860px) {
+  .dj-auth { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
+  .dj-auth-hero { padding: var(--dj-space-4); gap: var(--dj-space-4); }
+  .dj-auth-hero-body { display: none; }
+  .dj-auth-panel { place-items: start center; padding: var(--dj-space-5) var(--dj-space-4); }
+}
+
 /* Patron Özeti üst çubuğu: menüsüz, salt özet */
 .apptop { display: flex; align-items: center; justify-content: space-between; gap: var(--dj-space-3); flex-wrap: wrap; min-height: 64px; padding: var(--dj-space-2) var(--dj-space-5); background: var(--dj-nav-bg); color: var(--dj-nav-text); }
 .apptop .dj-btn { background: transparent; color: var(--dj-nav-text); border-color: var(--dj-nav-divider); }

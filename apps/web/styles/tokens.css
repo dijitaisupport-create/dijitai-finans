@@ -38,6 +38,7 @@
 
   /* Navigasyon */
   --dj-nav-bg: #15182f;
+  --dj-nav-bg-gradient: linear-gradient(146deg, #151b37, #1c1f48 56%, #33296b); /* giriş marka alanı (dijitai.tr/yonetim) */
   --dj-nav-text: #f6f5fa;
   --dj-nav-muted: #b9bdd2;
   --dj-nav-hover: rgba(246, 245, 250, 0.08);
