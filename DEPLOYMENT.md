@@ -2,7 +2,7 @@
 
 > Durum (2026-12-12): **pilot kurulum yayında** — https://finans.dijitai.tr, sürüm `e545a97` (`claude/ilk-surum`), kullanıcı onayıyla
 > §4 adımları 1–5 ve 7 uygulandı. Let's Encrypt sertifikası e-postasız, bitiş 2027-03-12, `certbot renew --dry-run` başarılı.
-> **Açık:** ilk yönetici hesabı (adım 6) ve sunucu dışı yedek (adım 8) — yedek açılmadan gerçek veri girilmemeli. Diğer Dijitai ürünlerinin servis, port,
+> İlk yönetici hesabı kullanıcı tarafından açıldı (adım 6, 2026-12-12). **Açık:** sunucu dışı yedek (adım 8) — yedek açılmadan gerçek veri girilmemeli. Diğer Dijitai ürünlerinin servis, port,
 > veritabanı, Nginx sitesi ve yedeklerine dokunulmaz.
 
 ## 1. Hedef ortam
