@@ -210,3 +210,9 @@ Geliştirme veritabanı: `pnpm --filter @dijitai-finans/api db:reset-dev` (yaln�
 - Testler: API 68/68 (yeni `test/corrections.test.ts`), e2e 66/66 (yeni `e2e/duzeltmeler.spec.ts`), lint temiz.
 - Paket 4 tamam (gün sonu, grup içi, sorumlu atama, düzeltme geçmişi, dönem kapanışı). Sıradaki: paket 6 kalanı (depo/sevk/reçete/fire; Depo Operasyon ile sınır kararı kullanıcıda) veya paket 7 (kaynak gösteren öneriler, günlük yönetici özeti).
 
+### 2026-12-12 — Günlük yönetici özeti
+- API `GET /api/gunluk-ozet` (src/brief): panel, gün sonu, kontrol listesi, nakit tahmini, yaşlandırma, ay kapanışı, eksik belge ve grup içi uçlarını kendi kapsamında çağırır (sıralı, havuzu tüketmemek için); kurala dayalı konular (önem, neden, önerilen adım, kaynak, bağlantı) ve rakamlardan kurulan kısa özet. Migration yok.
+- Web `/gunluk-ozet` (Genel bakış menüsünde ilk sırada): Kısaca, Rakamlar (KpiTile, kaynak kayıtlara bağlantı), Bugün ilgilenilecekler.
+- Testler: API 69/69 (yeni `test/brief.test.ts`: rakamlar panelle aynı, kurallar tetiklenir, finans2 kapsamı, patron 403), core 63/63, e2e 70/70 (yeni `e2e/gunluk-ozet.spec.ts`), lint temiz. `belgeler.spec` kararsızlığının nedeni bulundu (yönlendirme sürerken yeni giriş → ERR_ABORTED), boş sayfaya çıkılarak düzeltildi, 3 tekrar 12/12.
+- Sıradaki: paket 6 (depo/sevk/reçete; Depo Operasyon ile sınır kararı kullanıcıda) veya paket 8 hazırlıkları.
+

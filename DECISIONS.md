@@ -78,3 +78,7 @@ Kaynak: kullanıcının yüklediği `docs/DIJITAI-KURUMSAL-TASARIM-STANDARDI-V1.
 - Belge içeriği şimdilik PostgreSQL'de ayrı `document_content` tablosunda (bytea) tutulur: tek yedek zinciri, RLS ve müşteri izolasyonu aynı kalır. Hacim büyürse (ör. toplam birkaç GB) şifreli nesne deposuna taşınması yeniden değerlendirilecek.
 - Ayrı `documents` izni eklendi (CLAUDE.md: "Belge erişimini ayrı izinlerle sınırla"). Sentetik finans1 hesabında açık, finans2'de kapalı.
 - İndirme yanıtı `attachment`, `nosniff`, `CSP sandbox`, `no-store`; her indirme denetim kaydına yazılır.
+
+## 2026-12-12 — Günlük özette dil modeli yok
+- Paket 7'nin "yapay zekâ önerileri" kısmı bu sürümde kurala dayalı yapıldı. Bir dil modeli API'sine finansal veri göndermek "dışarı veri aktarımı" sayılır ve CLAUDE.md'ye göre kullanıcı kararı gerektirir. Rakamlar hesap motorundan gelir; öneriler neden ve kaynak gösterir; işlem yapmaz. Dil modeli eklenirse yalnız toplulaştırılmış rakamlarla, kullanıcı onayı ve sağlayıcı seçimiyle eklenecek.
+

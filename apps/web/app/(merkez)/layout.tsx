@@ -10,7 +10,7 @@ import { Meta, MetaContext, MetaReloadContext } from '@/components/shell/meta';
 import { Brandmark, ThemeSelect } from '@/components/brand';
 
 const NAV: { group: string; items: { href: string; label: string; adminOnly?: boolean }[] }[] = [
-  { group: 'Genel bakış', items: [
+  { group: 'Genel bakış', items: [{ href: '/gunluk-ozet', label: 'Günlük özet' }, 
     { href: '/panel', label: 'Grup Finans Paneli' },
     { href: '/karsilastirma', label: 'Aylık karşılaştırma' },
     { href: '/butce', label: 'Bütçe' },

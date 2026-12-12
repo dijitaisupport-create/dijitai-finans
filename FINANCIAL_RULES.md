@@ -184,6 +184,14 @@ Bakiye göstergelerinde faaliyet filtresi uygulanmaz (nakit faaliyete bölünmez
 - Geç düzeltme: düzeltmenin yapıldığı ay, ilk kaydın ayından farklı.
 - Toplam tutar ilk kayıtların pozitif satır toplamıdır; grup içi eşleştirmede iki taraf ayrı düzeltme olarak sayılır.
 
+## 4o. Günlük yönetici özeti (`GET /api/gunluk-ozet`, ekran `/gunluk-ozet`)
+
+- Yalnız bugün için (Europe/Istanbul); merkez yöneticisi ve finans çalışanı kendi kapsamıyla görür, patron erişemez.
+- Rakamlar yeni hesap yapılmadan mevcut uçlardan alınır: dün ve ay başından bugüne panel göstergeleri (`/panel`, karşılaştırma: geçen ayın aynı günü / aynı dönemi), kullanılabilir nakit ve bekleyen POS (anlık bakiye), vadesi geçmiş alacak/borç (yaşlandırma), 7 ve 30 gün sonrası nakit tahmini (kesin + tahmini).
+- "Kısaca" cümleleri yalnız bu rakamlardan şablonla kurulur; kesin olmayan sonuç "kesin değil" ve eksik kaynakla yazılır.
+- Konular kurala dayalıdır; her birinde neden, önerilen adım, kaynak ekran ve bağlantı vardır. Kurallar: 7 günde en düşük nakit < 0 (acil), 30 günde < 0 (dikkat); dün sayılmayan kasa, dünkü sayım farkı, dünkü ekstre eksikliği; kontrol listesi türleri (kredi taksiti gecikmesi acil; kira, masraf kartı, POS, grup içi fark dikkat; eski kaynak ve bekleyen e-Fatura bilgi); açık/atanmamış inceleme kayıtları; eşleştirme bekleyen virmanlar (son 30 gün) ve doğrulanmamış transferler; vadesi geçmiş borç (dikkat) ve alacak (bilgi); bu ayın eksik belgeleri; önceki ayın kilitlenmemiş işletmeleri (ayın 10'undan sonra dikkat).
+- Hiçbir işlem otomatik yapılmaz, dışarı veri gönderilmez. Dil modeliyle serbest metin üretimi bu sürümde yok (veri sunucu dışına çıkacağı için kullanıcı kararı gerekir).
+
 ## 5. Merkez ve dağıtım
 
 - Şube zorunlu değildir. Şubesiz satırlar `allocation` alanıyla **CENTER** (gerçekten merkeze ait) veya **UNALLOCATED** (henüz dağıtılmamış) olarak işaretlenir ve panelde ayrı satırlarda görünür.

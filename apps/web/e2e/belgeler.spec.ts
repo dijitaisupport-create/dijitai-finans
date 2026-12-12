@@ -69,6 +69,8 @@ test('belge izni olmayan finans çalışanı belgeleri göremez, API reddeder; p
     const r = await page.request.get(`/api/belgeler?journalId=${id}`);
     expect(r.status()).toBe(403);
   }
+  // Sayfa içi yönlendirme sürerken yeni girişe geçmek gezintiyi iptal edebiliyor (ERR_ABORTED); önce boş sayfaya çık
+  await page.goto('about:blank');
   await page.context().clearCookies();
   await login(page, 'patron');
   const r2 = await page.request.get('/api/belgeler/eksik');
