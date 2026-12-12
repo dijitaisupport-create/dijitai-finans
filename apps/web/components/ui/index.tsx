@@ -59,10 +59,10 @@ export function Field({ label, optional, hint, error, children, id }: { label: s
   );
 }
 
-export function MoneyInput({ id, value, onChange, required, name }: { id: string; value: string; onChange: (v: string) => void; required?: boolean; name?: string }) {
+export function MoneyInput({ id, value, onChange, required, name, label }: { id: string; value: string; onChange: (v: string) => void; required?: boolean; name?: string; label?: string }) {
   return (
     <div className="dj-input-unit">
-      <input id={id} name={name} inputMode="decimal" autoComplete="off" placeholder="0,00" value={value} required={required} onChange={(e) => onChange(e.target.value)} aria-describedby={`${id}-hint`} />
+      <input id={id} name={name} aria-label={label} inputMode="decimal" autoComplete="off" placeholder="0,00" value={value} required={required} onChange={(e) => onChange(e.target.value)} aria-describedby={`${id}-hint`} />
       <span aria-hidden>₺</span>
     </div>
   );

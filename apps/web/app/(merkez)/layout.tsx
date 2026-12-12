@@ -23,6 +23,7 @@ const NAV: { group: string; items: { href: string; label: string; adminOnly?: bo
     { href: '/masraf-kartlari', label: 'Masraf kartları' },
     { href: '/e-fatura', label: 'e-Fatura' },
     { href: '/nakit-tahmini', label: 'Nakit tahmini' },
+    { href: '/krediler', label: 'Krediler' },
     { href: '/transferler', label: 'Para transferleri' },
     { href: '/aktarim', label: 'Veri aktarımı' },
   ] },

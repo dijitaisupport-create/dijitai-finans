@@ -323,6 +323,8 @@ model Journal {
   rentPeriod         String?
   /// Maaş ödemesinin ait olduğu ay (YYYY-AA); personel + dönem için tek geçerli kayıt
   salaryPeriod       String?
+  /// Kredi taksit ödemesi; taksit başına tek geçerli kayıt
+  loanInstallmentId  String?       @db.Uuid
   transferId       String?   @db.Uuid
   importRowId      String?   @db.Uuid
   leaseId          String?   @db.Uuid
@@ -721,4 +723,39 @@ model DocumentContent {
   data       Bytes
 
   @@map("document_content")
+}
+
+/// Kredi (işletme borçlu). Anapara faaliyet sonucuna girmez; faiz gider olarak yazılır. Yalnız TRY.
+model Loan {
+  id                    String   @id @default(uuid()) @db.Uuid
+  tenantId              String   @db.Uuid
+  businessId            String   @db.Uuid
+  name                  String
+  lender                String
+  principal             Decimal  @db.Decimal(18, 2)
+  currency              String   @default("TRY")
+  startDate             DateTime @db.Date
+  disbursementJournalId String?  @db.Uuid
+  note                  String?
+  active                Boolean  @default(true)
+  createdById           String?  @db.Uuid
+  createdAt             DateTime @default(now())
+
+  @@unique([tenantId, id])
+  @@map("loan")
+}
+
+/// Taksit planı (bankanın ödeme planından girilir)
+model LoanInstallment {
+  id        String   @id @default(uuid()) @db.Uuid
+  tenantId  String   @db.Uuid
+  loanId    String   @db.Uuid
+  no        Int
+  dueDate   DateTime @db.Date
+  principal Decimal  @db.Decimal(18, 2)
+  interest  Decimal  @db.Decimal(18, 2)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, loanId, no], map: "loan_installment_no_key")
+  @@map("loan_installment")
 }

@@ -355,3 +355,41 @@ export function salaryPaid(p: Dim & { date: string; moneyAccount: { key: string;
   if (d.gt(0)) lines.push({ accountKey: 'ADVANCE', kind: 'ADVANCE', businessId: p.businessId, branchId: p.branchId, amount: d.neg().toFixed(2), category: 'Avans kesintisi' });
   return { type: 'EXPENSE', date: p.date, lines };
 }
+
+/** Kredi kullanımı: banka/kasa girişi, kredi borcu (LOAN). Gelir değildir. */
+export function loanDisbursement(p: Dim & { date: string; moneyAccount: { key: string; kind: 'CASH' | 'BANK' }; amount: MoneyInput }): JournalDraft {
+  const a = pos(p.amount);
+  return {
+    type: 'LOAN_DISBURSEMENT',
+    date: p.date,
+    lines: [
+      { accountKey: p.moneyAccount.key, kind: p.moneyAccount.kind, businessId: p.businessId, branchId: p.branchId, amount: a.toFixed(2) },
+      { accountKey: 'LOAN', kind: 'LOAN', businessId: p.businessId, branchId: p.branchId, amount: a.neg().toFixed(2), category: 'Kredi anaparası' },
+    ],
+  };
+}
+
+/** Kredi taksiti: anapara borcu azaltır (sonuca girmez), faiz faaliyet gideri; hesaptan toplam çıkar */
+export function loanInstallmentPaid(p: Dim & { date: string; moneyAccount: { key: string; kind: 'CASH' | 'BANK' }; principal: MoneyInput; interest: MoneyInput }): JournalDraft {
+  const pr = money(p.principal);
+  const it = money(p.interest);
+  if (pr.lt(0) || it.lt(0) || pr.plus(it).lte(0)) throw new Error('Taksit tutarı sıfırdan büyük olmalı');
+  const lines: LineDraft[] = [];
+  if (pr.gt(0)) lines.push({ accountKey: 'LOAN', kind: 'LOAN', businessId: p.businessId, branchId: p.branchId, amount: pr.toFixed(2), category: 'Kredi anaparası' });
+  if (it.gt(0)) lines.push({ accountKey: 'OPEX', kind: 'OPEX', businessId: p.businessId, branchId: p.branchId, amount: it.toFixed(2), category: 'Kredi faizi' });
+  lines.push({ accountKey: p.moneyAccount.key, kind: p.moneyAccount.kind, businessId: p.businessId, branchId: p.branchId, amount: pr.plus(it).neg().toFixed(2) });
+  return { type: 'LOAN_PAYMENT', date: p.date, lines };
+}
+
+/** Sisteme sonradan girilen, devam eden kredinin kalan anaparası: açılış kaydı (gelir ve nakit hareketi değildir) */
+export function loanOpening(p: { businessId: string; date: string; amount: MoneyInput }): JournalDraft {
+  const a = pos(p.amount);
+  return {
+    type: 'OPENING',
+    date: p.date,
+    lines: [
+      { accountKey: 'OPENING_EQUITY', kind: 'OPENING_EQUITY', businessId: p.businessId, amount: a.toFixed(2) },
+      { accountKey: 'LOAN', kind: 'LOAN', businessId: p.businessId, amount: a.neg().toFixed(2), category: 'Kredi anaparası (açılış)' },
+    ],
+  };
+}

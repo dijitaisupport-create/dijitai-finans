@@ -31,7 +31,7 @@ export const pct = (p: string | null | undefined) => (p === null || p === undefi
 export const TYPE_LABEL: Record<string, string> = {
   SALE: 'Satış', CREDIT_SALE: 'Vadeli satış', RETURN: 'İade/indirim', EXPENSE: 'Gider', EXPENSE_ACCRUAL: 'Vadeli gider', COST: 'Maliyet', COST_ACCRUAL: 'Vadeli maliyet', PAYMENT: 'Borç ödemesi',
   RENT_ACCRUAL: 'Kira tahakkuku', COLLECTION: 'Tahsilat', TRANSFER: 'Hesaplar arası transfer', INTERCO_TRANSFER: 'İşletmeler arası transfer', OPENING: 'Açılış bakiyesi',
-  POS_SETTLEMENT: 'POS banka geçişi', CASH_COUNT_DIFF: 'Kasa sayım farkı', REVERSAL: 'Ters kayıt', EMPLOYEE_ADVANCE: 'Personel avansı', ADVANCE_REPAYMENT: 'Avans iadesi',
+  POS_SETTLEMENT: 'POS banka geçişi', CASH_COUNT_DIFF: 'Kasa sayım farkı', REVERSAL: 'Ters kayıt', EMPLOYEE_ADVANCE: 'Personel avansı', ADVANCE_REPAYMENT: 'Avans iadesi', LOAN_DISBURSEMENT: 'Kredi kullanımı', LOAN_PAYMENT: 'Kredi taksiti',
 };
 export const KIND_LABEL: Record<string, string> = {
   CASH: 'Kasa', BANK: 'Banka', POS_PENDING: 'Bekleyen POS', BLOCKED: 'Bloke', RECEIVABLE: 'Alacak', PAYABLE: 'Borç', INTERCO: 'Grup içi cari', LOAN: 'Kredi', ADVANCE: 'Personel avansı',
@@ -41,5 +41,5 @@ export const ROLE_LABEL: Record<string, string> = { CENTER_ADMIN: 'Merkez yönet
 export const REVIEW_LABEL: Record<string, string> = {
   CASH_COUNT_DIFF: 'Kasa sayım farkı', INTERCO_UNVERIFIED: 'Doğrulanmamış grup içi transfer', IMPORT_ERRORS: 'Aktarım hatası', INTERCO_STOCK: 'İşletmeler arası sevk',
   POS_UNSETTLED: 'Bankaya geçmemiş POS', INTERCO_MISMATCH: 'Grup içi fark', SOURCE_STALE: 'Güncel olmayan kaynak',
-  RENT_OVERDUE: 'Geciken kira', RENT_NOT_ACCRUED: 'Tahakkuk edilmemiş kira', EXPENSE_OVERDUE: 'Girilmemiş masraf', EINVOICE_PENDING: 'Bekleyen e-Fatura',
+  RENT_OVERDUE: 'Geciken kira', RENT_NOT_ACCRUED: 'Tahakkuk edilmemiş kira', EXPENSE_OVERDUE: 'Girilmemiş masraf', EINVOICE_PENDING: 'Bekleyen e-Fatura', LOAN_OVERDUE: 'Geciken kredi taksiti',
 };

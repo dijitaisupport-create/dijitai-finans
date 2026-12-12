@@ -7,6 +7,7 @@ import { Auth, CenterStaff } from '../auth/decorators';
 import { AuthContext, canSeeBusiness, hasPermission, inScope, scopeFilter } from '../auth/context';
 import { openLines } from '../counterparties/counterparties.controller';
 import { leaseAccruals } from '../leases/leases.controller';
+import { loanPlans } from '../loans/loans.controller';
 
 const HORIZONS = [7, 30, 90];
 const SOURCE_LABEL: Record<string, string> = {
@@ -16,6 +17,7 @@ const SOURCE_LABEL: Record<string, string> = {
   RENT: 'Kira (tahakkuk edilmemiş ay, KDV hariç)',
   EXPENSE_CARD: 'Masraf kartı (kaydedilmemiş)',
   SALARY: 'Maaşlar (ödenmemiş ay)',
+  LOAN: 'Kredi taksiti (anapara + faiz)',
 };
 
 interface Item extends core.ForecastItem { businessId: string; label: string }
@@ -66,6 +68,14 @@ export class ForecastController {
         const sign = kind === 'RECEIVABLE' ? 1 : -1;
         const q2 = core.openQueue(g.map((l) => ({ date: fmtDate(l.date)!, dueDate: fmtDate(l.dueDate), amount: new core.Decimal(l.amount).mul(sign).toString() })), today);
         for (const it of q2.items) items.push({ date: it.due, amount: it.rest.mul(sign).toString(), certainty: 'FIRM', source: kind, businessId, label: SOURCE_LABEL[kind] });
+      }
+
+      // Kredi taksitleri: ödenmemiş taksitler vade tarihinde kesin çıkış
+      const loans = (await tx.loan.findMany({ where: { active: true } })).filter((l) => bizOk(l.businessId));
+      const plans = await loanPlans(tx, loans.map((l) => l.id), today);
+      for (const l of loans) for (const i of plans.get(l.id) ?? []) {
+        if (i.status === 'PAID') continue;
+        items.push({ date: i.dueDate, amount: i.principal.plus(i.interest).neg().toString(), certainty: 'FIRM', source: 'LOAN', businessId: l.businessId, label: `${SOURCE_LABEL.LOAN} · ${l.name} ${i.no}. taksit` });
       }
 
       // Kira: ufuktaki ayların henüz tahakkuk edilmemiş kiraları (tahakkuk edilmiş olanlar zaten alacakta)

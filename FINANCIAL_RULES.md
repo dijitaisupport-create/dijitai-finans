@@ -141,6 +141,12 @@ Bakiye göstergelerinde faaliyet filtresi uygulanmaz (nakit faaliyete bölünmez
 - Tutarı değişken masraf kartı ve maaş (izin yoksa) tahmine katılmaz, sıfır yazılmaz, "Tahmine katılmayan" olarak bildirilir.
 - Vadesi bugünden önce olan açık kalemler projeksiyona katılmaz; "vadesi geçmiş" olarak ayrı gösterilir. En düşük nokta kesin + tahmini günlük kümülatif bakiyedir. Tahmin hiçbir kayıt üretmez.
 
+## 4i. Krediler
+- Kredi tanımı merkez yöneticisinde; taksit planı bankanın ödeme planından girilir ve anapara toplamı kredi tutarına eşit olmalıdır. Yalnız TRY.
+- Yeni kredi: seçilen banka/kasa hesabına giriş + kredi borcu (LOAN). Gelir değildir, faaliyet sonucuna girmez. Devam eden kredi: kalan anapara açılış kaydı (LOAN ↔ açılış karşılığı); nakit hareketi yoktur.
+- Taksit ödemesi: anapara kredi borcunu azaltır (sonuca girmez), faiz "Kredi faizi" faaliyet gideri; hesaptan toplam çıkar. Bir taksit için tek geçerli ödeme (veritabanı tekil indeksi); yanlışsa ters kayıt ve yeniden ödeme. Taksit krediyi kullanan işletmenin hesabından ödenir.
+- Kalan anapara = ödenmemiş taksitlerin anapara toplamı (anlık bakiye). Ödenmemiş taksitler nakit tahminine vade tarihinde kesin çıkış olarak, vadesi geçenler kontrol listesine ve ay kapanışına girer.
+
 ## 5. Merkez ve dağıtım
 
 - Şube zorunlu değildir. Şubesiz satırlar `allocation` alanıyla **CENTER** (gerçekten merkeze ait) veya **UNALLOCATED** (henüz dağıtılmamış) olarak işaretlenir ve panelde ayrı satırlarda görünür.

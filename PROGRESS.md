@@ -174,3 +174,8 @@ Geliştirme veritabanı: `pnpm --filter @dijitai-finans/api db:reset-dev` (yaln�
 - core: employeeAdvance, advanceRepayment, salaryPaid (kesintili maaş). API: POST /personel/:id/avans, /avans-iade, GET /personel/:id/avanslar, maaşta `deduction`; liste açık avansı (bordro izniyle) döner. Web: Personel ekranında Avans ver / Avans iadesi, maaş penceresinde avans kesintisi ve hesaptan çıkacak tutar.
 - Testler: core 58/58, API 60/60, Playwright 46/46, lint temiz. Yayında değil (migration yok; LedgerKind ADVANCE zaten vardı).
 - Sıradaki: kredi ve bütçe (paket 5 kalanı).
+
+### 2026-12-12 — Krediler
+- Migration `20261213010000_loans` (loan, loan_installment, journal.loanInstallmentId + tekil kısmi indeks, değişmezlik tetikleyicisi genişletildi, RLS). core: loanDisbursement, loanInstallmentPaid, loanOpening. API: GET/POST /krediler, GET /krediler/:id, POST /krediler/:id/taksit/:no/ode. Taksitler nakit tahmini (LOAN, kesin), ay kapanışı ve kontrol listesine (LOAN_OVERDUE) bağlandı. Web: İşlemler › Krediler (eşit taksit oluşturucu, satır düzenleme, anapara toplam denetimi, taksit ödeme). MoneyInput'a erişilebilir ad (label) eklendi.
+- Testler: core 59/59, API 61/61, Playwright 48/48, lint temiz. Yayında değil; yeni migration var.
+- Sıradaki: bütçe.

@@ -30,6 +30,8 @@ export interface PostMeta {
   rentPeriod?: string | null;
   /** Maaş ödemesinin ait olduğu ay (YYYY-AA) */
   salaryPeriod?: string | null;
+  /** Kredi taksiti (ödeme kaydı) */
+  loanInstallmentId?: string | null;
   /** Kapsam kontrolünü sistem işlemleri için atla (ör. seed) */
   system?: boolean;
 }
@@ -111,6 +113,7 @@ export class LedgerService {
         recurringPeriod: meta.recurringExpenseId ? (meta.recurringPeriod ?? null) : null,
         rentPeriod: meta.leaseId && draft.type === 'RENT_ACCRUAL' ? (meta.rentPeriod ?? null) : null,
         salaryPeriod: meta.employeeId ? (meta.salaryPeriod ?? null) : null,
+        loanInstallmentId: meta.loanInstallmentId ?? null,
         createdById: ctx.userId || null,
       },
       select: { id: true },

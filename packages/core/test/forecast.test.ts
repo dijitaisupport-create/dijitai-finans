@@ -53,3 +53,18 @@ describe('Personel avansı ve kesinti', () => {
     expect(full.lines.some((l) => l.kind === 'CASH')).toBe(false);
   });
 });
+
+import { loanDisbursement, loanInstallmentPaid } from '../src';
+describe('Kredi', () => {
+  const acc = { key: 'banka', kind: 'BANK' as const };
+  it('kredi kullanımı gelir değildir; taksitte yalnız faiz gider olur', () => {
+    const d = loanDisbursement({ businessId: 'A', date: '2026-12-01', moneyAccount: acc, amount: '100000' });
+    assertBalanced(d);
+    expect(d.lines.some((l) => l.kind === 'REVENUE')).toBe(false);
+    const t = loanInstallmentPaid({ businessId: 'A', date: '2027-01-01', moneyAccount: acc, principal: '8000', interest: '2500' });
+    assertBalanced(t);
+    expect(t.lines.find((l) => l.kind === 'OPEX')).toMatchObject({ amount: '2500.00', category: 'Kredi faizi' });
+    expect(t.lines.find((l) => l.kind === 'LOAN')!.amount).toBe('8000.00');
+    expect(t.lines.find((l) => l.kind === 'BANK')!.amount).toBe('-10500.00');
+  });
+});

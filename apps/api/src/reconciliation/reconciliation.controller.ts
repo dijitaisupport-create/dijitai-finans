@@ -6,6 +6,7 @@ import { DomainError } from '../common/errors';
 import { dateOf, fmtDate, isoDate, uuid } from '../common/validate';
 import { Auth, CenterStaff } from '../auth/decorators';
 import { AuthContext, canSeeBusiness, inScope, scopeFilter } from '../auth/context';
+import { loanPlans } from '../loans/loans.controller';
 import { leaseAccruals } from '../leases/leases.controller';
 import { LedgerService } from '../ledger/ledger.service';
 import { accountBalance } from '../accounts/accounts.controller';
@@ -116,6 +117,10 @@ export class ReconciliationController {
       // e-Fatura: 3 günden uzun süredir bekleyen
       const pendingInv = await tx.eInvoice.groupBy({ by: ['businessId'], where: { status: 'PENDING', createdAt: { lt: new Date(Date.now() - 3 * 86400000) } }, _count: { _all: true }, _sum: { payable: true } });
       const invoiceChecks: Check[] = pendingInv.filter((g) => canSeeBusiness(ctx.scope, g.businessId)).map((g) => ({ kind: 'EINVOICE_PENDING', title: `${g._count._all} e-Fatura 3 günden uzun süredir onay bekliyor`, amount: g._sum.payable?.toFixed(2) ?? null, businessId: g.businessId, href: '/e-fatura' }));
+      // Kredi: vadesi geçmiş ödenmemiş taksitler
+      const loans = (await tx.loan.findMany({ where: { active: true } })).filter((l) => canSeeBusiness(ctx.scope, l.businessId));
+      const plans = await loanPlans(tx, loans.map((l) => l.id), today);
+      const loanChecks: Check[] = loans.flatMap((l) => (plans.get(l.id) ?? []).filter((i) => i.status === 'OVERDUE').map((i) => ({ kind: 'LOAN_OVERDUE', title: `${l.name}: ${i.no}. taksit ödenmedi (vade ${i.dueDate})`, amount: i.principal.plus(i.interest).toFixed(2), businessId: l.businessId, href: '/krediler' })));
       return {
         items: items
           .filter((i) => !i.businessId || inScope(ctx.scope, i.businessId, i.branchId))
@@ -127,6 +132,7 @@ export class ReconciliationController {
           ...rentChecks,
           ...expenseChecks,
           ...invoiceChecks,
+          ...loanChecks,
         ],
         assignees: users,
       };

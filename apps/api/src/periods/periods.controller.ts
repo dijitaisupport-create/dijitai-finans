@@ -6,6 +6,7 @@ import { DomainError } from '../common/errors';
 import { fmtDate, month, uuid } from '../common/validate';
 import { missingDocuments } from '../documents/documents.controller';
 import { leaseAccruals } from '../leases/leases.controller';
+import { loanPlans } from '../loans/loans.controller';
 import { Auth, CenterStaff, Roles, RequirePermission } from '../auth/decorators';
 import { AuthContext, canSeeBusiness, hasPermission, inScope } from '../auth/context';
 
@@ -74,6 +75,8 @@ export class PeriodsController {
       const einv = await tx.eInvoice.groupBy({ by: ['businessId'], where: { status: 'PENDING', businessId: { in: ids }, issueDate: { lte: new Date(to) } }, _count: { _all: true } });
       const transfers = await tx.transfer.findMany({ where: { verificationStatus: 'UNVERIFIED', date: { gte: new Date(from), lte: new Date(to) }, OR: [{ fromBusinessId: { in: ids } }, { toBusinessId: { in: ids } }] }, select: { fromBusinessId: true, toBusinessId: true } });
       const sources = await tx.dataSource.findMany({ where: { businessId: { in: ids } } });
+      const loans = await tx.loan.findMany({ where: { active: true, businessId: { in: ids } } });
+      const plans = await loanPlans(tx, loans.map((l) => l.id), today);
 
       return {
         month: m,
@@ -103,6 +106,7 @@ export class PeriodsController {
             { key: 'EXPENSE_CARDS', label: 'Kaydedilmemiş masraf kartı', count: openCards.length, href: '/masraf-kartlari' },
             { key: 'EINVOICE', label: 'Onay bekleyen e-Fatura', count: einv.find((g) => g.businessId === id)?._count._all ?? 0, href: '/e-fatura' },
             { key: 'TRANSFERS', label: 'Doğrulanmamış para transferi', count: transfers.filter((t) => t.fromBusinessId === id || t.toBusinessId === id).length, href: '/transferler' },
+            { key: 'LOAN', label: 'Ödenmemiş kredi taksiti (ay sonuna kadar vadeli)', count: loans.filter((l) => l.businessId === id).flatMap((l) => plans.get(l.id) ?? []).filter((i) => i.status !== 'PAID' && i.dueDate <= lastDay).length, href: '/krediler' },
             { key: 'SOURCES', label: 'Ay sonuna kadar verisi gelmemiş kaynak', count: staleSources.length, href: '/aktarim', detail: staleSources.map((s) => s.name) },
           ];
           return {
