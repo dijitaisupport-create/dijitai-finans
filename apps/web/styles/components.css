@@ -221,3 +221,8 @@ html[data-saving] button[type='submit'], html[data-saving] .dj-btn[data-variant=
 .dj-tabs a, .dj-tabs a:visited { flex: 0 0 auto; padding: var(--dj-space-2) var(--dj-space-3); min-height: 44px; display: flex; align-items: center; color: var(--dj-text-secondary); font-weight: var(--dj-weight-medium); border-bottom: 3px solid transparent; margin-bottom: -1px; white-space: nowrap; }
 .dj-tabs a:hover { color: var(--dj-text); text-decoration: none; background: var(--dj-surface-2); }
 .dj-tabs a[aria-current='page'] { color: var(--dj-text); border-bottom-color: var(--dj-brand); }
+
+/* Aktarım ön izlemesi: satır türü seçimi ve öneri gerekçesi */
+.dj-rowtype { min-width: 220px; }
+.dj-rowtype select { width: 100%; min-height: 40px; }
+.dj-rowtype-reason { font-size: 12px; margin-top: 4px; line-height: 1.4; max-width: 320px; }

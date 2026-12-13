@@ -210,6 +210,13 @@ Geliştirme veritabanı: `pnpm --filter @dijitai-finans/api db:reset-dev` (yaln�
 - Testler: API 68/68 (yeni `test/corrections.test.ts`), e2e 66/66 (yeni `e2e/duzeltmeler.spec.ts`), lint temiz.
 - Paket 4 tamam (gün sonu, grup içi, sorumlu atama, düzeltme geçmişi, dönem kapanışı). Sıradaki: paket 6 kalanı (depo/sevk/reçete/fire; Depo Operasyon ile sınır kararı kullanıcıda) veya paket 7 (kaynak gösteren öneriler, günlük yönetici özeti).
 
+### 2026-12-13 — Banka ekstresinde satır bazında tür
+- Kullanıcı ilk gerçek ekstreyi yüklemeden önce: satır başına tür (tahsilat, satış, borç ödemesi, gider + kalem, aktarma). Migration `20261214010000_import_row_classification` (import_row postAs/postCategory/postReason/postSource + CHECK; tüm müşterilere "Banka masrafı ve komisyon" OPEX kalemi). Yayın bekliyor.
+- Çekirdek `suggestRowClass` (packages/core/src/import.ts) açıklamaya göre öneri; API `PUT /api/aktarim/:id/satirlar` (import izni, yalnız ön izleme, yön ve kalem denetimi, denetim kaydı `import.classify`); onay satır türünü kullanır, SKIP satırı `SKIPPED` olur.
+- Web ön izleme: Tür sütunu (satır başına seçim, öneri/uyarı gerekçesi), onay kutularıyla toplu uygulama, Aktarılmayan sayısı.
+- Test: core 68/68, API 71/71 (yeni test/import-classify.test.ts), e2e 76/76 (yeni e2e/aktarim-satir.spec.ts, masaüstü + mobil), lint temiz.
+- Açık: POS geçişini aktarımdan doğrudan "POS geçişi" olarak kapatma seçeneği (şimdilik uyarı + Gün sonu ekranı).
+
 ### 2026-12-12 — Günlük yönetici özeti
 - API `GET /api/gunluk-ozet` (src/brief): panel, gün sonu, kontrol listesi, nakit tahmini, yaşlandırma, ay kapanışı, eksik belge ve grup içi uçlarını kendi kapsamında çağırır (sıralı, havuzu tüketmemek için); kurala dayalı konular (önem, neden, önerilen adım, kaynak, bağlantı) ve rakamlardan kurulan kısa özet. Migration yok.
 - Web `/gunluk-ozet` (Genel bakış menüsünde ilk sırada): Kısaca, Rakamlar (KpiTile, kaynak kayıtlara bağlantı), Bugün ilgilenilecekler.

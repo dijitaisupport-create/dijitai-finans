@@ -9,15 +9,26 @@ import { accName, useMeta } from '@/components/shell/meta';
 
 interface Detail {
   id: string; fileName: string; fileSha256: string; sourceLabel: string; status: string; moneyAccountId: string; headers: string[]; mapping: Record<string, string>; fields: string[];
-  counts: { rows: number; valid: number; errors: number; duplicates: number; posted: number };
+  counts: { rows: number; valid: number; errors: number; duplicates: number; posted: number; skipped: number };
   range: { from: string; to: string } | null;
-  rows: { id: string; rowNumber: number; date: string | null; amount: string | null; description: string | null; reference: string | null; category: string | null; counterpartyName: string | null; counterpartyMatched: boolean; status: string; errors: string[]; journalId: string | null }[];
+  rows: { id: string; rowNumber: number; date: string | null; amount: string | null; description: string | null; reference: string | null; category: string | null; counterpartyName: string | null; counterpartyMatched: boolean; status: string; errors: string[]; journalId: string | null; postAs: PostAs | null; postCategory: string | null; postReason: string | null; postSource: 'SUGGESTED' | 'USER' | null }[];
+  categories: string[];
   mappingHistory: { at: string; mapping: Record<string, string> }[];
   sheetName: string | null; headerRow: number; templateId: string | null;
   counterparty: { named: number; matched: number; unmatched: number };
 }
 const FIELD_LABEL: Record<string, string> = { date: 'Tarih', amount: 'Tutar', direction: 'Yön (borç/alacak)', description: 'Açıklama', reference: 'Referans / dekont no', category: 'Kategori', counterparty: 'Cari (müşteri/tedarikçi) adı', branch: 'Şube', activity: 'Faaliyet' };
 const REQUIRED = ['date', 'amount'];
+type PostAs = 'COLLECTION' | 'SALE' | 'PAYABLE_PAYMENT' | 'EXPENSE' | 'SKIP';
+const POST_LABEL: Record<PostAs, string> = { COLLECTION: 'Alacak tahsilatı', SALE: 'Satış geliri', PAYABLE_PAYMENT: 'Borç ödemesi', EXPENSE: 'Gider', SKIP: 'Aktarma (başka ekrandan girildi)' };
+/** Seçim değeri: "" genel ayar, "EXPENSE|Elektrik" gider + kalem */
+const encode = (postAs: PostAs | null, cat: string | null) => (postAs ? (postAs === 'EXPENSE' ? `EXPENSE|${cat}` : postAs) : '');
+const decode = (v: string): { postAs: PostAs | null; category?: string } => {
+  if (!v) return { postAs: null };
+  const [k, c] = v.split('|');
+  return k === 'EXPENSE' ? { postAs: 'EXPENSE', category: c } : { postAs: k as PostAs };
+};
+const postText = (postAs: PostAs | null, cat: string | null) => (postAs === 'EXPENSE' ? `Gider · ${cat}` : postAs ? POST_LABEL[postAs] : null);
 
 export default function ImportDetail({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
@@ -27,7 +38,14 @@ export default function ImportDetail({ params }: { params: Promise<{ id: string 
   const [draft, setMapping] = useState<Record<string, string> | null>(null);
   const [inflowAs, setInflow] = useState<'COLLECTION' | 'SALE'>('COLLECTION');
   const [outflowAs, setOutflow] = useState<'PAYABLE_PAYMENT' | 'EXPENSE'>('PAYABLE_PAYMENT');
-  const [result, setResult] = useState<{ posted: number; duplicates: number; errors: number } | null>(null);
+  const [result, setResult] = useState<{ posted: number; duplicates: number; errors: number; skipped?: number } | null>(null);
+  const [picked, setPicked] = useState<string[]>([]);
+  const [bulk, setBulk] = useState('');
+  const classify = useSubmit(async (rowIds: string[], value: string) => {
+    await api(`/aktarim/${id}/satirlar`, { method: 'PUT', json: { rowIds, ...decode(value) } });
+    await d.reload();
+    return true;
+  });
   const prior = typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('onceki') === '1';
   const [confirmEl, confirm] = useConfirm();
   const mapping = draft ?? d.data?.mapping ?? {};
@@ -37,7 +55,7 @@ export default function ImportDetail({ params }: { params: Promise<{ id: string 
     await d.reload();
   });
   const commit = useSubmit(async () => {
-    const r = await api<{ posted: number; duplicates: number; errors: number }>(`/aktarim/${id}/onayla`, { method: 'POST', json: { inflowAs, outflowAs } });
+    const r = await api<{ posted: number; duplicates: number; errors: number; skipped?: number }>(`/aktarim/${id}/onayla`, { method: 'POST', json: { inflowAs, outflowAs } });
     setResult(r);
     await d.reload();
   });
@@ -61,6 +79,18 @@ export default function ImportDetail({ params }: { params: Promise<{ id: string 
   const dirty = JSON.stringify(mapping) !== JSON.stringify(b.mapping);
   const tplLabel = b.templateId ? templates.data?.find((t) => t.id === b.templateId)?.name : null;
   const hasCp = !!b.mapping.counterparty;
+  const inflowLabel = inflowAs === 'SALE' ? 'Satış geliri' : 'Alacak tahsilatı';
+  const outflowLabel = outflowAs === 'EXPENSE' ? 'Gider' : 'Borç ödemesi';
+  const validRows = b.rows.filter((r) => r.status === 'VALID');
+  const typeOptions = (dir: 'in' | 'out' | 'any') => (
+    <>
+      {dir !== 'out' ? <><option value="COLLECTION">Alacak tahsilatı</option><option value="SALE">Satış geliri</option></> : null}
+      {dir !== 'in' ? <><option value="PAYABLE_PAYMENT">Borç ödemesi</option>{b.categories.map((c) => <option key={c} value={`EXPENSE|${c}`}>Gider · {c}</option>)}</> : null}
+      <option value="SKIP">{POST_LABEL.SKIP}</option>
+    </>
+  );
+  const suggested = validRows.filter((r) => r.postSource === 'SUGGESTED' && r.postAs).length;
+  const warned = validRows.filter((r) => r.postSource === 'SUGGESTED' && !r.postAs).length;
   return (
     <>
       <PageHeader title={b.fileName} description={`${b.sourceLabel} · ${accName(meta, b.moneyAccountId)}${b.range ? ` · ${date(b.range.from)} – ${date(b.range.to)}` : ''}${b.sheetName ? ` · Sayfa: ${b.sheetName}` : ''}${b.headerRow > 1 ? ` · Başlık ${b.headerRow}. satırda` : ''}`} actions={<Link className="dj-btn" href="/aktarim">← Aktarımlar</Link>} />
@@ -68,9 +98,9 @@ export default function ImportDetail({ params }: { params: Promise<{ id: string 
         {prior ? <Alert tone="warning" title="Bu dosya bu hesaba daha önce aktarılmış">Daha önce işlenen satırlar “mükerrer” olarak işaretlenir ve tekrar kaydedilmez.</Alert> : null}
         {autoTpl && tplLabel && preview ? <Alert tone="info" title={`“${tplLabel}” şablonu uygulandı`}>Dosyanın başlıkları bu kayıtlı şablonla aynı olduğu için sütun eşlemesi şablondan alındı. Gerekirse aşağıdan değiştirebilirsiniz.</Alert> : null}
         {hasCp && b.counterparty.unmatched > 0 ? <Alert tone="warning" title={`${b.counterparty.unmatched} satırdaki cari adı Cariler listesinde yok`} action={<Link className="dj-btn" data-size="sm" href="/cariler">Carileri aç</Link>}>Bu satırlar aktarılır ama cari atanmamış borç/alacak olarak ayrı görünür. Önce cariyi aynı adla ekleyip eşlemeyi yeniden uygularsanız satırlar cariye bağlanır.</Alert> : null}
-        {result ? <Alert tone="good" title={`${result.posted} hareket kaydedildi`}>{result.duplicates} mükerrer satır atlandı, {result.errors} hatalı satır aktarılmadı{result.errors ? ' ve inceleme kuyruğuna eklendi' : ''}.</Alert> : null}
+        {result ? <Alert tone="good" title={`${result.posted} hareket kaydedildi`}>{result.duplicates} mükerrer satır atlandı, {result.errors} hatalı satır aktarılmadı{result.errors ? ' ve inceleme kuyruğuna eklendi' : ''}.{result.skipped ? ` ${result.skipped} satır “Aktarma” seçildiği için kaydedilmedi.` : ''}</Alert> : null}
         <div className="grid-kpi">
-          {[['Toplam satır', b.counts.rows], ['Geçerli', b.counts.valid], ['Mükerrer', b.counts.duplicates], ['Hatalı', b.counts.errors], ['Kaydedilen', b.counts.posted]].map(([l, v]) => (
+          {[['Toplam satır', b.counts.rows], ['Geçerli', b.counts.valid], ['Mükerrer', b.counts.duplicates], ['Hatalı', b.counts.errors], ['Kaydedilen', b.counts.posted], ...(b.counts.skipped ? [['Aktarılmayan', b.counts.skipped]] : [])].map(([l, v]) => (
             <div className="dj-kpi" key={l as string}><div className="dj-kpi-label">{l}</div><div className="dj-kpi-value">{v}</div></div>
           ))}
         </div>
@@ -100,21 +130,32 @@ export default function ImportDetail({ params }: { params: Promise<{ id: string 
             {tplSaved ? <Alert tone="good" title={tplSaved.updated ? `“${tplSaved.name}” şablonu güncellendi` : `“${tplSaved.name}” şablonu kaydedildi`}>Başlıkları aynı olan sonraki dosyalarda bu eşleme kendiliğinden uygulanır.</Alert> : null}
           </Card>
         ) : null}
-        <Card title={preview ? '2. Ön izleme' : 'Satırlar'} actions={<div className="row">
+        <Card title={preview ? '2. Ön izleme ve satır türü' : 'Satırlar'} subtitle={preview ? `Her satırın nasıl kaydedileceğini “Tür” sütunundan seçin. Boş bırakılan satır 3. adımdaki genel ayarla kaydedilir.${suggested ? ` Açıklamaya göre ${suggested} satıra öneri yapıldı.` : ''}${warned ? ` ${warned} satırda uyarı var.` : ''}` : undefined} actions={<div className="row">
           <select aria-label="Satır durumu filtresi" className="dj-btn" value={status} onChange={(e) => setStatus(e.target.value)}>
-            <option value="">Tüm satırlar</option><option value="VALID">Geçerli</option><option value="ERROR">Hatalı</option><option value="DUPLICATE">Mükerrer</option><option value="POSTED">Kaydedilen</option>
+            <option value="">Tüm satırlar</option><option value="VALID">Geçerli</option><option value="ERROR">Hatalı</option><option value="DUPLICATE">Mükerrer</option><option value="POSTED">Kaydedilen</option><option value="SKIPPED">Aktarılmayan</option>
           </select>
           {b.counts.errors ? <a className="dj-btn" data-size="sm" href={`/api/aktarim/${id}/hata-raporu`}>Hatalı satır raporunu indir</a> : null}
         </div>}>
-          <div className="dj-table-wrap" style={{ maxHeight: 460 }}>
+          {preview && validRows.length ? (
+            <form className="row" style={{ flexWrap: 'wrap', gap: 8, alignItems: 'flex-end', marginBottom: 12 }} onSubmit={async (e) => { e.preventDefault(); if (await classify.run(picked, bulk)) { setPicked([]); } }}>
+              <Field label={`Seçili ${picked.length} satır için tür`} hint="Girişlere tahsilat/satış, çıkışlara borç ödemesi/gider seçilebilir">
+                {(fid) => <select id={fid} value={bulk} onChange={(e) => setBulk(e.target.value)}><option value="">Genel ayara döndür</option>{typeOptions('any')}</select>}
+              </Field>
+              <Button type="submit" busy={classify.busy} disabled={!picked.length}>Seçili satırlara uygula</Button>
+              {picked.length ? <Button type="button" variant="ghost" onClick={() => setPicked([])}>Seçimi temizle</Button> : null}
+            </form>
+          ) : null}
+          {classify.error ? <Alert tone="critical" title="Satır türü kaydedilemedi">{classify.error.message}</Alert> : null}
+          <div className="dj-table-wrap" style={{ maxHeight: 520 }}>
             <table className="dj-table">
-              <thead><tr><th>Satır</th><th>Durum</th><th>Tarih</th><th>Referans</th><th>Açıklama</th>{hasCp ? <th>Cari</th> : null}<th className="num">Tutar</th></tr></thead>
+              <thead><tr>{preview ? <th><input type="checkbox" aria-label="Tüm geçerli satırları seç" checked={!!validRows.length && picked.length === validRows.length} onChange={(e) => setPicked(e.target.checked ? validRows.map((r) => r.id) : [])} /></th> : null}<th>Satır</th><th>Durum</th><th>Tarih</th><th>Referans</th><th>Açıklama</th>{hasCp ? <th>Cari</th> : null}<th className="num">Tutar</th><th>Tür</th></tr></thead>
               <tbody>
                 {b.rows.map((r) => (
                   <tr key={r.id}>
+                    {preview ? <td>{r.status === 'VALID' ? <input type="checkbox" aria-label={`${r.rowNumber}. satırı seç`} checked={picked.includes(r.id)} onChange={(e) => setPicked(e.target.checked ? [...picked, r.id] : picked.filter((x) => x !== r.id))} /> : null}</td> : null}
                     <td>{r.rowNumber}</td>
                     <td>
-                      {r.status === 'VALID' ? <StatusBadge tone="info">Geçerli</StatusBadge> : r.status === 'POSTED' ? <StatusBadge tone="good">Kaydedildi</StatusBadge> : r.status === 'DUPLICATE' ? <StatusBadge tone="neutral">Mükerrer</StatusBadge> : <StatusBadge tone="critical">Hatalı</StatusBadge>}
+                      {r.status === 'VALID' ? <StatusBadge tone="info">Geçerli</StatusBadge> : r.status === 'POSTED' ? <StatusBadge tone="good">Kaydedildi</StatusBadge> : r.status === 'DUPLICATE' ? <StatusBadge tone="neutral">Mükerrer</StatusBadge> : r.status === 'SKIPPED' ? <StatusBadge tone="neutral">Aktarılmadı</StatusBadge> : <StatusBadge tone="critical">Hatalı</StatusBadge>}
                       {r.errors.length ? <div className="dj-error" style={{ color: 'var(--dj-critical)', fontSize: 12 }}>{r.errors.join(' · ')}</div> : null}
                     </td>
                     <td>{date(r.date)}</td>
@@ -122,6 +163,16 @@ export default function ImportDetail({ params }: { params: Promise<{ id: string 
                     <td>{r.description ?? '—'}</td>
                     {hasCp ? <td>{r.counterpartyName ? <>{r.counterpartyName} {r.counterpartyMatched ? <StatusBadge tone="good">Eşleşti</StatusBadge> : <StatusBadge tone="warning">Listede yok</StatusBadge>}</> : '—'}</td> : null}
                     <td className="num"><Money value={r.amount} /></td>
+                    <td className="dj-rowtype">
+                      {preview && r.status === 'VALID' ? (
+                        <select aria-label={`${r.rowNumber}. satırın türü`} value={encode(r.postAs, r.postCategory)} disabled={classify.busy} onChange={(e) => void classify.run([r.id], e.target.value)}>
+                          <option value="">Genel ayar ({Number(r.amount) > 0 ? inflowLabel : outflowLabel})</option>
+                          {typeOptions(Number(r.amount) > 0 ? 'in' : 'out')}
+                        </select>
+                      ) : (postText(r.postAs, r.postCategory) ?? (r.status === 'POSTED' ? <span className="muted">Genel ayar</span> : '—'))}
+                      {r.postSource === 'SUGGESTED' && r.postReason && (preview || r.status === 'POSTED') ? <div className="dj-rowtype-reason"><StatusBadge tone={r.postAs ? 'info' : 'warning'}>{r.postAs ? 'Öneri' : 'Kontrol edin'}</StatusBadge> {r.postReason}</div> : null}
+                      {r.postSource === 'USER' && preview ? <div className="dj-rowtype-reason muted">Siz seçtiniz</div> : null}
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -130,15 +181,15 @@ export default function ImportDetail({ params }: { params: Promise<{ id: string 
           <p className="muted" style={{ fontSize: 12 }}>İlk 500 satır gösterilir. Dosya özeti (SHA-256): <code style={{ overflowWrap: 'anywhere' }}>{b.fileSha256}</code></p>
         </Card>
         {preview ? (
-          <Card title="3. Onayla ve aktar" subtitle="Banka/kasa hareketi nakit tarafını kaydeder. Satış ve giderler genellikle kendi kaynağından (Luca/Genresman, kasa) gelir; ikinci kez gelir veya gider yaratmamak için varsayılan seçimleri koruyun.">
+          <Card title="3. Onayla ve aktar" subtitle="Banka/kasa hareketi nakit tarafını kaydeder. Aşağıdaki genel ayar, türü seçilmemiş satırlara uygulanır. Satış ve giderler genellikle kendi kaynağından (Luca/Genresman, kasa, masraf kartı) gelir; ikinci kez gelir veya gider yaratmamak için varsayılanı koruyun, istisnaları satır türüyle seçin.">
             <div className="dj-form">
               <Field label="Giriş (+) satırları">{(fid) => <select id={fid} value={inflowAs} onChange={(e) => setInflow(e.target.value as typeof inflowAs)}><option value="COLLECTION">Alacak tahsilatı (gelir yaratmaz)</option><option value="SALE">Satış geliri (başka kaynakta yoksa)</option></select>}</Field>
-              <Field label="Çıkış (−) satırları">{(fid) => <select id={fid} value={outflowAs} onChange={(e) => setOutflow(e.target.value as typeof outflowAs)}><option value="PAYABLE_PAYMENT">Borç ödemesi (gider yaratmaz)</option><option value="EXPENSE">Gider (kategori sütunundan)</option></select>}</Field>
+              <Field label="Çıkış (−) satırları">{(fid) => <select id={fid} value={outflowAs} onChange={(e) => setOutflow(e.target.value as typeof outflowAs)}><option value="PAYABLE_PAYMENT">Borç ödemesi (gider yaratmaz)</option><option value="EXPENSE">Gider (kategori sütunundan, yoksa Diğer gider)</option></select>}</Field>
             </div>
             {commit.error ? <Alert tone="critical" title="Aktarım tamamlanamadı">{commit.error.message}</Alert> : null}
             <div className="row" style={{ marginTop: 12 }}>
               <Button variant="primary" busy={commit.busy} disabled={!b.counts.valid || dirty} onClick={async () => {
-                if (await confirm({ title: `${b.counts.valid} satırı aktar`, confirmLabel: `${b.counts.valid} satırı aktar`, message: <p style={{ margin: 0 }}>{b.counts.valid} geçerli satır <strong>{accName(meta, b.moneyAccountId)}</strong> hesabına kesin hareket olarak işlenecek. {b.counts.errors ? `${b.counts.errors} hatalı satır aktarılmaz.` : ''} {b.counts.duplicates ? `${b.counts.duplicates} mükerrer satır atlanır.` : ''}</p>, undo: 'Kesinleşen hareket silinmez. Yanlış satır, hareket ayrıntısından gerekçeli ters kayıtla düzeltilir. Dosya tekrar yüklenirse mükerrer kayıt oluşmaz.' })) void commit.run();
+                if (await confirm({ title: `${b.counts.valid} satırı aktar`, confirmLabel: `${b.counts.valid} satırı aktar`, message: <p style={{ margin: 0 }}>{b.counts.valid} geçerli satır <strong>{accName(meta, b.moneyAccountId)}</strong> hesabına kesin hareket olarak işlenecek. {b.counts.errors ? `${b.counts.errors} hatalı satır aktarılmaz.` : ''} {b.counts.duplicates ? `${b.counts.duplicates} mükerrer satır atlanır.` : ''} {b.counts.skipped ? `${b.counts.skipped} satır “Aktarma” seçildiği için kaydedilmez.` : ''}</p>, undo: 'Kesinleşen hareket silinmez. Yanlış satır, hareket ayrıntısından gerekçeli ters kayıtla düzeltilir. Dosya tekrar yüklenirse mükerrer kayıt oluşmaz.' })) void commit.run();
               }}>{b.counts.valid} satırı aktar</Button>
               <Button variant="ghost" busy={cancel.busy} onClick={async () => {
                 if (await confirm({ title: 'Aktarımı iptal et', confirmLabel: 'Aktarımı iptal et', danger: true, message: <p style={{ margin: 0 }}>Bu ön izleme kapatılır, hiçbir finansal hareket oluşmaz.</p>, undo: 'İptal edilen aktarım silinmez, geçmişte kalır. Aynı dosyayı yeniden yükleyerek baştan başlayabilirsiniz.' })) void cancel.run();

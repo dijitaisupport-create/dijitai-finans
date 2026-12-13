@@ -479,6 +479,14 @@ model ImportRow {
   /// VALID | ERROR | DUPLICATE | POSTED
   status      String
   journalId   String?     @db.Uuid
+  /// Satır bazında tür (COLLECTION | SALE | PAYABLE_PAYMENT | EXPENSE); boşsa aktarımın genel ayarı
+  postAs       String?
+  /// postAs = EXPENSE ise gider kalemi (yönetilen listeden)
+  postCategory String?
+  /// Önerinin gerekçesi (ör. açıklamada "komisyon" geçiyor)
+  postReason   String?
+  /// SUGGESTED | USER
+  postSource   String?
   batch       ImportBatch @relation(fields: [tenantId, batchId], references: [tenantId, id], onDelete: Cascade)
 
   @@index([tenantId, batchId])

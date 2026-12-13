@@ -240,3 +240,65 @@ export function parseCsv(text: string, headerRow?: number): { headers: string[];
   const t = tableFromRows(rows, headerRow ? headerRow - 1 : detectHeaderRow(rows));
   return t as { headers: string[]; records: Record<string, string>[]; rowNumbers: number[]; headerRow: number };
 }
+
+export type RowPostAs = 'COLLECTION' | 'SALE' | 'PAYABLE_PAYMENT' | 'EXPENSE' | 'SKIP';
+export interface RowSuggestion {
+  /** Önerilen tür; null ise genel ayar kullanılır, yalnız uyarı vardır */
+  postAs: RowPostAs | null;
+  category: string | null;
+  reason: string;
+}
+
+/** Banka açıklamaları çoğu zaman büyük harf ve Türkçe karaktersizdir: karşılaştırma için sadeleştir */
+function fold(s: string): string {
+  return s
+    .toLocaleLowerCase('tr-TR')
+    .replace(/ı/g, 'i').replace(/ş/g, 's').replace(/ğ/g, 'g').replace(/ü/g, 'u').replace(/ö/g, 'o').replace(/ç/g, 'c')
+    .normalize('NFKD').replace(/[̀-ͯ]/g, '')
+    .replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+const OUT_RULES: { re: RegExp; category: string; word: string }[] = [
+  { re: /\b(komisyon\w*|masraf\w*|bsmv|hesap isletim\w*|kart aidat\w*|eft ucret\w*|havale ucret\w*|fast ucret\w*)\b/, category: 'Banka masrafı ve komisyon', word: 'banka masrafı/komisyon' },
+  { re: /\b(elektrik|enerjisa|ck enerji|aydem|gediz elektrik|bedas|ayedas|uedas|tedas)\b/, category: 'Elektrik', word: 'elektrik' },
+  { re: /\b(su idaresi|iski|aski|izsu|buski|su faturasi)\b/, category: 'Su', word: 'su' },
+  { re: /\b(dogalgaz|dogal gaz|igdas|baskentgaz|enerya|izmirgaz)\b/, category: 'Doğalgaz', word: 'doğalgaz' },
+  { re: /\b(turk telekom|turkcell|vodafone|superonline|ttnet|internet)\b/, category: 'İnternet ve telefon', word: 'internet/telefon' },
+];
+/** Gider sayılmaması gereken ödemeler: öneri yapılmaz, uyarılır */
+const NOT_EXPENSE = /\b(kdv|muhtasar|stopaj|sgk|ssk|kredi taksit\w*|kredi odeme\w*|maas\w*)\b/;
+
+/**
+ * Banka/kasa satırı için tür önerisi. Kullanıcı önizlemede değiştirebilir; öneri hiçbir zaman otomatik
+ * birleştirme veya yeni kayıt sebebi değildir. Cari eşleşmesi anahtar kelimeden önce gelir (faturası girilmiş
+ * tedarikçiye ödeme gider değil borç ödemesidir).
+ */
+export function suggestRowClass(p: { amount: string | null; description?: string | null; reference?: string | null; counterpartyMatched: boolean; categories: string[]; cardCategories?: string[] }): RowSuggestion | null {
+  if (!p.amount) return null;
+  const out = Number(p.amount) < 0;
+  const text = fold(`${p.description ?? ''} ${p.reference ?? ''}`);
+  if (/\b(virman|hesaplar arasi|kendi hesab\w*)\b/.test(text)) {
+    return { postAs: null, category: null, reason: 'Açıklamada virman geçiyor: firmalar arasıysa aktardıktan sonra Grup içi işlemler ekranında eşleştirin.' };
+  }
+  if (p.counterpartyMatched) {
+    return out
+      ? { postAs: 'PAYABLE_PAYMENT', category: null, reason: 'Cari eşleşti: tedarikçiye borç ödemesi (gider faturadan gelir, ikinci kez yazılmaz).' }
+      : { postAs: 'COLLECTION', category: null, reason: 'Cari eşleşti: müşteriden alacak tahsilatı.' };
+  }
+  if (out) {
+    const ne = text.match(NOT_EXPENSE);
+    if (ne) return { postAs: null, category: null, reason: `Açıklamada “${ne[1]}” geçiyor: vergi, SGK, kredi veya maaş ödemesi gider olarak yazılmamalı; ilgili ekrandan girilmeli veya muhasebeciyle kontrol edilmeli.` };
+    for (const r of OUT_RULES) {
+      const m = text.match(r.re);
+      if (m && p.cardCategories?.includes(r.category)) {
+        return { postAs: null, category: null, reason: `Açıklamada “${m[1]}” geçiyor ve ${r.category} için masraf kartı var: ödemeyi kartta kaydettiyseniz bu satırı “Aktarma” yapın, kaydetmediyseniz ${r.category} gideri seçin. İkisi birden gideri iki kez düşer.` };
+      }
+      if (m && p.categories.includes(r.category)) return { postAs: 'EXPENSE', category: r.category, reason: `Açıklamada “${m[1]}” geçiyor: ${r.word} gideri olabilir.${r.category === 'Banka masrafı ve komisyon' ? '' : " Faturası e-Fatura'dan borç olarak girildiyse borç ödemesi seçin."}` };
+    }
+    return null;
+  }
+  if (/\b(pos|uye isyeri|kredi karti|toplu blokesiz|blokeli)\b/.test(text)) {
+    return { postAs: null, category: null, reason: 'POS geçişi olabilir: kart satışları bankaya geçince Gün sonu ekranından POS geçişi olarak kaydedilmeli; tahsilat olarak aktarmak POS bakiyesini açık bırakır.' };
+  }
+  return null;
+}

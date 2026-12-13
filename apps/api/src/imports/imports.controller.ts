@@ -4,7 +4,7 @@ import type { Response } from 'express';
 import { z } from 'zod';
 import ExcelJS from 'exceljs';
 import * as core from '@dijitai-finans/core';
-import { detectHeaderRow, fileDigest, IMPORT_FIELDS, normalizeName, parseCsvRows, parseRows, suggestMapping, tableFromRows } from '@dijitai-finans/core/import';
+import { detectHeaderRow, fileDigest, IMPORT_FIELDS, normalizeName, parseCsvRows, parseRows, suggestMapping, suggestRowClass, tableFromRows } from '@dijitai-finans/core/import';
 import { PrismaService, Tx } from '../common/prisma.service';
 import { DomainError } from '../common/errors';
 import { dateOf, fmtDate, uuid } from '../common/validate';
@@ -18,6 +18,14 @@ const CommitDto = z.object({
   outflowAs: z.enum(['PAYABLE_PAYMENT', 'EXPENSE']).default('PAYABLE_PAYMENT'),
   defaultExpenseCategory: z.string().trim().min(2).max(60).default('Diğer gider'),
   activityId: uuid.optional(),
+});
+/** SKIP: satır aktarılmaz (ödeme masraf kartı, kira veya personel ekranından zaten girildi) */
+const POST_AS = ['COLLECTION', 'SALE', 'PAYABLE_PAYMENT', 'EXPENSE', 'SKIP'] as const;
+const RowClassDto = z.object({
+  rowIds: z.array(uuid).min(1).max(500),
+  /** null: aktarımın genel ayarına dön */
+  postAs: z.enum(POST_AS).nullable(),
+  category: z.string().trim().min(2).max(60).optional(),
 });
 const SOURCES = ['Banka ekstresi', 'Kasa defteri', 'Luca dışa aktarımı', 'Genresman dışa aktarımı', 'e-Fatura listesi', 'Diğer'] as const;
 
@@ -216,6 +224,9 @@ export class ImportsController {
     const existing = new Set((await tx.importedFingerprint.findMany({ where: { moneyAccountId: batch.moneyAccountId, fingerprint: { in: parsed.map((p) => p.fingerprint) } }, select: { fingerprint: true } })).map((x) => x.fingerprint));
     const cps = mapping.counterparty ? await tx.counterparty.findMany({ where: { active: true }, select: { id: true, name: true } }) : [];
     const cpByName = new Map(cps.map((c) => [normalizeName(c.name), c.id]));
+    const categories = (await tx.expenseCategory.findMany({ where: { active: true, kind: 'OPEX' }, select: { name: true } })).map((c) => c.name);
+    const cardCatIds = (await tx.recurringExpense.findMany({ where: { active: true, businessId: batch.businessId }, select: { categoryId: true } })).map((c) => c.categoryId);
+    const cardCategories = cardCatIds.length ? (await tx.expenseCategory.findMany({ where: { id: { in: cardCatIds } }, select: { name: true } })).map((c) => c.name) : [];
     let valid = 0, errors = 0, dup = 0;
     for (let i = 0; i < batch.rows.length; i++) {
       const p = parsed[i];
@@ -224,9 +235,17 @@ export class ImportsController {
       if (status === 'VALID') valid++;
       else if (status === 'ERROR') errors++;
       else dup++;
+      const counterpartyId = p.counterparty ? (cpByName.get(normalizeName(p.counterparty)) ?? null) : null;
       await tx.importRow.update({
         where: { id: batch.rows[i].id },
-        data: { date: p.date ? dateOf(p.date) : null, amount: p.amount, description: p.description?.slice(0, 300) ?? null, reference: p.reference?.slice(0, 100) ?? null, category: p.category?.slice(0, 60) ?? null, counterpartyName: p.counterparty?.slice(0, 120) ?? null, counterpartyId: p.counterparty ? (cpByName.get(normalizeName(p.counterparty)) ?? null) : null, fingerprint: p.fingerprint, errors: errs, status },
+        data: {
+          date: p.date ? dateOf(p.date) : null, amount: p.amount, description: p.description?.slice(0, 300) ?? null, reference: p.reference?.slice(0, 100) ?? null, category: p.category?.slice(0, 60) ?? null, counterpartyName: p.counterparty?.slice(0, 120) ?? null, counterpartyId, fingerprint: p.fingerprint, errors: errs, status,
+          // Kullanıcının seçimi korunur; diğer satırlarda öneri yeniden hesaplanır
+          ...(batch.rows[i].postSource === 'USER' ? {} : (() => {
+            const sg = status === 'VALID' ? suggestRowClass({ amount: p.amount, description: p.description, reference: p.reference, counterpartyMatched: !!counterpartyId, categories, cardCategories }) : null;
+            return { postAs: sg?.postAs ?? null, postCategory: sg?.category ?? null, postReason: sg?.reason ?? null, postSource: sg ? 'SUGGESTED' : null };
+          })()),
+        },
       });
     }
     await tx.importBatch.update({ where: { id: batchId }, data: { rowCount: batch.rows.length, validCount: valid, errorCount: errors, duplicateCount: dup } });
@@ -245,7 +264,7 @@ export class ImportsController {
       return {
         id: b.id, fileName: b.fileName, fileSha256: b.fileSha256, sourceLabel: b.sourceLabel, status: b.status, moneyAccountId: b.moneyAccountId,
         headers: b.headers, mapping: b.mapping, fields: IMPORT_FIELDS,
-        counts: { rows: b.rowCount, valid: b.validCount, errors: b.errorCount, duplicates: b.duplicateCount, posted: b.postedCount },
+        counts: { rows: b.rowCount, valid: b.validCount, errors: b.errorCount, duplicates: b.duplicateCount, posted: b.postedCount, skipped: b.status === 'PREVIEW' ? await tx.importRow.count({ where: { batchId: id, status: 'VALID', postAs: 'SKIP' } }) : await tx.importRow.count({ where: { batchId: id, status: 'SKIPPED' } }) },
         range: dates.length ? { from: dates[0], to: dates[dates.length - 1] } : null,
         sheetName: b.sheetName, headerRow: b.headerRow, templateId: b.templateId,
         counterparty: await (async () => {
@@ -253,7 +272,8 @@ export class ImportsController {
           const matched = await tx.importRow.count({ where: { batchId: id, counterpartyId: { not: null } } });
           return { named, matched, unmatched: named - matched };
         })(),
-        rows: rows.map((r) => ({ id: r.id, rowNumber: r.rowNumber, date: fmtDate(r.date), amount: r.amount?.toFixed(2) ?? null, description: r.description, reference: r.reference, category: r.category, counterpartyName: r.counterpartyName, counterpartyMatched: !!r.counterpartyId, status: r.status, errors: r.errors, journalId: r.journalId })),
+        rows: rows.map((r) => ({ id: r.id, rowNumber: r.rowNumber, date: fmtDate(r.date), amount: r.amount?.toFixed(2) ?? null, description: r.description, reference: r.reference, category: r.category, counterpartyName: r.counterpartyName, counterpartyMatched: !!r.counterpartyId, status: r.status, errors: r.errors, journalId: r.journalId, postAs: r.postAs, postCategory: r.postCategory, postReason: r.postReason, postSource: r.postSource })),
+        categories: (await tx.expenseCategory.findMany({ where: { active: true, kind: 'OPEX' }, orderBy: { name: 'asc' }, select: { name: true } })).map((c) => c.name),
         mappingHistory: audit.filter((a) => a.action === 'import.mapping').map((a) => ({ at: a.createdAt, mapping: a.data })),
       };
     });
@@ -283,6 +303,42 @@ export class ImportsController {
   }
 
   /**
+   * Satır bazında tür: seçilen satırlar tahsilat/satış (giriş) veya borç ödemesi/gider (çıkış) olarak işaretlenir.
+   * Gider için kalem yönetilen listeden seçilir. null ile satır genel ayara döner. Yalnız ön izlemedeki aktarımda.
+   */
+  @CenterStaff()
+  @RequirePermission('import')
+  @Put(':id/satirlar')
+  classify(@Auth() ctx: AuthContext, @Param('id') id: string, @Body() body: unknown) {
+    uuid.parse(id);
+    const dto = RowClassDto.parse(body);
+    return this.db.tx(ctx, async (tx) => {
+      const b = await tx.importBatch.findUnique({ where: { id } });
+      if (!b || !inScope(ctx.scope, b.businessId)) throw new NotFoundException({ message: 'Aktarım bulunamadı', code: 'NOT_FOUND' });
+      if (b.status !== 'PREVIEW') throw new DomainError('Onaylanmış aktarımın satırları değiştirilemez', 'LOCKED');
+      const rows = await tx.importRow.findMany({ where: { batchId: id, id: { in: dto.rowIds } } });
+      if (rows.length !== new Set(dto.rowIds).size) throw new DomainError('Satırlardan bazıları bu aktarıma ait değil', 'INVALID_REFERENCE');
+      let category: string | null = null;
+      if (dto.postAs === 'EXPENSE') {
+        if (!dto.category) throw new DomainError('Gider için kalem seçin', 'CATEGORY_REQUIRED');
+        const c = await tx.expenseCategory.findFirst({ where: { active: true, kind: 'OPEX', name: dto.category } });
+        if (!c) throw new DomainError(`"${dto.category}" gider kalemleri listesinde yok`, 'UNKNOWN_CATEGORY');
+        category = c.name;
+      }
+      for (const r of rows) {
+        if (r.status !== 'VALID') throw new DomainError(`${r.rowNumber}. satır aktarılabilir değil (hatalı veya mükerrer)`, 'ROW_STATUS');
+        const inflow = core.money(r.amount!.toString()).gt(0);
+        if (dto.postAs && dto.postAs !== 'SKIP' && inflow !== (dto.postAs === 'COLLECTION' || dto.postAs === 'SALE')) {
+          throw new DomainError(`${r.rowNumber}. satır ${inflow ? 'giriş' : 'çıkış'}; ${inflow ? 'tahsilat veya satış' : 'borç ödemesi veya gider'} seçilebilir`, 'DIRECTION');
+        }
+      }
+      await tx.importRow.updateMany({ where: { id: { in: dto.rowIds } }, data: { postAs: dto.postAs, postCategory: category, postReason: null, postSource: 'USER' } });
+      await tx.auditLog.create({ data: { tenantId: ctx.tenantId, userId: ctx.userId, action: 'import.classify', entity: 'import_batch', entityId: id, data: { rows: dto.rowIds.length, postAs: dto.postAs, category } } });
+      return { updated: rows.length };
+    });
+  }
+
+  /**
    * Onaylı aktarım. Banka/kasa hareketi nakit tarafını kaydeder. Varsayılan olarak
    * girişler alacak tahsilatı, çıkışlar borç ödemesi sayılır; böylece satış/gider
    * kaynağından gelen gelir ikinci kez yaratılmaz. Mükerrer satır hiçbir koşulda tekrar işlenmez.
@@ -308,7 +364,8 @@ export class ImportsController {
         const cats = (await tx.expenseCategory.findMany({ where: { active: true, kind: 'OPEX' } }));
         const catOf = (raw: string | null) => (raw ? cats.find((c) => normalizeName(c.name) === normalizeName(raw))?.name : undefined) ?? defaultCat;
         const defaultCat = cats.find((c) => normalizeName(c.name) === normalizeName(opts.defaultExpenseCategory))?.name;
-        if (opts.outflowAs === 'EXPENSE' && !defaultCat) throw new DomainError(`Varsayılan gider kalemi "${opts.defaultExpenseCategory}" listede yok`, 'UNKNOWN_CATEGORY');
+        const kindOf = (r: (typeof rows)[number]) => (r.postAs as (typeof POST_AS)[number] | null) ?? (core.money(r.amount!.toString()).gt(0) ? opts.inflowAs : opts.outflowAs);
+        if (rows.some((r) => kindOf(r) === 'EXPENSE' && !r.postCategory) && !defaultCat) throw new DomainError(`Varsayılan gider kalemi "${opts.defaultExpenseCategory}" listede yok`, 'UNKNOWN_CATEGORY');
         const cpKinds = new Map((await tx.counterparty.findMany({ select: { id: true, kind: true } })).map((c) => [c.id, c.kind]));
         const cpFor = async (id: string | null, side: 'RECEIVABLE' | 'PAYABLE') => {
           if (!id) return null;
@@ -318,7 +375,7 @@ export class ImportsController {
           if (side === 'PAYABLE' && k === 'CUSTOMER') return null;
           return id;
         };
-        let posted = 0, dup = 0;
+        let posted = 0, dup = 0, skipped = 0;
         let maxDate: string | null = null;
         for (const r of rows) {
           const seen = await tx.importedFingerprint.findUnique({ where: { tenantId_moneyAccountId_fingerprint: { tenantId: ctx.tenantId, moneyAccountId: acc.id, fingerprint: r.fingerprint } } });
@@ -327,15 +384,22 @@ export class ImportsController {
             dup++;
             continue;
           }
+          const kind = kindOf(r);
+          if (kind === 'SKIP') {
+            // Parmak izi kaydedilmez: dosya yeniden yüklenirse satır yine sorulur
+            await tx.importRow.update({ where: { id: r.id }, data: { status: 'SKIPPED' } });
+            skipped++;
+            continue;
+          }
           const date = fmtDate(r.date)!;
           const amt = core.money(r.amount!.toString());
           const dim = { businessId: acc.businessId, branchId: acc.branchId, date };
           const draft = amt.gt(0)
-            ? opts.inflowAs === 'SALE'
+            ? kind === 'SALE'
               ? core.cashSale({ ...dim, activityId: opts.activityId, moneyAccount: m, amount: amt, category: 'Aktarılan satış' })
               : core.collection({ ...dim, moneyAccount: m, amount: amt })
-            : opts.outflowAs === 'EXPENSE'
-              ? core.expensePaid({ ...dim, moneyAccount: m, amount: amt.abs(), category: catOf(r.category)! })
+            : kind === 'EXPENSE'
+              ? core.expensePaid({ ...dim, moneyAccount: m, amount: amt.abs(), category: r.postCategory ?? catOf(r.category)! })
               : core.payablePayment({ ...dim, moneyAccount: m, amount: amt.abs() });
           const j = await this.ledger.post(tx, ctx, draft, { idempotencyKey: `import:${acc.id}:${r.fingerprint}`, memo: [r.reference, r.description].filter(Boolean).join(' · ').slice(0, 300), importRowId: r.id, allocation: 'UNALLOCATED', counterpartyId: await cpFor(r.counterpartyId, amt.gt(0) ? 'RECEIVABLE' : 'PAYABLE') });
           await tx.importedFingerprint.create({ data: { tenantId: ctx.tenantId, moneyAccountId: acc.id, fingerprint: r.fingerprint, journalId: j.id } });
@@ -343,7 +407,7 @@ export class ImportsController {
           posted++;
           if (!maxDate || date > maxDate) maxDate = date;
         }
-        await tx.importBatch.update({ where: { id }, data: { status: 'COMMITTED', committedAt: new Date(), postedCount: posted, duplicateCount: b.duplicateCount + dup, validCount: b.validCount - dup } });
+        await tx.importBatch.update({ where: { id }, data: { status: 'COMMITTED', committedAt: new Date(), postedCount: posted, duplicateCount: b.duplicateCount + dup, validCount: b.validCount - dup - skipped } });
         if (maxDate) {
           const kind = acc.kind === 'CASH' ? 'CASH' : 'BANK';
           const src = await tx.dataSource.findUnique({ where: { tenantId_businessId_kind: { tenantId: ctx.tenantId, businessId: acc.businessId, kind } } });
@@ -357,8 +421,8 @@ export class ImportsController {
         if (b.errorCount > 0) {
           await tx.reviewItem.create({ data: { tenantId: ctx.tenantId, businessId: acc.businessId, kind: 'IMPORT_ERRORS', title: `${b.fileName}: ${b.errorCount} satır aktarılamadı`, refType: 'import_batch', refId: id } });
         }
-        await tx.auditLog.create({ data: { tenantId: ctx.tenantId, userId: ctx.userId, action: 'import.commit', entity: 'import_batch', entityId: id, data: { posted, duplicates: dup, ...opts } } });
-        return { posted, duplicates: b.duplicateCount + dup, errors: b.errorCount };
+        await tx.auditLog.create({ data: { tenantId: ctx.tenantId, userId: ctx.userId, action: 'import.commit', entity: 'import_batch', entityId: id, data: { posted, duplicates: dup, skipped, ...opts } } });
+        return { posted, duplicates: b.duplicateCount + dup, errors: b.errorCount, skipped };
       },
       { timeoutMs: 120000 },
     );
