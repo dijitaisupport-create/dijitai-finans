@@ -487,6 +487,8 @@ model ImportRow {
   postReason   String?
   /// SUGGESTED | USER
   postSource   String?
+  /// postAs = TRANSFER ise karşı kasa/banka hesabı
+  postAccountId String? @db.Uuid
   batch       ImportBatch @relation(fields: [tenantId, batchId], references: [tenantId, id], onDelete: Cascade)
 
   @@index([tenantId, batchId])

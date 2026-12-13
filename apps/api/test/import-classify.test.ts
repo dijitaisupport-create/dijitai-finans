@@ -97,4 +97,38 @@ describe('Aktarımda satır bazında tür', () => {
     const p = await login(app, `patron@${t.slug}.test`);
     expect((await p.put(`/api/aktarim/${up.body.id}/satirlar`).send({ rowIds: [d.rows[0].id], postAs: 'SKIP' })).status).toBe(403);
   });
+
+  it('hesaplar arası transfer: karşı hesapla transfer kaydı; karşı hesabın ekstresinde aktarma önerilir; firmalar arası doğrulama bekler', async () => {
+    const t = await freshTenant('satirtur3');
+    const a = await login(app, `finans1@${t.slug}.test`);
+    const bank = accountId(t, 'Merkez Kafe Banka (TL)');
+    const kasa = accountId(t, 'KF-01 Kasa');
+    const otherBiz = t.accounts.find((x) => x.businessId !== t.businesses.A && x.kind === 'BANK')!.id;
+    const csv = 'Tarih;Açıklama;Tutar;Dekont No\n10.11.2026;VIRMAN KASAYA;-800,00;V-1\n11.11.2026;VIRMAN GRUP;-500,00;V-2\n';
+    const up = await a.post('/api/aktarim/onizleme').field('accountId', bank).attach('file', Buffer.from(csv, 'utf8'), 'virman.csv');
+    let d = (await a.get(`/api/aktarim/${up.body.id}`)).body;
+    const [r1, r2] = d.rows as Row[];
+    expect(r1.postReason).toContain('Hesaplar arası transfer');
+    expect((await a.put(`/api/aktarim/${up.body.id}/satirlar`).send({ rowIds: [r1.id], postAs: 'TRANSFER' })).body.code).toBe('ACCOUNT_REQUIRED');
+    expect((await a.put(`/api/aktarim/${up.body.id}/satirlar`).send({ rowIds: [r1.id], postAs: 'TRANSFER', accountId: bank })).body.code).toBe('SAME_ACCOUNT');
+    expect((await a.put(`/api/aktarim/${up.body.id}/satirlar`).send({ rowIds: [r1.id], postAs: 'TRANSFER', accountId: kasa })).status).toBe(200);
+    expect((await a.put(`/api/aktarim/${up.body.id}/satirlar`).send({ rowIds: [r2.id], postAs: 'TRANSFER', accountId: otherBiz })).status).toBe(200);
+    d = (await a.get(`/api/aktarim/${up.body.id}`)).body;
+    expect(d.rows[0]).toMatchObject({ postAs: 'TRANSFER', postAccountId: kasa, transferExists: false });
+    const cashBefore = (await a.get('/api/panel/kaynak?metric=availableCash&from=2026-11-01&to=2026-11-30')).body.total;
+    expect((await a.post(`/api/aktarim/${up.body.id}/onayla`).send({})).body.posted).toBe(2);
+    const list = (await a.get('/api/transferler')).body as { fromAccountId: string; toAccountId: string; amount: string; kind: string; verificationStatus: string }[];
+    expect(list.find((x) => x.toAccountId === kasa)).toMatchObject({ fromAccountId: bank, amount: '800.00', kind: 'INTERNAL', verificationStatus: 'VERIFIED' });
+    expect(list.find((x) => x.toAccountId === otherBiz)).toMatchObject({ kind: 'INTERCO', verificationStatus: 'UNVERIFIED' });
+    // Grup toplam nakdi değişmez (iç transfer + firmalar arası)
+    expect((await a.get('/api/panel/kaynak?metric=availableCash&from=2026-11-01&to=2026-11-30')).body.total).toBe(cashBefore);
+
+    // Kasanın kaydında aynı gün aynı tutarda giriş: aktarma önerilir
+    const csv2 = 'Tarih;Açıklama;Tutar;Dekont No\n10.11.2026;BANKADAN GELEN;800,00;K-1\n12.11.2026;BASKA GIRIS;800,00;K-2\n';
+    const up2 = await a.post('/api/aktarim/onizleme').field('accountId', kasa).attach('file', Buffer.from(csv2, 'utf8'), 'kasa.csv');
+    const d2 = (await a.get(`/api/aktarim/${up2.body.id}`)).body;
+    expect(d2.rows[0]).toMatchObject({ postAs: 'SKIP', postSource: 'SUGGESTED' });
+    expect(d2.rows[0].postReason).toContain('Merkez Kafe Banka');
+    expect(d2.rows[1].postAs).toBeNull();
+  });
 });

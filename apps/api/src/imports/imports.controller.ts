@@ -20,12 +20,14 @@ const CommitDto = z.object({
   activityId: uuid.optional(),
 });
 /** SKIP: satır aktarılmaz (ödeme masraf kartı, kira veya personel ekranından zaten girildi) */
-const POST_AS = ['COLLECTION', 'SALE', 'PAYABLE_PAYMENT', 'EXPENSE', 'SKIP'] as const;
+const POST_AS = ['COLLECTION', 'SALE', 'PAYABLE_PAYMENT', 'EXPENSE', 'TRANSFER', 'SKIP'] as const;
 const RowClassDto = z.object({
   rowIds: z.array(uuid).min(1).max(500),
   /** null: aktarımın genel ayarına dön */
   postAs: z.enum(POST_AS).nullable(),
   category: z.string().trim().min(2).max(60).optional(),
+  /** TRANSFER için karşı kasa/banka hesabı */
+  accountId: uuid.optional(),
 });
 const SOURCES = ['Banka ekstresi', 'Kasa defteri', 'Luca dışa aktarımı', 'Genresman dışa aktarımı', 'e-Fatura listesi', 'Diğer'] as const;
 
@@ -225,6 +227,9 @@ export class ImportsController {
     const cps = mapping.counterparty ? await tx.counterparty.findMany({ where: { active: true }, select: { id: true, name: true } }) : [];
     const cpByName = new Map(cps.map((c) => [normalizeName(c.name), c.id]));
     const categories = (await tx.expenseCategory.findMany({ where: { active: true, kind: 'OPEX' }, select: { name: true } })).map((c) => c.name);
+    const accNames = new Map((await tx.moneyAccount.findMany({ select: { id: true, name: true } })).map((x) => [x.id, x.name]));
+    const transfers = (await tx.transfer.findMany({ where: { OR: [{ fromAccountId: batch.moneyAccountId }, { toAccountId: batch.moneyAccountId }] }, select: { fromAccountId: true, toAccountId: true, amount: true, date: true } }))
+      .map((t) => ({ ...t, date: fmtDate(t.date)!, amount: t.amount.toFixed(2), otherName: accNames.get(t.fromAccountId === batch.moneyAccountId ? t.toAccountId : t.fromAccountId) ?? 'diğer hesap' }));
     const cardCatIds = (await tx.recurringExpense.findMany({ where: { active: true, businessId: batch.businessId }, select: { categoryId: true } })).map((c) => c.categoryId);
     const cardCategories = cardCatIds.length ? (await tx.expenseCategory.findMany({ where: { id: { in: cardCatIds } }, select: { name: true } })).map((c) => c.name) : [];
     let valid = 0, errors = 0, dup = 0;
@@ -242,8 +247,11 @@ export class ImportsController {
           date: p.date ? dateOf(p.date) : null, amount: p.amount, description: p.description?.slice(0, 300) ?? null, reference: p.reference?.slice(0, 100) ?? null, category: p.category?.slice(0, 60) ?? null, counterpartyName: p.counterparty?.slice(0, 120) ?? null, counterpartyId, fingerprint: p.fingerprint, errors: errs, status,
           // Kullanıcının seçimi korunur; diğer satırlarda öneri yeniden hesaplanır
           ...(batch.rows[i].postSource === 'USER' ? {} : (() => {
-            const sg = status === 'VALID' ? suggestRowClass({ amount: p.amount, description: p.description, reference: p.reference, counterpartyMatched: !!counterpartyId, categories, cardCategories }) : null;
-            return { postAs: sg?.postAs ?? null, postCategory: sg?.category ?? null, postReason: sg?.reason ?? null, postSource: sg ? 'SUGGESTED' : null };
+            let sg = status === 'VALID' ? suggestRowClass({ amount: p.amount, description: p.description, reference: p.reference, counterpartyMatched: !!counterpartyId, categories, cardCategories }) : null;
+            // Bu hesaba aynı gün aynı tutarda kayıtlı transfer (ör. karşı hesabın ekstresinden) varsa ikinci kez yazmamak için "aktarma" önerilir
+            const tr = status === 'VALID' && p.amount && p.date ? transfers.find((t) => t.date === p.date && t.amount === core.money(p.amount!).abs().toFixed(2) && (core.money(p.amount!).gt(0) ? t.toAccountId === batch.moneyAccountId : t.fromAccountId === batch.moneyAccountId)) : undefined;
+            if (tr) sg = { postAs: 'SKIP', category: null, reason: `Bu tarihte bu hesapla ${tr.otherName} arasında aynı tutarda transfer zaten kayıtlı. Aynı işlemse aktarmayın; farklı bir işlemse türünü değiştirin.` };
+            return { postAs: sg?.postAs ?? null, postCategory: sg?.category ?? null, postAccountId: null, postReason: sg?.reason ?? null, postSource: sg ? 'SUGGESTED' : null };
           })()),
         },
       });
@@ -259,6 +267,15 @@ export class ImportsController {
       const b = await tx.importBatch.findUnique({ where: { id } });
       if (!b || !inScope(ctx.scope, b.businessId)) throw new NotFoundException({ message: 'Aktarım bulunamadı', code: 'NOT_FOUND' });
       const rows = await tx.importRow.findMany({ where: { batchId: id, ...(status ? { status } : {}) }, orderBy: { rowNumber: 'asc' }, take: 500 });
+      // Transfer seçilen satırda aynı gün, aynı iki hesap ve tutarda kayıtlı transfer varsa uyarılır (birleştirme yapılmaz)
+      const transferExists = new Set<string>();
+      if (b.status === 'PREVIEW') {
+        for (const r of rows.filter((x) => x.status === 'VALID' && x.postAs === 'TRANSFER' && x.postAccountId && x.amount && x.date)) {
+          const out = core.money(r.amount!.toString()).lt(0);
+          const hit = await tx.transfer.findFirst({ where: { fromAccountId: out ? b.moneyAccountId : r.postAccountId!, toAccountId: out ? r.postAccountId! : b.moneyAccountId, amount: core.money(r.amount!.toString()).abs().toFixed(2), date: r.date! } });
+          if (hit) transferExists.add(r.id);
+        }
+      }
       const dates = rows.filter((r) => r.date).map((r) => fmtDate(r.date)!).sort();
       const audit = await tx.auditLog.findMany({ where: { entity: 'import_batch', entityId: id }, orderBy: { createdAt: 'asc' } });
       return {
@@ -272,7 +289,7 @@ export class ImportsController {
           const matched = await tx.importRow.count({ where: { batchId: id, counterpartyId: { not: null } } });
           return { named, matched, unmatched: named - matched };
         })(),
-        rows: rows.map((r) => ({ id: r.id, rowNumber: r.rowNumber, date: fmtDate(r.date), amount: r.amount?.toFixed(2) ?? null, description: r.description, reference: r.reference, category: r.category, counterpartyName: r.counterpartyName, counterpartyMatched: !!r.counterpartyId, status: r.status, errors: r.errors, journalId: r.journalId, postAs: r.postAs, postCategory: r.postCategory, postReason: r.postReason, postSource: r.postSource })),
+        rows: rows.map((r) => ({ id: r.id, rowNumber: r.rowNumber, date: fmtDate(r.date), amount: r.amount?.toFixed(2) ?? null, description: r.description, reference: r.reference, category: r.category, counterpartyName: r.counterpartyName, counterpartyMatched: !!r.counterpartyId, status: r.status, errors: r.errors, journalId: r.journalId, postAs: r.postAs, postCategory: r.postCategory, postAccountId: r.postAccountId, postReason: r.postReason, postSource: r.postSource, transferExists: transferExists.has(r.id) })),
         categories: (await tx.expenseCategory.findMany({ where: { active: true, kind: 'OPEX' }, orderBy: { name: 'asc' }, select: { name: true } })).map((c) => c.name),
         mappingHistory: audit.filter((a) => a.action === 'import.mapping').map((a) => ({ at: a.createdAt, mapping: a.data })),
       };
@@ -319,6 +336,16 @@ export class ImportsController {
       const rows = await tx.importRow.findMany({ where: { batchId: id, id: { in: dto.rowIds } } });
       if (rows.length !== new Set(dto.rowIds).size) throw new DomainError('Satırlardan bazıları bu aktarıma ait değil', 'INVALID_REFERENCE');
       let category: string | null = null;
+      let accountId: string | null = null;
+      if (dto.postAs === 'TRANSFER') {
+        if (!dto.accountId) throw new DomainError('Transfer için karşı hesabı seçin', 'ACCOUNT_REQUIRED');
+        const [own, other] = await Promise.all([tx.moneyAccount.findUnique({ where: { id: b.moneyAccountId } }), tx.moneyAccount.findUnique({ where: { id: dto.accountId } })]);
+        if (!other || (other.kind !== 'CASH' && other.kind !== 'BANK')) throw new DomainError('Karşı hesap kasa veya banka hesabı olmalı', 'ACCOUNT_KIND');
+        if (other.id === b.moneyAccountId) throw new DomainError('Karşı hesap ekstrenin hesabıyla aynı olamaz', 'SAME_ACCOUNT');
+        if (!inScope(ctx.scope, other.businessId, other.branchId)) throw new DomainError(`${other.name} hesabı kapsamınız dışında`, 'OUT_OF_SCOPE', 403);
+        if (own!.currency !== other.currency) throw new DomainError('Farklı para birimleri arasında doğrulanmış kur olmadan transfer yapılamaz', 'CURRENCY');
+        accountId = other.id;
+      }
       if (dto.postAs === 'EXPENSE') {
         if (!dto.category) throw new DomainError('Gider için kalem seçin', 'CATEGORY_REQUIRED');
         const c = await tx.expenseCategory.findFirst({ where: { active: true, kind: 'OPEX', name: dto.category } });
@@ -328,12 +355,12 @@ export class ImportsController {
       for (const r of rows) {
         if (r.status !== 'VALID') throw new DomainError(`${r.rowNumber}. satır aktarılabilir değil (hatalı veya mükerrer)`, 'ROW_STATUS');
         const inflow = core.money(r.amount!.toString()).gt(0);
-        if (dto.postAs && dto.postAs !== 'SKIP' && inflow !== (dto.postAs === 'COLLECTION' || dto.postAs === 'SALE')) {
+        if (dto.postAs && dto.postAs !== 'SKIP' && dto.postAs !== 'TRANSFER' && inflow !== (dto.postAs === 'COLLECTION' || dto.postAs === 'SALE')) {
           throw new DomainError(`${r.rowNumber}. satır ${inflow ? 'giriş' : 'çıkış'}; ${inflow ? 'tahsilat veya satış' : 'borç ödemesi veya gider'} seçilebilir`, 'DIRECTION');
         }
       }
-      await tx.importRow.updateMany({ where: { id: { in: dto.rowIds } }, data: { postAs: dto.postAs, postCategory: category, postReason: null, postSource: 'USER' } });
-      await tx.auditLog.create({ data: { tenantId: ctx.tenantId, userId: ctx.userId, action: 'import.classify', entity: 'import_batch', entityId: id, data: { rows: dto.rowIds.length, postAs: dto.postAs, category } } });
+      await tx.importRow.updateMany({ where: { id: { in: dto.rowIds } }, data: { postAs: dto.postAs, postCategory: category, postAccountId: accountId, postReason: null, postSource: 'USER' } });
+      await tx.auditLog.create({ data: { tenantId: ctx.tenantId, userId: ctx.userId, action: 'import.classify', entity: 'import_batch', entityId: id, data: { rows: dto.rowIds.length, postAs: dto.postAs, category, accountId } } });
       return { updated: rows.length };
     });
   }
@@ -385,6 +412,26 @@ export class ImportsController {
             continue;
           }
           const kind = kindOf(r);
+          if (kind === 'TRANSFER') {
+            const date = fmtDate(r.date)!;
+            const amt = core.money(r.amount!.toString());
+            const other = await tx.moneyAccount.findUniqueOrThrow({ where: { id: r.postAccountId! } });
+            const [from, to] = amt.lt(0) ? [acc, other] : [other, acc];
+            const interco = from.businessId !== to.businessId;
+            const t = await tx.transfer.create({ data: { tenantId: ctx.tenantId, kind: interco ? 'INTERCO' : 'INTERNAL', fromAccountId: from.id, toAccountId: to.id, fromBusinessId: from.businessId, toBusinessId: to.businessId, amount: amt.abs().toFixed(2), date: dateOf(date), purpose: interco ? 'Fon transferi' : from.kind !== to.kind ? 'Kasa-banka aktarımı' : 'Fon transferi', verificationStatus: interco ? 'UNVERIFIED' : 'VERIFIED', createdById: ctx.userId } });
+            const fromRef = { key: from.id, kind: from.kind as 'CASH' | 'BANK' };
+            const toRef = { key: to.id, kind: to.kind as 'CASH' | 'BANK' };
+            const draft = interco
+              ? core.intercoTransfer({ date, fromBusinessId: from.businessId, toBusinessId: to.businessId, from: fromRef, to: toRef, amount: amt.abs() })
+              : core.internalTransfer({ businessId: from.businessId, date, from: fromRef, to: toRef, amount: amt.abs(), branchId: from.branchId, toBranchId: to.branchId });
+            const j = await this.ledger.post(tx, ctx, draft, { idempotencyKey: `import:${acc.id}:${r.fingerprint}`, memo: [r.reference, r.description].filter(Boolean).join(' · ').slice(0, 300), importRowId: r.id, transferId: t.id });
+            if (interco) await tx.reviewItem.create({ data: { tenantId: ctx.tenantId, businessId: from.businessId, kind: 'INTERCO_UNVERIFIED', title: 'İşletmeler arası transfer doğrulanmadı: ekstreden aktarıldı', amount: amt.abs().toFixed(2), refType: 'transfer', refId: t.id } });
+            await tx.importedFingerprint.create({ data: { tenantId: ctx.tenantId, moneyAccountId: acc.id, fingerprint: r.fingerprint, journalId: j.id } });
+            await tx.importRow.update({ where: { id: r.id }, data: { status: 'POSTED', journalId: j.id } });
+            posted++;
+            if (!maxDate || date > maxDate) maxDate = date;
+            continue;
+          }
           if (kind === 'SKIP') {
             // Parmak izi kaydedilmez: dosya yeniden yüklenirse satır yine sorulur
             await tx.importRow.update({ where: { id: r.id }, data: { status: 'SKIPPED' } });

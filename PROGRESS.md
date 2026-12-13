@@ -215,6 +215,7 @@ Geliştirme veritabanı: `pnpm --filter @dijitai-finans/api db:reset-dev` (yaln�
 - Çekirdek `suggestRowClass` (packages/core/src/import.ts) açıklamaya göre öneri; API `PUT /api/aktarim/:id/satirlar` (import izni, yalnız ön izleme, yön ve kalem denetimi, denetim kaydı `import.classify`); onay satır türünü kullanır, SKIP satırı `SKIPPED` olur.
 - Web ön izleme: Tür sütunu (satır başına seçim, öneri/uyarı gerekçesi), onay kutularıyla toplu uygulama, Aktarılmayan sayısı.
 - Test: core 68/68, API 71/71 (yeni test/import-classify.test.ts), e2e 76/76 (yeni e2e/aktarim-satir.spec.ts, masaüstü + mobil), lint temiz.
+- Ek (aynı gece): satır türüne "Hesaplar arası transfer" + karşı hesap (migration `20261214030000_import_row_transfer`, import_row.postAccountId bileşik FK). Karşı ekstrede aynı transfer için Aktarma önerisi. Test: API 72/72, e2e 78/78.
 - Açık: POS geçişini aktarımdan doğrudan "POS geçişi" olarak kapatma seçeneği (şimdilik uyarı + Gün sonu ekranı).
 
 ### 2026-12-12 — Günlük yönetici özeti

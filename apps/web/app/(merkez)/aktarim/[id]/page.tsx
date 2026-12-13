@@ -5,13 +5,13 @@ import { api } from '@/lib/api';
 import { useApi, useSubmit } from '@/lib/hooks';
 import { date, dateTime } from '@/lib/format';
 import { Alert, Button, Card, ErrorState, Field, Loading, Money, PageHeader, StatusBadge, useConfirm } from '@/components/ui';
-import { accName, useMeta } from '@/components/shell/meta';
+import { accName, bizName, useMeta } from '@/components/shell/meta';
 
 interface Detail {
   id: string; fileName: string; fileSha256: string; sourceLabel: string; status: string; moneyAccountId: string; headers: string[]; mapping: Record<string, string>; fields: string[];
   counts: { rows: number; valid: number; errors: number; duplicates: number; posted: number; skipped: number };
   range: { from: string; to: string } | null;
-  rows: { id: string; rowNumber: number; date: string | null; amount: string | null; description: string | null; reference: string | null; category: string | null; counterpartyName: string | null; counterpartyMatched: boolean; status: string; errors: string[]; journalId: string | null; postAs: PostAs | null; postCategory: string | null; postReason: string | null; postSource: 'SUGGESTED' | 'USER' | null }[];
+  rows: { id: string; rowNumber: number; date: string | null; amount: string | null; description: string | null; reference: string | null; category: string | null; counterpartyName: string | null; counterpartyMatched: boolean; status: string; errors: string[]; journalId: string | null; postAs: PostAs | null; postCategory: string | null; postAccountId: string | null; transferExists: boolean; postReason: string | null; postSource: 'SUGGESTED' | 'USER' | null }[];
   categories: string[];
   mappingHistory: { at: string; mapping: Record<string, string> }[];
   sheetName: string | null; headerRow: number; templateId: string | null;
@@ -19,16 +19,16 @@ interface Detail {
 }
 const FIELD_LABEL: Record<string, string> = { date: 'Tarih', amount: 'Tutar', direction: 'Yön (borç/alacak)', description: 'Açıklama', reference: 'Referans / dekont no', category: 'Kategori', counterparty: 'Cari (müşteri/tedarikçi) adı', branch: 'Şube', activity: 'Faaliyet' };
 const REQUIRED = ['date', 'amount'];
-type PostAs = 'COLLECTION' | 'SALE' | 'PAYABLE_PAYMENT' | 'EXPENSE' | 'SKIP';
-const POST_LABEL: Record<PostAs, string> = { COLLECTION: 'Alacak tahsilatı', SALE: 'Satış geliri', PAYABLE_PAYMENT: 'Borç ödemesi', EXPENSE: 'Gider', SKIP: 'Aktarma (başka ekrandan girildi)' };
-/** Seçim değeri: "" genel ayar, "EXPENSE|Elektrik" gider + kalem */
-const encode = (postAs: PostAs | null, cat: string | null) => (postAs ? (postAs === 'EXPENSE' ? `EXPENSE|${cat}` : postAs) : '');
-const decode = (v: string): { postAs: PostAs | null; category?: string } => {
+type PostAs = 'COLLECTION' | 'SALE' | 'PAYABLE_PAYMENT' | 'EXPENSE' | 'TRANSFER' | 'SKIP';
+const POST_LABEL: Record<PostAs, string> = { COLLECTION: 'Alacak tahsilatı', SALE: 'Satış geliri', PAYABLE_PAYMENT: 'Borç ödemesi', EXPENSE: 'Gider', TRANSFER: 'Hesaplar arası transfer', SKIP: 'Aktarma (başka ekrandan girildi)' };
+/** Seçim değeri: "" genel ayar, "EXPENSE|Elektrik" gider + kalem, "TRANSFER|<hesap id>" karşı hesaba transfer */
+const encode = (r: { postAs: PostAs | null; postCategory: string | null; postAccountId: string | null }) =>
+  r.postAs === 'EXPENSE' ? `EXPENSE|${r.postCategory}` : r.postAs === 'TRANSFER' ? `TRANSFER|${r.postAccountId}` : (r.postAs ?? '');
+const decode = (v: string): { postAs: PostAs | null; category?: string; accountId?: string } => {
   if (!v) return { postAs: null };
   const [k, c] = v.split('|');
-  return k === 'EXPENSE' ? { postAs: 'EXPENSE', category: c } : { postAs: k as PostAs };
+  return k === 'EXPENSE' ? { postAs: 'EXPENSE', category: c } : k === 'TRANSFER' ? { postAs: 'TRANSFER', accountId: c } : { postAs: k as PostAs };
 };
-const postText = (postAs: PostAs | null, cat: string | null) => (postAs === 'EXPENSE' ? `Gider · ${cat}` : postAs ? POST_LABEL[postAs] : null);
 
 export default function ImportDetail({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
@@ -82,10 +82,15 @@ export default function ImportDetail({ params }: { params: Promise<{ id: string 
   const inflowLabel = inflowAs === 'SALE' ? 'Satış geliri' : 'Alacak tahsilatı';
   const outflowLabel = outflowAs === 'EXPENSE' ? 'Gider' : 'Borç ödemesi';
   const validRows = b.rows.filter((r) => r.status === 'VALID');
+  const own = meta.accounts.find((a) => a.id === b.moneyAccountId);
+  const transferTargets = meta.accounts.filter((a) => a.id !== b.moneyAccountId && (a.kind === 'CASH' || a.kind === 'BANK') && a.currency === (own?.currency ?? 'TRY'));
+  const postText = (r: { postAs: PostAs | null; postCategory: string | null; postAccountId: string | null }, amount: string | null) =>
+    r.postAs === 'EXPENSE' ? `Gider · ${r.postCategory}` : r.postAs === 'TRANSFER' ? `Transfer ${Number(amount) > 0 ? '←' : '→'} ${accName(meta, r.postAccountId)}` : r.postAs ? POST_LABEL[r.postAs] : null;
   const typeOptions = (dir: 'in' | 'out' | 'any') => (
     <>
-      {dir !== 'out' ? <><option value="COLLECTION">Alacak tahsilatı</option><option value="SALE">Satış geliri</option></> : null}
-      {dir !== 'in' ? <><option value="PAYABLE_PAYMENT">Borç ödemesi</option>{b.categories.map((c) => <option key={c} value={`EXPENSE|${c}`}>Gider · {c}</option>)}</> : null}
+      {dir !== 'out' ? <optgroup label="Giriş"><option value="COLLECTION">Alacak tahsilatı</option><option value="SALE">Satış geliri</option></optgroup> : null}
+      {dir !== 'in' ? <optgroup label="Çıkış"><option value="PAYABLE_PAYMENT">Borç ödemesi</option>{b.categories.map((c) => <option key={c} value={`EXPENSE|${c}`}>Gider · {c}</option>)}</optgroup> : null}
+      {transferTargets.length ? <optgroup label={dir === 'in' ? 'Hesaplar arası transfer (gelen)' : dir === 'out' ? 'Hesaplar arası transfer (giden)' : 'Hesaplar arası transfer'}>{transferTargets.map((a) => <option key={a.id} value={`TRANSFER|${a.id}`}>Transfer {dir === 'in' ? '←' : dir === 'out' ? '→' : '↔'} {a.name}{a.businessId !== own?.businessId ? ` (${bizName(meta, a.businessId)})` : ''}</option>)}</optgroup> : null}
       <option value="SKIP">{POST_LABEL.SKIP}</option>
     </>
   );
@@ -138,7 +143,7 @@ export default function ImportDetail({ params }: { params: Promise<{ id: string 
         </div>}>
           {preview && validRows.length ? (
             <form className="row" style={{ flexWrap: 'wrap', gap: 8, alignItems: 'flex-end', marginBottom: 12 }} onSubmit={async (e) => { e.preventDefault(); if (await classify.run(picked, bulk)) { setPicked([]); } }}>
-              <Field label={`Seçili ${picked.length} satır için tür`} hint="Girişlere tahsilat/satış, çıkışlara borç ödemesi/gider seçilebilir">
+              <Field label={`Seçili ${picked.length} satır için tür`} hint="Girişlere tahsilat/satış, çıkışlara borç ödemesi/gider seçilebilir; transfer ve aktarma ikisine de">
                 {(fid) => <select id={fid} value={bulk} onChange={(e) => setBulk(e.target.value)}><option value="">Genel ayara döndür</option>{typeOptions('any')}</select>}
               </Field>
               <Button type="submit" busy={classify.busy} disabled={!picked.length}>Seçili satırlara uygula</Button>
@@ -165,13 +170,14 @@ export default function ImportDetail({ params }: { params: Promise<{ id: string 
                     <td className="num"><Money value={r.amount} /></td>
                     <td className="dj-rowtype">
                       {preview && r.status === 'VALID' ? (
-                        <select aria-label={`${r.rowNumber}. satırın türü`} value={encode(r.postAs, r.postCategory)} disabled={classify.busy} onChange={(e) => void classify.run([r.id], e.target.value)}>
+                        <select aria-label={`${r.rowNumber}. satırın türü`} value={encode(r)} disabled={classify.busy} onChange={(e) => void classify.run([r.id], e.target.value)}>
                           <option value="">Genel ayar ({Number(r.amount) > 0 ? inflowLabel : outflowLabel})</option>
                           {typeOptions(Number(r.amount) > 0 ? 'in' : 'out')}
                         </select>
-                      ) : (postText(r.postAs, r.postCategory) ?? (r.status === 'POSTED' ? <span className="muted">Genel ayar</span> : '—'))}
+                      ) : (postText(r, r.amount) ?? (r.status === 'POSTED' ? <span className="muted">Genel ayar</span> : '—'))}
                       {r.postSource === 'SUGGESTED' && r.postReason && (preview || r.status === 'POSTED') ? <div className="dj-rowtype-reason"><StatusBadge tone={r.postAs ? 'info' : 'warning'}>{r.postAs ? 'Öneri' : 'Kontrol edin'}</StatusBadge> {r.postReason}</div> : null}
                       {r.postSource === 'USER' && preview ? <div className="dj-rowtype-reason muted">Siz seçtiniz</div> : null}
+                      {r.transferExists && preview ? <div className="dj-rowtype-reason"><StatusBadge tone="warning">Kontrol edin</StatusBadge> Bu gün bu iki hesap arasında aynı tutarda transfer zaten kayıtlı. Karşı hesabın ekstresinden geldiyse “Aktarma” seçin.</div> : null}
                     </td>
                   </tr>
                 ))}

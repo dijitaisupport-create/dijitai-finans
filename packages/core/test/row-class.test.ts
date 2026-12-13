@@ -18,7 +18,7 @@ describe('Aktarım satırı tür önerisi', () => {
     expect(s('-15000', 'KDV ODEMESI VERGI DAIRESI')).toMatchObject({ postAs: null });
     expect(s('-80000', 'MAAS ODEMESI ARALIK')).toMatchObject({ postAs: null });
     expect(s('9750', 'POS UYE ISYERI TOPLU ALACAK')).toMatchObject({ postAs: null });
-    expect(s('-20000', 'VIRMAN KENT OTOPARK')!.reason).toContain('Grup içi');
+    expect(s('-20000', 'VIRMAN KENT OTOPARK')!.reason).toContain('Hesaplar arası transfer');
   });
   it('masraf kartı olan kalemde gider önermez, iki kez düşme uyarısı verir', () => {
     const r = suggestRowClass({ amount: '-6500', description: 'ENERJISA FATURA', counterpartyMatched: false, categories: cats, cardCategories: ['Elektrik'] });

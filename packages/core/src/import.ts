@@ -278,7 +278,7 @@ export function suggestRowClass(p: { amount: string | null; description?: string
   const out = Number(p.amount) < 0;
   const text = fold(`${p.description ?? ''} ${p.reference ?? ''}`);
   if (/\b(virman|hesaplar arasi|kendi hesab\w*)\b/.test(text)) {
-    return { postAs: null, category: null, reason: 'Açıklamada virman geçiyor: firmalar arasıysa aktardıktan sonra Grup içi işlemler ekranında eşleştirin.' };
+    return { postAs: null, category: null, reason: 'Açıklamada virman geçiyor: kendi hesaplarınız arasındaysa “Hesaplar arası transfer” seçip karşı hesabı belirtin.' };
   }
   if (p.counterpartyMatched) {
     return out

@@ -42,3 +42,28 @@ test('aktarım ön izlemesi: satır türü önerisi, satıra tür seçimi, toplu
   await expect(page.locator('td', { hasText: 'Aktarılmadı' })).toBeVisible();
   await expect(page.getByRole('cell', { name: /Gider · Banka masrafı ve komisyon/ })).toBeVisible();
 });
+
+test('aktarım ön izlemesi: virman satırı kendi hesabına transfer olarak kaydedilir', async ({ page }) => {
+  await page.goto('/giris');
+  await page.getByLabel('E-posta').fill('finans1@pilot-sentetik.test');
+  await page.getByLabel('Parola').fill(PW);
+  await page.getByRole('button', { name: 'Giriş yap' }).click();
+  await page.waitForURL(/\/panel$/);
+  const ref = randomUUID().slice(0, 6);
+  // Tutar her çalıştırmada farklı: aynı gün aynı tutarda önceki transfer "aktarma" önerisine yol açar
+  const kurus = 100 + Math.floor(Math.random() * 9000);
+  await page.goto('/aktarim');
+  await page.getByLabel('Hesap').selectOption({ label: 'Sahil Banka (TL)' });
+  await page.getByLabel('Dosya').setInputFiles({ name: `virman-${ref}.csv`, mimeType: 'text/csv', buffer: Buffer.from(`Tarih;Açıklama;Tutar;Dekont No\n07.12.2026;VIRMAN ${ref};-${Math.floor(kurus / 100)},${String(kurus % 100).padStart(2, '0')};${ref}-1\n`, 'utf8') });
+  await page.getByRole('button', { name: 'Yükle ve ön izle' }).click();
+  await expect(page).toHaveURL(/\/aktarim\/[0-9a-f-]+/);
+  await expect(page.locator('.dj-rowtype-reason', { hasText: 'Hesaplar arası transfer' })).toBeVisible();
+  const sel = page.getByLabel('2. satırın türü');
+  const opt = await sel.locator('option', { hasText: 'Transfer →' }).first().getAttribute('value');
+  await sel.selectOption(opt!);
+  await expect(page.getByText('Siz seçtiniz')).toBeVisible();
+  await page.getByRole('button', { name: '1 satırı aktar' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: '1 satırı aktar' }).click();
+  await expect(page.getByText('1 hareket kaydedildi')).toBeVisible();
+  await expect(page.getByRole('cell', { name: /Transfer →/ })).toBeVisible();
+});
