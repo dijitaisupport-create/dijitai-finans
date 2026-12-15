@@ -40,6 +40,7 @@ enum LedgerKind {
   LOAN
   ADVANCE
   OPENING_EQUITY
+  OWNER
   REVENUE
   CONTRA_REVENUE
   COGS
@@ -277,6 +278,8 @@ model MoneyAccount {
   /// Yalnız son 4 hane saklanır
   ibanLast4   String?
   isAvailable Boolean          @default(true)
+  /// Belgesiz (faturasız) nakit kasası: hareketleri varsayılan olarak faturasız girilir, defteri ayrı izin ister
+  informal    Boolean          @default(false)
   active      Boolean          @default(true)
   createdAt   DateTime         @default(now())
 
@@ -325,6 +328,8 @@ model Journal {
   salaryPeriod       String?
   /// Kredi taksit ödemesi; taksit başına tek geçerli kayıt
   loanInstallmentId  String?       @db.Uuid
+  /// Faturasız/belgesiz hareket (eksik belge listesine düşmez; kayıtla yazılır, değiştirilmez)
+  invoiceless      Boolean   @default(false)
   transferId       String?   @db.Uuid
   importRowId      String?   @db.Uuid
   leaseId          String?   @db.Uuid
@@ -545,11 +550,25 @@ model ExpenseCategory {
   tenantId  String      @db.Uuid
   name      String
   kind      ExpenseKind
+  /// Kasa defterindeki grup: BILL (fatura), RENT (kira), PAYROLL (maaş), SUPPLY (malzeme), OTHER
+  cashGroup String      @default("OTHER")
   active    Boolean     @default(true)
   createdAt DateTime    @default(now())
 
   @@unique([tenantId, id])
   @@map("expense_category")
+}
+
+/// Gelir kaynağı: gelen paranın nereden geldiği (otopark hasılatı, abonelik…). Gelir satırının kalemi olur.
+model IncomeSource {
+  id        String   @id @default(uuid()) @db.Uuid
+  tenantId  String   @db.Uuid
+  name      String
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+
+  @@unique([tenantId, id])
+  @@map("income_source")
 }
 
 /// Masraf kartı: düzenli gider (elektrik, su, ödenen kira…). Tahmini tutar gerçekleşmiş gider sayılmaz.

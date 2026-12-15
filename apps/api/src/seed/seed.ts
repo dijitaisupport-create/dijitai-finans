@@ -10,7 +10,7 @@ import { PrismaClient } from '../generated/prisma/client';
 import { hashPassword } from '../auth/password';
 import { ownerClient } from './owner-client';
 import { bulkPost, BulkJournal } from './bulk';
-import { DEFAULT_EXPENSE_CATEGORIES } from '../expenses/defaults';
+import { DEFAULT_INCOME_SOURCES, defaultCategoryRows } from '../expenses/defaults';
 
 /** Sentetik vade: tarih + n gün */
 const plusDays = (d: string, n: number) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
@@ -58,7 +58,8 @@ export async function seedPilot(db: PrismaClient, opts: { slug?: string; from?: 
       [['CAFE', 'Kafe'], ['PARKING', 'Otopark'], ['RENTAL', 'Kira geliri'], ['OTHER', 'Diğer faaliyet']].map(async ([code, name]) => [code, (await db.activity.create({ data: { tenantId: T, code, name } })).id]),
     ),
   ) as Record<string, string>;
-  await db.expenseCategory.createMany({ data: DEFAULT_EXPENSE_CATEGORIES.map(([name, kind]) => ({ tenantId: T, name, kind })) });
+  await db.expenseCategory.createMany({ data: defaultCategoryRows(T) });
+  await db.incomeSource.createMany({ data: DEFAULT_INCOME_SOURCES.map((name) => ({ tenantId: T, name })) });
 
   const bizDefs = [
     { k: 'A', name: 'Merkez Kafe İşletmesi', short: 'Merkez Kafe', branches: [['KF-01', 'Kafe Çarşı', 'İstanbul'], ['KF-02', 'Kafe Meydan', 'İstanbul'], ['KF-03', 'Kafe Park', 'Kocaeli']], staff: 20 },
@@ -113,6 +114,10 @@ export async function seedPilot(db: PrismaClient, opts: { slug?: string; from?: 
     branchCash[code] = await acc(branchOf[code].biz, branchOf[code].id, `${code} Kasa`, 'CASH');
     if (!code.startsWith('DM')) branchPos[code] = await acc(branchOf[code].biz, branchOf[code].id, `${code} Bekleyen POS`, 'POS_PENDING');
   }
+  // Belgesiz (faturasız) nakit kasası örneği: OP-03 otoparkının ayrı kasası. Hasılatı bankaya yatırılmaz, patrona teslim edilir.
+  const INFORMAL = 'OP-03';
+  const informalCash = await acc(branchOf[INFORMAL].biz, branchOf[INFORMAL].id, `${INFORMAL} Belgesiz Kasa`, 'CASH');
+  await db.moneyAccount.update({ where: { id: informalCash }, data: { informal: true } });
 
   // Kira sözleşmeleri (kiraya veren olarak) — taşınmaz/sözleşme ile izlenir, şube açılmaz
   const leases: { id: string; biz: string; rent: number; reliability: number; start: string; counterpartyId: string }[] = [];
@@ -187,6 +192,7 @@ export async function seedPilot(db: PrismaClient, opts: { slug?: string; from?: 
     const cafeBranches: [string, number][] = [['KF-01', 1], ['KF-02', 0.8], ['KF-03', 0.6], ['KF-04', 0.7], ['SH-01', 0.9], ['SH-02', 0.75]];
     const parkBranches: [string, number][] = [['OP-01', 1], ['OP-02', 1.3], ['OP-03', 0.7], ['SH-01', 0.5], ['SH-02', 0.45]];
     const cashBalance: Record<string, number> = {};
+    let informalBalance = 0;
     const posBalance: Record<string, number> = {};
     const cafeSalesByBizWeek = new Map<string, number>();
 
@@ -225,6 +231,12 @@ export async function seedPilot(db: PrismaClient, opts: { slug?: string; from?: 
         const total = vehicles * 85;
         const cash = total * 0.45;
         push(core.cashSale({ businessId: b.biz, branchId: b.id, activityId: acts.PARKING, date: day, moneyAccount: { key: branchCash[code], kind: 'CASH' }, amount: r2(cash), category: 'Otopark günlük hasılat' }), `park-cash-${code}-${day}`, { memo: `Araç sayısı: ${vehicles}` });
+        if (code === INFORMAL) {
+          // Faturasız gece/hafta sonu hasılatı ayrı kasaya girer
+          const extra = r2(600 + R() * 900);
+          push(core.cashSale({ businessId: b.biz, branchId: b.id, activityId: acts.PARKING, date: day, moneyAccount: { key: informalCash, kind: 'CASH' }, amount: extra, category: 'Otopark günlük hasılat' }), `inf-cash-${code}-${day}`, { memo: 'Faturasız hasılat', invoiceless: true });
+          informalBalance += Number(extra);
+        }
         push(core.cardSale({ businessId: b.biz, branchId: b.id, activityId: acts.PARKING, date: day, posKey: branchPos[code], amount: r2(total - cash) }), `park-card-${code}-${day}`, { memo: 'Otopark kartlı tahsilat' });
         posBalance[code] = (posBalance[code] ?? 0) + Number(r2(total - cash));
         cashBalance[code] = (cashBalance[code] ?? 0) + Number(r2(cash));
@@ -249,6 +261,18 @@ export async function seedPilot(db: PrismaClient, opts: { slug?: string; from?: 
           const bk = Object.entries(biz).find(([, v]) => v === b.biz)![0];
           push(core.internalTransfer({ businessId: b.biz, date: day, from: { key: branchCash[code], kind: 'CASH' }, to: { key: bank[bk], kind: 'BANK' }, amount: amt.toFixed(2), branchId: b.id, toBranchId: null }), `dep-${code}-${day}`, { memo: 'Kasadan bankaya yatırma' });
           cashBalance[code] -= amt;
+        }
+        // Belgesiz kasa: haftalık fişsiz masraf ve kalanın patrona teslimi (2.000 TL kasada kalır)
+        if (informalBalance > 0) {
+          const b = branchOf[INFORMAL];
+          const small = r2(150 + R() * 250);
+          push(core.expensePaid({ businessId: b.biz, branchId: b.id, activityId: acts.PARKING, date: day, moneyAccount: { key: informalCash, kind: 'CASH' }, amount: small, category: 'Temizlik' }), `inf-exp-${day}`, { memo: 'Fişsiz temizlik malzemesi', invoiceless: true });
+          informalBalance -= Number(small);
+          const draw = Math.floor((informalBalance - 2000) / 100) * 100;
+          if (draw > 0) {
+            push(core.ownerDraw({ businessId: b.biz, branchId: b.id, date: day, moneyAccount: { key: informalCash, kind: 'CASH' }, amount: draw.toFixed(2) }), `inf-draw-${day}`, { memo: 'Haftalık teslim', invoiceless: true });
+            informalBalance -= draw;
+          }
         }
         // Haftalık kafe maliyeti (malzeme), vadeli: satışların ~%31'i
         for (const [wk, sales] of cafeSalesByBizWeek) {
@@ -368,7 +392,8 @@ export async function seedSecondTenant(db: PrismaClient, slug = 'ikinci-sentetik
   const g = await db.group.create({ data: { tenantId: t.id, name: 'İkinci Grup' } });
   const b = await db.business.create({ data: { tenantId: t.id, groupId: g.id, name: 'Başka Kafe', shortName: 'Başka Kafe' } });
   const a = await db.moneyAccount.create({ data: { tenantId: t.id, businessId: b.id, name: 'Başka Kasa', kind: 'CASH' } });
-  await db.expenseCategory.createMany({ data: DEFAULT_EXPENSE_CATEGORIES.map(([name, kind]) => ({ tenantId: t.id, name, kind })) });
+  await db.expenseCategory.createMany({ data: defaultCategoryRows(t.id) });
+  await db.incomeSource.createMany({ data: DEFAULT_INCOME_SOURCES.map((name) => ({ tenantId: t.id, name })) });
   const pw = await hashPassword(DEMO_PASSWORD);
   const u = await db.user.create({ data: { tenantId: t.id, email: `yonetici@${slug}.test`, name: 'İkinci Yönetici', role: 'CENTER_ADMIN', passwordHash: pw } });
   const m = new Map<string, string | null>([[a.id, null]]);

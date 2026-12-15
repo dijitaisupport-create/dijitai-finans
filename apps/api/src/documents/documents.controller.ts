@@ -32,6 +32,7 @@ export async function missingDocuments(tx: Tx, ctx: AuthContext, from: string, t
     FROM journal j
     WHERE j.type = ANY(${NEEDS_DOC}) AND j.date BETWEEN ${from}::date AND ${to}::date
       AND j."reversedById" IS NULL AND j."reversalOfId" IS NULL
+      AND NOT j.invoiceless
       AND NOT EXISTS (SELECT 1 FROM document d WHERE d."journalId" = j.id AND d."tenantId" = j."tenantId" AND d."removedAt" IS NULL)
       AND NOT EXISTS (SELECT 1 FROM e_invoice e WHERE e."journalId" = j.id AND e."tenantId" = j."tenantId")
     ORDER BY j.date DESC

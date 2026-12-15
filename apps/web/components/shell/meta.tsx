@@ -6,7 +6,7 @@ export interface Meta {
   businesses: { id: string; name: string; shortName: string; currency: string }[];
   branches: { id: string; name: string; code: string; city: string | null; businessId: string | null }[];
   activities: { id: string; code: string; name: string }[];
-  accounts: { id: string; name: string; kind: string; businessId: string; branchId: string | null; currency: string; isAvailable: boolean; ibanLast4: string | null }[];
+  accounts: { id: string; name: string; kind: string; businessId: string; branchId: string | null; currency: string; isAvailable: boolean; informal?: boolean; ibanLast4: string | null }[];
   permissions: string[];
   role: 'CENTER_ADMIN' | 'FINANCE_STAFF';
 }

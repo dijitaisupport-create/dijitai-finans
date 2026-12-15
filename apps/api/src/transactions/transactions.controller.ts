@@ -6,7 +6,7 @@ import { PrismaService, Tx } from '../common/prisma.service';
 import { DomainError } from '../common/errors';
 import { amount, fmtDate, isoDate, uuid } from '../common/validate';
 import { Auth, CenterStaff } from '../auth/decorators';
-import { AuthContext, hasPermission, inScope, scopeFilter } from '../auth/context';
+import { AuthContext, canSeeInformal, hasPermission, informalFilter, inScope, scopeFilter } from '../auth/context';
 import { LedgerService } from '../ledger/ledger.service';
 import { normalizeName } from '@dijitai-finans/core/import';
 
@@ -23,6 +23,8 @@ export const ENTRY_TYPES = [
   'RENT_ACCRUAL', // kira tahakkuku
   'COLLECTION', // alacak tahsilatı (kısmi olabilir)
   'OPENING', // açılış bakiyesi (gelir değildir)
+  'OWNER_DRAW', // kasadan patrona/ortağa teslim (gider değildir)
+  'OWNER_CONTRIBUTION', // patrondan/ortaktan kasaya gelen para (gelir değildir)
 ] as const;
 
 /** Alacak/borç satırı oluşturan türler: cari bağlanabilir */
@@ -47,17 +49,25 @@ const EntryDto = z
     vehicleCount: z.number().int().min(0).max(100000).optional(),
     counterpartyId: uuid.nullable().optional(),
     dueDate: isoDate.nullable().optional(),
+    /** Gelir kaynağı (yönetilen liste): satış satırının kalemi olur */
+    incomeSourceId: uuid.optional(),
+    /** Faturasız/belgesiz hareket. Verilmezse belgesiz kasada faturasız sayılır. */
+    invoiceless: z.boolean().optional(),
   })
   .superRefine((v, c) => {
-    const needsAccount = ['CASH_SALE', 'CARD_SALE', 'RETURN', 'EXPENSE_PAID', 'COST_PAID', 'PAYABLE_PAYMENT', 'COLLECTION', 'OPENING'];
+    const needsAccount = ['CASH_SALE', 'CARD_SALE', 'RETURN', 'EXPENSE_PAID', 'COST_PAID', 'PAYABLE_PAYMENT', 'COLLECTION', 'OPENING', 'OWNER_DRAW', 'OWNER_CONTRIBUTION'];
     if (needsAccount.includes(v.type) && !v.accountId) c.addIssue({ code: 'custom', path: ['accountId'], message: 'Hesap seçin' });
     if (['EXPENSE_PAID', 'EXPENSE_ACCRUED', 'COST_PAID', 'COST_ACCRUED'].includes(v.type) && !v.category) c.addIssue({ code: 'custom', path: ['category'], message: 'Gider/maliyet türünü seçin' });
     if (v.type === 'CREDIT_SALE' && !v.counterpartyId) c.addIssue({ code: 'custom', path: ['counterpartyId'], message: 'Vadeli satış için müşteri (cari) seçin' });
     if (v.dueDate && v.dueDate < v.date) c.addIssue({ code: 'custom', path: ['dueDate'], message: 'Vade tarihi kayıt tarihinden önce olamaz' });
     if (v.counterpartyId && !CP_TYPES.includes(v.type)) c.addIssue({ code: 'custom', path: ['counterpartyId'], message: 'Bu işlem türü cariye bağlanmaz' });
     if (v.dueDate && !DUE_TYPES.includes(v.type)) c.addIssue({ code: 'custom', path: ['dueDate'], message: 'Vade yalnız vadeli satış, tahakkuk ve kira tahakkukunda girilir' });
+    if (v.incomeSourceId && !['CASH_SALE', 'CARD_SALE', 'CREDIT_SALE'].includes(v.type)) c.addIssue({ code: 'custom', path: ['incomeSourceId'], message: 'Gelir kaynağı yalnız satış ve hasılat kayıtlarında seçilir' });
     if (v.type === 'RENT_ACCRUAL' && !v.leaseId) c.addIssue({ code: 'custom', path: ['leaseId'], message: 'Kira sözleşmesi seçin' });
   });
+
+export type EntryInput = z.infer<typeof EntryDto>;
+export { EntryDto };
 
 const ListQuery = z.object({
   from: isoDate.optional(),
@@ -99,14 +109,14 @@ export class TransactionsController {
       if (f.type) conds.push(Prisma.sql`j.type = ${f.type}`);
       const where = Prisma.join(conds, ' AND ');
       const pageSize = 50;
-      const rows = await tx.$queryRaw<{ id: string; date: Date; type: string; memo: string | null; businessId: string; total: string; reversed: boolean; isReversal: boolean; categories: string | null; branchIds: string | null }[]>`
-        SELECT j.id, j.date, j.type, j.memo, j."businessId",
+      const rows = await tx.$queryRaw<{ id: string; date: Date; type: string; memo: string | null; businessId: string; total: string; reversed: boolean; isReversal: boolean; categories: string | null; branchIds: string | null; invoiceless: boolean }[]>`
+        SELECT j.id, j.date, j.type, j.memo, j."businessId", j.invoiceless,
           (SELECT COALESCE(SUM(x.amount),0) FROM journal_line x WHERE x."journalId" = j.id AND x.amount > 0)::text AS total,
           (j."reversedById" IS NOT NULL) AS reversed, (j."reversalOfId" IS NOT NULL) AS "isReversal",
           (SELECT string_agg(DISTINCT x.category, ', ') FROM journal_line x WHERE x."journalId" = j.id) AS categories,
           (SELECT string_agg(DISTINCT x."branchId"::text, ',') FROM journal_line x WHERE x."journalId" = j.id) AS "branchIds"
         FROM journal j
-        WHERE EXISTS (SELECT 1 FROM journal_line l WHERE l."journalId" = j.id AND ${where})
+        WHERE EXISTS (SELECT 1 FROM journal_line l WHERE l."journalId" = j.id AND ${where}) AND ${informalFilter(ctx, 'j')}
         ORDER BY j.date DESC, j."createdAt" DESC
         LIMIT ${pageSize + 1} OFFSET ${(f.page - 1) * pageSize}`;
       return {
@@ -126,6 +136,7 @@ export class TransactionsController {
       if (!j) throw new NotFoundException({ message: 'Kayıt bulunamadı', code: 'NOT_FOUND' });
       if (!j.lines.every((l) => inScope(ctx.scope, l.businessId, l.branchId))) throw new ForbiddenException({ message: 'Bu kaydı görme yetkiniz yok', code: 'OUT_OF_SCOPE' });
       const accounts = await tx.moneyAccount.findMany({ where: { id: { in: j.lines.map((l) => l.moneyAccountId).filter(Boolean) as string[] } } });
+      if (accounts.some((a) => a.informal) && !canSeeInformal(ctx)) throw new ForbiddenException({ message: 'Belgesiz kasa kaydı "Belgesiz kasalar" izni gerektirir', code: 'PERMISSION_REQUIRED', details: { permission: 'informal_cash' } });
       const importRow = j.importRowId ? await tx.importRow.findUnique({ where: { id: j.importRowId }, include: { batch: { select: { id: true, fileName: true, fileSha256: true, sourceLabel: true, createdAt: true } } } }) : null;
       const transfer = j.transferId ? await tx.transfer.findUnique({ where: { id: j.transferId } }) : null;
       const audit = await tx.auditLog.findMany({ where: { entity: 'journal', entityId: id }, orderBy: { createdAt: 'asc' } });
@@ -143,6 +154,7 @@ export class TransactionsController {
         reversedById: j.reversedById,
         correctionReason: j.correctionReason,
         leaseId: j.leaseId,
+        invoiceless: j.invoiceless,
         dueDate: fmtDate(j.dueDate),
         counterparties: await tx.counterparty.findMany({ where: { id: { in: j.lines.map((l) => l.counterpartyId).filter(Boolean) as string[] } }, select: { id: true, name: true } }),
         lines: j.lines.map((l) => ({
@@ -219,7 +231,20 @@ export class TransactionsController {
       dto.category = cat.name;
     }
 
+    // Gelen paranın kaynağı yönetilen listeden: satış satırının kalemi olur
+    if (dto.incomeSourceId) {
+      const src = await tx.incomeSource.findUnique({ where: { id: dto.incomeSourceId } });
+      if (!src || !src.active) throw new DomainError('Gelir kaynağı bulunamadı veya pasif', 'INVALID_REFERENCE');
+      dto.category = src.name;
+    }
+
     switch (dto.type) {
+      case 'OWNER_DRAW':
+        draft = core.ownerDraw({ ...dim, moneyAccount: needMoney(), amount: dto.amount });
+        break;
+      case 'OWNER_CONTRIBUTION':
+        draft = core.ownerContribution({ ...dim, moneyAccount: needMoney(), amount: dto.amount });
+        break;
       case 'CASH_SALE':
         draft = core.cashSale({ ...dim, moneyAccount: needMoney(), amount: dto.amount, category: dto.category ?? 'Satış' });
         if (dto.vehicleCount !== undefined) memo = [memo, `Araç sayısı: ${dto.vehicleCount}`].filter(Boolean).join(' · ');
@@ -227,6 +252,7 @@ export class TransactionsController {
       case 'CARD_SALE':
         if (acc?.kind !== 'POS_PENDING') throw new DomainError('Kartlı satış için bekleyen POS hesabı seçin', 'ACCOUNT_KIND');
         draft = core.cardSale({ ...dim, posKey: acc.id, amount: dto.amount });
+        if (dto.category) draft.lines = draft.lines.map((l) => (l.kind === 'REVENUE' ? { ...l, category: dto.category } : l));
         break;
       case 'CREDIT_SALE':
         draft = core.creditSale({ ...dim, amount: dto.amount, category: dto.category ?? 'Vadeli satış' });
@@ -281,7 +307,7 @@ export class TransactionsController {
         draft = core.openingBalance({ businessId: dto.businessId, branchId: dto.branchId, date: dto.date, account: needMoney(), amount: dto.amount });
         break;
     }
-    return this.ledger.post(tx, ctx, draft, { idempotencyKey: `entry:${dto.idempotencyKey}`, memo, leaseId, rentPeriod, employeeId, allocation: dto.allocation, counterpartyId: dto.counterpartyId ?? leaseCounterparty, dueDate: dto.dueDate ?? null });
+    return this.ledger.post(tx, ctx, draft, { idempotencyKey: `entry:${dto.idempotencyKey}`, invoiceless: dto.invoiceless, memo, leaseId, rentPeriod, employeeId, allocation: dto.allocation, counterpartyId: dto.counterpartyId ?? leaseCounterparty, dueDate: dto.dueDate ?? null });
   }
 
   /** Gerekçeli düzeltme: ters kayıt oluşturur */

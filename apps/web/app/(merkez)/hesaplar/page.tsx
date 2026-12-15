@@ -3,17 +3,36 @@ import Link from 'next/link';
 import { useState } from 'react';
 import { useApi } from '@/lib/hooks';
 import { date, KIND_LABEL } from '@/lib/format';
-import { Button, Card, EmptyState, ErrorState, Field, Loading, Money, PageHeader, SelectOptions, StatusBadge, ProcedureNote } from '@/components/ui';
+import { Alert, Button, Card, EmptyState, ErrorState, Field, Loading, Money, PageHeader, SelectOptions, StatusBadge, ProcedureNote, useConfirm } from '@/components/ui';
+import { api } from '@/lib/api';
+import { useSubmit } from '@/lib/hooks';
 import { CountDialog, PosDialog } from '@/components/cash-dialogs';
 import { bizName, branchName, useMeta } from '@/components/shell/meta';
 
-interface Acc { id: string; name: string; kind: string; businessId: string; branchId: string | null; isAvailable: boolean; ibanLast4: string | null; balance: string; lastDate: string | null; inflow: string; outflow: string; source: { name: string; coveredThrough: string | null } | null }
+interface Acc { id: string; name: string; kind: string; businessId: string; branchId: string | null; isAvailable: boolean; informal: boolean; ibanLast4: string | null; balance: string; lastDate: string | null; inflow: string; outflow: string; source: { name: string; coveredThrough: string | null } | null }
 
 export default function AccountsPage() {
   const meta = useMeta();
   const { data, error, loading, reload } = useApi<{ asOf: string; accounts: Acc[] }>('/hesaplar');
   const [dialog, setDialog] = useState<null | { kind: 'pos'; acc: Acc } | { kind: 'count'; acc: Acc }>(null);
   const [filterBiz, setFilterBiz] = useState('');
+  const canInformal = meta.permissions.includes('informal_cash');
+  const canMark = canInformal && meta.role === 'CENTER_ADMIN';
+  const [confirmEl, confirm] = useConfirm();
+  const mark = useSubmit(async (a: Acc) => {
+    const on = !a.informal;
+    const ok = await confirm({
+      title: on ? 'Kasayı belgesiz olarak işaretle' : 'Belgesiz işaretini kaldır',
+      message: on
+        ? <p>{a.name} faturasız nakit akışı olan bir kasa olarak izlenir: yeni kayıtları varsayılan olarak faturasız girilir, eksik belge listesine düşmez, defterini yalnız “Belgesiz kasalar” izni olanlar görür. Grup toplamları değişmez.</p>
+        : <p>{a.name} normal kasa olur. Geçmiş kayıtların faturasız işareti değişmez; yeni kayıtlar varsayılan olarak faturalı girilir.</p>,
+      undo: 'İşaret istendiği zaman geri alınabilir. Kayıtlar silinmez veya değişmez.',
+      confirmLabel: on ? 'Belgesiz olarak işaretle' : 'İşareti kaldır',
+    });
+    if (!ok) return;
+    await api(`/hesaplar/${a.id}/belgesiz`, { method: 'PUT', json: { informal: on } });
+    await reload();
+  });
   const groups = ['BANK', 'CASH', 'POS_PENDING'] as const;
   const list = (data?.accounts ?? []).filter((a) => !filterBiz || a.businessId === filterBiz);
   const totalAvail = list.filter((a) => a.isAvailable && (a.kind === 'BANK' || a.kind === 'CASH')).reduce((s, a) => s + Math.round(Number(a.balance) * 100), 0) / 100;
@@ -32,6 +51,8 @@ export default function AccountsPage() {
         {data ? <p style={{ margin: 0, alignSelf: 'center' }}><strong>Kullanılabilir nakit: <Money value={totalAvail} /></strong> <span className="muted">({date(data.asOf)} itibarıyla anlık bakiye)</span></p> : null}
       </form>
       <ErrorState error={error} onRetry={reload} />
+      {mark.error ? <Alert tone="critical" title="İşaret değiştirilemedi">{mark.error.message}</Alert> : null}
+      {confirmEl}
       {loading && !data ? <Loading /> : null}
       {data ? (
         <div className="stack">
@@ -46,7 +67,7 @@ export default function AccountsPage() {
                       <tbody>
                         {rows.map((a) => (
                           <tr key={a.id}>
-                            <td><Link href={`/kaynak?metric=${g === 'POS_PENDING' ? 'posPending' : 'availableCash'}&from=${data.asOf.slice(0, 8)}01&to=${data.asOf}&businessId=${a.businessId}${a.branchId ? `&branchId=${a.branchId}` : ''}`}>{a.name}</Link>{a.ibanLast4 ? <span className="muted"> ···{a.ibanLast4}</span> : null}</td>
+                            <td><Link href={`/kaynak?metric=${g === 'POS_PENDING' ? 'posPending' : 'availableCash'}&from=${data.asOf.slice(0, 8)}01&to=${data.asOf}&businessId=${a.businessId}${a.branchId ? `&branchId=${a.branchId}` : ''}`}>{a.name}</Link>{a.ibanLast4 ? <span className="muted"> ···{a.ibanLast4}</span> : null}{a.informal ? <> <StatusBadge tone="info">Belgesiz</StatusBadge></> : null}</td>
                             <td>{bizName(meta, a.businessId)} · {branchName(meta, a.branchId)}</td>
                             <td className="num"><Money value={a.inflow} /></td>
                             <td className="num"><Money value={a.outflow} /></td>
@@ -55,7 +76,13 @@ export default function AccountsPage() {
                             <td>{a.source?.coveredThrough ? `${date(a.source.coveredThrough)}'e kadar` : <StatusBadge tone="warning">Kaynak yok</StatusBadge>}</td>
                             <td>
                               {g === 'POS_PENDING' && Number(a.balance) > 0 ? <Button size="sm" onClick={() => setDialog({ kind: 'pos', acc: a })}>Banka geçişini kaydet</Button> : null}
-                              {g === 'CASH' ? <Button size="sm" onClick={() => setDialog({ kind: 'count', acc: a })}>Kasa sayımı gir</Button> : null}
+                              {g === 'CASH' && (!a.informal || canInformal) ? (
+                                <div className="row" style={{ gap: 6 }}>
+                                  <Link className="dj-btn" data-size="sm" href={`/kasa-defteri?accountId=${a.id}`}>Kasa defteri</Link>
+                                  <Button size="sm" onClick={() => setDialog({ kind: 'count', acc: a })}>Kasa sayımı gir</Button>
+                                  {canMark ? <Button size="sm" variant="ghost" busy={mark.busy} onClick={() => void mark.run(a)}>{a.informal ? 'Belgesiz işaretini kaldır' : 'Belgesiz olarak işaretle'}</Button> : null}
+                                </div>
+                              ) : null}
                             </td>
                           </tr>
                         ))}

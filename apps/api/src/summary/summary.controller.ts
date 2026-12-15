@@ -60,6 +60,23 @@ export class SummaryController {
         const a = bizAgg.get(r.businessId) ?? { netRevenue: new core.Decimal(0), result: new core.Decimal(0) };
         bizAgg.set(r.businessId, { netRevenue: a.netRevenue.plus(r.netRevenue), result: a.result.plus(r.result) });
       }
+      // Kasa: belgesiz kasaların toplamı ve patrona teslim edilen net tutar (yalnız toplam; hesap adı, satır yok)
+      const ff = { ...f, activityId: undefined };
+      const ownerNet = async (r: core.DateRange) =>
+        core.money((await tx.$queryRaw<{ s: string }[]>`SELECT COALESCE(SUM(l.amount),0)::text s FROM journal_line l WHERE l.kind = 'OWNER' AND l.date BETWEEN ${r.from}::date AND ${r.to}::date AND ${this.reports.where(ctx.scope, ff)}`)[0].s).toFixed(2);
+      const inf = (
+        await tx.$queryRaw<{ n: number; balance: string; inflow: string; outflow: string }[]>`
+          SELECT COUNT(DISTINCT a.id)::int n,
+            COALESCE(SUM(l.amount) FILTER (WHERE l.date <= ${period.current.to}::date), 0)::text balance,
+            COALESCE(SUM(l.amount) FILTER (WHERE l.amount > 0 AND l.date BETWEEN ${period.current.from}::date AND ${period.current.to}::date), 0)::text inflow,
+            COALESCE(-SUM(l.amount) FILTER (WHERE l.amount < 0 AND l.date BETWEEN ${period.current.from}::date AND ${period.current.to}::date), 0)::text outflow
+          FROM money_account a LEFT JOIN journal_line l ON l."moneyAccountId" = a.id AND l."tenantId" = a."tenantId"
+          WHERE a.informal AND a.active AND ${this.reports.where(ctx.scope, ff, 'a')}`
+      )[0];
+      const cash = {
+        informal: inf.n > 0 ? { accounts: inf.n, balance: core.money(inf.balance).toFixed(2), inflow: core.money(inf.inflow).toFixed(2), outflow: core.money(inf.outflow).toFixed(2) } : null,
+        ownerNet: { value: await ownerNet(period.current), previous: await ownerNet(period.previous) },
+      };
       const visibleBiz = businesses.filter((b) => canSeeBusiness(ctx.scope, b.id) || rows.some((r) => r.businessId === b.id));
       return {
         period: { kind: period.kind, current: period.current, previous: period.previous, label: period.label },
@@ -70,6 +87,7 @@ export class SummaryController {
           availableCash: kpi('availableCash'),
         },
         balances: { receivables: kpi('receivables'), payables: kpi('payables'), posPending: kpi('posPending') },
+        cash,
         missingSources: cur.coverage.missingSources ?? [],
         activities: activities.map((a) => ({ activityId: a.activityId, name: acts.find((x) => x.id === a.activityId)?.name ?? 'Faaliyete atanmamış', netRevenue: a.netRevenue })),
         businesses: [...bizAgg.entries()].map(([id, v]) => ({ businessId: id, name: businesses.find((b) => b.id === id)?.shortName ?? '—', netRevenue: v.netRevenue.toFixed(2), result: v.result.toFixed(2) })),

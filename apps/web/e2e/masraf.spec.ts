@@ -55,7 +55,7 @@ test('masraf kartları: takvim gerçek kayıtları gösterir, yeni kart eklenir 
 test('gider kalemi listeden seçilir; patron masraf uçlarına erişemez', async ({ page }) => {
   await login(page, 'yonetici');
   await page.goto('/gider-kalemleri');
-  await expect(page.getByRole('heading', { level: 1, name: 'Gider kalemleri' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'Gider kalemleri ve gelir kaynakları' })).toBeVisible();
   await expect(page.getByRole('cell', { name: 'Elektrik', exact: true })).toBeVisible();
   await noHorizontalOverflow(page);
   await page.context().clearCookies();

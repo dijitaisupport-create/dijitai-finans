@@ -19,6 +19,8 @@ const TYPES = [
   { v: 'PAYABLE_PAYMENT', l: 'Borç ödemesi', d: 'Daha önce kaydedilmiş vadeli gider/maliyetin ödemesi. Yeniden gider yazılmaz.', acc: ['CASH', 'BANK'] },
   { v: 'RENT_ACCRUAL', l: 'Kira tahakkuku (kiraya veren)', d: 'Dönem kira geliri ve alacak oluşur.', acc: [] },
   { v: 'COLLECTION', l: 'Tahsilat', d: 'Alacak kapanır, nakit girer. Kısmi tahsilat desteklenir.', acc: ['CASH', 'BANK'] },
+  { v: 'OWNER_DRAW', l: 'Patrona / ortağa teslim', d: 'Kasadan patrona verilen para. Gider değildir; patron hesabında izlenir, kasa defterinde ayrı görünür.', acc: ['CASH', 'BANK'] },
+  { v: 'OWNER_CONTRIBUTION', l: 'Patrondan / ortaktan gelen', d: 'Patronun kasaya koyduğu para. Gelir değildir.', acc: ['CASH', 'BANK'] },
   { v: 'OPENING', l: 'Açılış bakiyesi', d: 'Gelir değildir. Onay izni gerekir.', acc: ['CASH', 'BANK'] },
 ] as const;
 
@@ -26,6 +28,9 @@ const TYPES = [
 const CP_TYPES = ['CREDIT_SALE', 'EXPENSE_ACCRUED', 'COST_ACCRUED', 'PAYABLE_PAYMENT', 'RENT_ACCRUAL', 'COLLECTION'];
 const DUE_TYPES = ['CREDIT_SALE', 'EXPENSE_ACCRUED', 'COST_ACCRUED', 'RENT_ACCRUAL'];
 const RECEIVABLE_TYPES = ['CREDIT_SALE', 'RENT_ACCRUAL', 'COLLECTION'];
+const SALE_TYPES = ['CASH_SALE', 'CARD_SALE', 'CREDIT_SALE'];
+/** Belge durumu sorulan türler (gerçek ödeme/tahsilat ya da gider) */
+const DOC_TYPES = ['CASH_SALE', 'CARD_SALE', 'CREDIT_SALE', 'RETURN', 'EXPENSE_PAID', 'EXPENSE_ACCRUED', 'COST_PAID', 'COST_ACCRUED', 'PAYABLE_PAYMENT', 'COLLECTION'];
 
 interface Cp { id: string; name: string; kind: 'CUSTOMER' | 'SUPPLIER' | 'BOTH'; active: boolean }
 interface Lease { id: string; businessId: string; property: string; lesseeName: string; monthlyRent: string; outstanding: string }
@@ -35,6 +40,9 @@ export default function NewEntry() {
   const leases = useApi<Lease[]>('/kira-sozlesmeleri');
   const cps = useApi<{ items: Cp[] }>('/cariler');
   const cats = useApi<{ items: { id: string; name: string; kind: 'OPEX' | 'COGS'; active: boolean }[] }>('/gider-kalemleri');
+  const sources = useApi<{ items: { id: string; name: string; active: boolean }[] }>('/gelir-kaynaklari');
+  const [incomeSourceId, setSource] = useState('');
+  const [invoiceless, setInvoiceless] = useState<boolean | null>(null);
   const [counterpartyId, setCounterparty] = useState('');
   const [dueDate, setDueDate] = useState('');
   const [key, setKey] = useState(newKey());
@@ -57,6 +65,8 @@ export default function NewEntry() {
   const cpOptions = (cps.data?.items ?? []).filter((c) => c.kind === 'BOTH' || c.kind === cpSide).map((c) => ({ id: c.id, name: c.name }));
   const catOptions = (cats.data?.items ?? []).filter((c) => c.active && c.kind === (type.startsWith('COST') ? 'COGS' : 'OPEX')).map((c) => ({ id: c.name, name: c.name }));
   const needsCategory = ['EXPENSE_PAID', 'EXPENSE_ACCRUED', 'COST_PAID', 'COST_ACCRUED'].includes(type);
+  const accInformal = !!meta.accounts.find((a) => a.id === accountId)?.informal;
+  const docless = invoiceless ?? accInformal;
   const parking = meta.activities.find((a) => a.id === activityId)?.code === 'PARKING';
   const fieldErr = (e: ApiError | null, f: string) => (Array.isArray(e?.details) ? (e!.details as { field: string; message: string }[]).find((d) => d.field === f)?.message : undefined);
 
@@ -67,6 +77,8 @@ export default function NewEntry() {
         type, idempotencyKey: key, businessId, branchId: branchId || null, allocation: branchId ? undefined : allocation, activityId: activityId || null, date,
         amount: normalizeAmount(amount), accountId: accountId || undefined, category: category || undefined, leaseId: leaseId || undefined,
         vehicleCount: parking && vehicleCount ? Number(vehicleCount) : undefined, memo: memo || undefined,
+        incomeSourceId: SALE_TYPES.includes(type) && incomeSourceId ? incomeSourceId : undefined,
+        invoiceless: DOC_TYPES.includes(type) ? docless : undefined,
         counterpartyId: CP_TYPES.includes(type) && counterpartyId ? counterpartyId : undefined, dueDate: DUE_TYPES.includes(type) && dueDate ? dueDate : undefined,
       },
     });
@@ -82,6 +94,7 @@ export default function NewEntry() {
     setKey(newKey());
     setAmount('');
     setMemo('');
+    setInvoiceless(null);
   };
   return (
     <>
@@ -167,6 +180,20 @@ export default function NewEntry() {
             {needsCategory ? (
               <Field label="Gider / maliyet kalemi" error={fieldErr(submit.error, 'category')} hint={meta.role === 'CENTER_ADMIN' ? 'Listede yoksa Gider kalemleri sayfasından ekleyin. Personel maaşı bordro izniyle girilir.' : 'Listede yoksa merkez yöneticisinden eklemesini isteyin. Personel maaşı bordro izniyle girilir.'}>
                 {(id) => <SearchSelect id={id} label="Kalem" value={category} onChange={setCategory} placeholder="Kalem seçin" options={catOptions} />}
+              </Field>
+            ) : null}
+            {SALE_TYPES.includes(type) ? (
+              <Field label="Gelir kaynağı (paranın nereden geldiği)" optional hint="Kasa defterinde gelenler bu kaynağa göre gruplanır. Liste Gider kalemleri sayfasından yönetilir.">
+                {(id) => <SearchSelect id={id} label="Gelir kaynağı" value={incomeSourceId} onChange={setSource} placeholder="Kaynak seçin" options={(sources.data?.items ?? []).filter((s) => s.active).map((s) => ({ id: s.id, name: s.name }))} />}
+              </Field>
+            ) : null}
+            {DOC_TYPES.includes(type) ? (
+              <Field label="Belge durumu" hint={accInformal ? 'Belgesiz kasa: varsayılan olarak faturasız. Fiş/fatura varsa işareti kaldırın.' : 'Faturasız işaretli kayıt eksik belge listesine düşmez.'}>
+                {(id) => (
+                  <div className="dj-checks">
+                    <label htmlFor={id}><input id={id} type="checkbox" checked={docless} onChange={(e) => setInvoiceless(e.target.checked)} /> Faturasız / belgesiz</label>
+                  </div>
+                )}
               </Field>
             ) : null}
             {type === 'CASH_SALE' && parking ? (

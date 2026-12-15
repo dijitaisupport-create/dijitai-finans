@@ -6,3 +6,4 @@ export * from './aging';
 export * from './schedule';
 export * from './forecast';
 export * from './allocation';
+export * from './cashbook';

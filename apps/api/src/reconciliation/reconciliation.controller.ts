@@ -1,11 +1,11 @@
 import { Body, Controller, Get, NotFoundException, Param, Post } from '@nestjs/common';
 import { z } from 'zod';
 import * as core from '@dijitai-finans/core';
-import { PrismaService } from '../common/prisma.service';
+import { PrismaService, Tx } from '../common/prisma.service';
 import { DomainError } from '../common/errors';
 import { dateOf, fmtDate, isoDate, uuid } from '../common/validate';
 import { Auth, CenterStaff } from '../auth/decorators';
-import { AuthContext, canSeeBusiness, inScope, scopeFilter } from '../auth/context';
+import { AuthContext, canSeeBusiness, canSeeInformal, inScope, scopeFilter } from '../auth/context';
 import { loanPlans } from '../loans/loans.controller';
 import { leaseAccruals } from '../leases/leases.controller';
 import { LedgerService } from '../ledger/ledger.service';
@@ -16,6 +16,27 @@ const CountDto = z.object({
   date: isoDate,
   counted: z.union([z.string(), z.number()]).transform((v) => String(v)).refine((v) => /^\d{1,15}(\.\d{1,2})?$/.test(v), 'Sayım tutarı geçersiz'),
 });
+
+/** Beklenen kasa = sayım günü sonu defter bakiyesi. Fark ayrıca kayda alınır ve incelemeye düşer. */
+export async function recordCashCount(tx: Tx, ctx: AuthContext, ledger: LedgerService, accountId: string, date: string, counted: string) {
+  const acc = await tx.moneyAccount.findUnique({ where: { id: accountId } });
+  if (!acc || acc.kind !== 'CASH') throw new DomainError('Kasa hesabı seçin', 'ACCOUNT_KIND');
+  if (!inScope(ctx.scope, acc.businessId, acc.branchId)) throw new DomainError('Kapsam dışı', 'OUT_OF_SCOPE', 403);
+  if (acc.informal && !canSeeInformal(ctx)) throw new DomainError('Belgesiz kasa sayımı "Belgesiz kasalar" izni gerektirir', 'PERMISSION_REQUIRED', 403);
+  const prev = await tx.cashCount.findUnique({ where: { tenantId_moneyAccountId_date: { tenantId: ctx.tenantId, moneyAccountId: acc.id, date: dateOf(date) } } });
+  if (prev) throw new DomainError('Bu kasa için bu tarihte sayım zaten girilmiş', 'DUPLICATE', 409);
+  const expected = await accountBalance(tx, acc.id, date);
+  const r = core.cashCountDifference({ businessId: acc.businessId, branchId: acc.branchId, date, cashKey: acc.id, expected, counted });
+  let journalId: string | null = null;
+  if (r.journal) {
+    journalId = (await ledger.post(tx, ctx, r.journal, { idempotencyKey: `cashcount:${acc.id}:${date}`, memo: `Kasa sayım farkı (beklenen ${expected}, sayılan ${core.money(counted).toFixed(2)})` })).id;
+    await tx.reviewItem.create({
+      data: { tenantId: ctx.tenantId, businessId: acc.businessId, branchId: acc.branchId, kind: 'CASH_COUNT_DIFF', title: `${acc.name}: sayım farkı ${r.difference}`, amount: r.difference, refType: 'journal', refId: journalId },
+    });
+  }
+  const cc = await tx.cashCount.create({ data: { tenantId: ctx.tenantId, moneyAccountId: acc.id, date: dateOf(date), expected, counted, difference: r.difference, journalId, createdById: ctx.userId } });
+  return { id: cc.id, expected, counted: core.money(counted).toFixed(2), difference: r.difference, journalId };
+}
 
 /** Gün sonu kasa sayımı, POS kontrolü ve inceleme kuyruğu */
 interface Check { kind: string; title: string; amount: string | null; businessId: string; href?: string }
@@ -32,24 +53,7 @@ export class ReconciliationController {
   @Post('kasa-sayim')
   count(@Auth() ctx: AuthContext, @Body() body: unknown) {
     const dto = CountDto.parse(body);
-    return this.db.tx(ctx, async (tx) => {
-      const acc = await tx.moneyAccount.findUnique({ where: { id: dto.accountId } });
-      if (!acc || acc.kind !== 'CASH') throw new DomainError('Kasa hesabı seçin', 'ACCOUNT_KIND');
-      if (!inScope(ctx.scope, acc.businessId, acc.branchId)) throw new DomainError('Kapsam dışı', 'OUT_OF_SCOPE', 403);
-      const prev = await tx.cashCount.findUnique({ where: { tenantId_moneyAccountId_date: { tenantId: ctx.tenantId, moneyAccountId: acc.id, date: dateOf(dto.date) } } });
-      if (prev) throw new DomainError('Bu kasa için bu tarihte sayım zaten girilmiş', 'DUPLICATE', 409);
-      const expected = await accountBalance(tx, acc.id, dto.date);
-      const r = core.cashCountDifference({ businessId: acc.businessId, branchId: acc.branchId, date: dto.date, cashKey: acc.id, expected, counted: dto.counted });
-      let journalId: string | null = null;
-      if (r.journal) {
-        journalId = (await this.ledger.post(tx, ctx, r.journal, { idempotencyKey: `cashcount:${acc.id}:${dto.date}`, memo: `Kasa sayım farkı (beklenen ${expected}, sayılan ${core.money(dto.counted).toFixed(2)})` })).id;
-        await tx.reviewItem.create({
-          data: { tenantId: ctx.tenantId, businessId: acc.businessId, branchId: acc.branchId, kind: 'CASH_COUNT_DIFF', title: `${acc.name}: sayım farkı ${r.difference}`, amount: r.difference, refType: 'journal', refId: journalId },
-        });
-      }
-      const cc = await tx.cashCount.create({ data: { tenantId: ctx.tenantId, moneyAccountId: acc.id, date: dateOf(dto.date), expected, counted: dto.counted, difference: r.difference, journalId, createdById: ctx.userId } });
-      return { id: cc.id, expected, counted: core.money(dto.counted).toFixed(2), difference: r.difference, journalId };
-    });
+    return this.db.tx(ctx, (tx) => recordCashCount(tx, ctx, this.ledger, dto.accountId, dto.date, dto.counted));
   }
 
   @CenterStaff()

@@ -1,12 +1,12 @@
-import { Body, Controller, Get, Post, Query } from '@nestjs/common';
+import { Body, Controller, ForbiddenException, Get, Param, Post, Put, Query } from '@nestjs/common';
 import { z } from 'zod';
 import * as core from '@dijitai-finans/core';
 import { Prisma } from '../generated/prisma/client';
 import { PrismaService, Tx } from '../common/prisma.service';
 import { DomainError } from '../common/errors';
 import { amount, fmtDate, isoDate, uuid } from '../common/validate';
-import { Auth, CenterStaff, Roles } from '../auth/decorators';
-import { AuthContext, canSeeBusiness, inScope, scopeFilter } from '../auth/context';
+import { Auth, CenterStaff, RequirePermission, Roles } from '../auth/decorators';
+import { AuthContext, canSeeBusiness, canSeeInformal, inScope, scopeFilter } from '../auth/context';
 import { LedgerService } from '../ledger/ledger.service';
 
 const AccountDto = z.object({ businessId: uuid, branchId: uuid.nullable().optional(), name: z.string().trim().min(2).max(80), kind: z.enum(['CASH', 'BANK', 'POS_PENDING', 'BLOCKED']), ibanLast4: z.string().regex(/^\d{4}$/).optional() });
@@ -30,8 +30,8 @@ export class AccountsController {
   list(@Auth() ctx: AuthContext, @Query('asOf') asOfRaw?: string) {
     const asOf = asOfRaw ? isoDate.parse(asOfRaw) : core.todayInTz();
     return this.db.tx(ctx, async (tx) => {
-      const rows = await tx.$queryRaw<{ id: string; name: string; kind: string; businessId: string; branchId: string | null; isAvailable: boolean; currency: string; ibanLast4: string | null; balance: string; lastDate: Date | null; inflow: string; outflow: string }[]>`
-        SELECT a.id, a.name, a.kind::text, a."businessId", a."branchId", a."isAvailable", a.currency, a."ibanLast4",
+      const rows = await tx.$queryRaw<{ id: string; name: string; kind: string; businessId: string; branchId: string | null; isAvailable: boolean; informal: boolean; currency: string; ibanLast4: string | null; balance: string; lastDate: Date | null; inflow: string; outflow: string }[]>`
+        SELECT a.id, a.name, a.kind::text, a."businessId", a."branchId", a."isAvailable", a.informal, a.currency, a."ibanLast4",
           COALESCE(SUM(l.amount) FILTER (WHERE l.date <= ${asOf}::date), 0)::text AS balance,
           MAX(l.date) FILTER (WHERE l.date <= ${asOf}::date) AS "lastDate",
           COALESCE(SUM(l.amount) FILTER (WHERE l.amount > 0 AND date_trunc('month', l.date) = date_trunc('month', ${asOf}::date) AND l.date <= ${asOf}::date), 0)::text AS inflow,
@@ -58,6 +58,23 @@ export class AccountsController {
       if (!canSeeBusiness(ctx.scope, dto.businessId)) throw new DomainError('Kapsam dışı işletme', 'OUT_OF_SCOPE', 403);
       const a = await tx.moneyAccount.create({ data: { tenantId: ctx.tenantId, ...dto, branchId: dto.branchId ?? null, isAvailable: dto.kind === 'CASH' || dto.kind === 'BANK' } });
       return { id: a.id };
+    });
+  }
+
+  /** Kasayı belgesiz (faturasız) nakit kasası olarak işaretler veya işareti kaldırır. Geçmiş kayıtlar değişmez. */
+  @Roles('CENTER_ADMIN')
+  @RequirePermission('informal_cash')
+  @Put('hesaplar/:id/belgesiz')
+  setInformal(@Auth() ctx: AuthContext, @Param('id') id: string, @Body() body: unknown) {
+    uuid.parse(id);
+    const dto = z.object({ informal: z.boolean() }).parse(body);
+    return this.db.tx(ctx, async (tx) => {
+      const a = await tx.moneyAccount.findUnique({ where: { id } });
+      if (!a || !inScope(ctx.scope, a.businessId, a.branchId)) throw new DomainError('Hesap bulunamadı', 'NOT_FOUND', 404);
+      if (dto.informal && a.kind !== 'CASH') throw new DomainError('Yalnız kasa hesabı belgesiz olarak işaretlenebilir', 'ACCOUNT_KIND');
+      await tx.moneyAccount.update({ where: { id }, data: { informal: dto.informal } });
+      await tx.auditLog.create({ data: { tenantId: ctx.tenantId, userId: ctx.userId, action: 'money_account.informal', entity: 'money_account', entityId: id, data: dto } });
+      return { id, informal: dto.informal };
     });
   }
 
@@ -103,6 +120,7 @@ export class AccountsController {
     return this.db.tx(ctx, async (tx) => {
       const acc = await tx.moneyAccount.findUnique({ where: { id: accountId } });
       if (!acc || !inScope(ctx.scope, acc.businessId, acc.branchId)) throw new DomainError('Hesap bulunamadı', 'NOT_FOUND', 404);
+      if (acc.informal && !canSeeInformal(ctx)) throw new ForbiddenException({ message: 'Belgesiz kasa hareketleri "Belgesiz kasalar" izni gerektirir', code: 'PERMISSION_REQUIRED', details: { permission: 'informal_cash' } });
       const conds: Prisma.Sql[] = [Prisma.sql`TRUE`];
       if (from) conds.push(Prisma.sql`x.date >= ${isoDate.parse(from)}::date`);
       if (to) conds.push(Prisma.sql`x.date <= ${isoDate.parse(to)}::date`);

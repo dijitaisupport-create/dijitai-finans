@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { PrismaService } from '../common/prisma.service';
 import { DomainError } from '../common/errors';
 import { Auth, CenterStaff, Roles } from '../auth/decorators';
-import { AuthContext, canSeeBusiness } from '../auth/context';
+import { AuthContext, canSeeBusiness, canSeeInformal } from '../auth/context';
 import { dateOf, fmtDate, isoDate, uuid } from '../common/validate';
 
 const BusinessDto = z.object({ name: z.string().trim().min(2).max(120), shortName: z.string().trim().min(1).max(30) });
@@ -53,7 +53,9 @@ export class OrgController {
         activities: activities.map((a) => ({ id: a.id, code: a.code, name: a.name })),
         accounts: accounts
           .filter((a) => ctx.scope.all || ctx.scope.businessIds.includes(a.businessId) || (a.branchId && ctx.scope.branchIds.includes(a.branchId)))
-          .map((a) => ({ id: a.id, name: a.name, kind: a.kind, businessId: a.businessId, branchId: a.branchId, currency: a.currency, isAvailable: a.isAvailable, ibanLast4: a.ibanLast4 })),
+          // Belgesiz kasa yalnız izni olan kullanıcının seçicilerinde görünür
+          .filter((a) => !a.informal || canSeeInformal(ctx))
+          .map((a) => ({ id: a.id, name: a.name, kind: a.kind, businessId: a.businessId, branchId: a.branchId, currency: a.currency, isAvailable: a.isAvailable, informal: a.informal, ibanLast4: a.ibanLast4 })),
         permissions: ctx.permissions,
         role: ctx.role,
       };

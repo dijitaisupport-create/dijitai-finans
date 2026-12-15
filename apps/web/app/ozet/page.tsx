@@ -13,6 +13,7 @@ interface Ozet {
   period: { kind: string; current: { from: string; to: string }; previous: { from: string; to: string }; label: string };
   headline: Record<'netRevenue' | 'costsAndExpenses' | 'managementResult' | 'availableCash', K>;
   balances: Record<'receivables' | 'payables' | 'posPending', K>;
+  cash?: { informal: null | { accounts: number; balance: string; inflow: string; outflow: string }; ownerNet: { value: string; previous: string } };
   missingSources: string[];
   activities: { activityId: string | null; name: string; netRevenue: string }[];
   businesses: { businessId: string; name: string; netRevenue: string; result: string }[];
@@ -100,6 +101,20 @@ export default function OwnerSummary() {
                 </div>
               </Card>
             </div>
+            {data.cash && (data.cash.informal || Number(data.cash.ownerNet.value) !== 0 || Number(data.cash.ownerNet.previous) !== 0) ? (
+              <Card title="Kasa: belgesiz kasalar ve patrona teslim" subtitle="Toplam değerler. Belgesiz kasa bakiyesi dönem sonu kullanılabilir nakdin içindedir.">
+                <div className="grid-kpi">
+                  {data.cash.informal ? (
+                    <>
+                      <KpiTile label={`Belgesiz kasalarda (${data.cash.informal.accounts} kasa)`} kpi={{ current: data.cash.informal.balance, percent: null, status: 'final', measure: 'point_balance' }} />
+                      <KpiTile label="Belgesiz kasalara giren" kpi={{ current: data.cash.informal.inflow, percent: null, status: 'final', measure: 'period_total' }} />
+                      <KpiTile label="Belgesiz kasalardan çıkan" kpi={{ current: data.cash.informal.outflow, percent: null, status: 'final', measure: 'period_total' }} upIsGood={false} />
+                    </>
+                  ) : null}
+                  <KpiTile label="Patrona teslim (net)" kpi={{ current: data.cash.ownerNet.value, previous: data.cash.ownerNet.previous, percent: Number(data.cash.ownerNet.previous) === 0 ? null : String(((Number(data.cash.ownerNet.value) - Number(data.cash.ownerNet.previous)) / Math.abs(Number(data.cash.ownerNet.previous))) * 100), status: 'final', measure: 'period_total' }} />
+                </div>
+              </Card>
+            ) : null}
             <Card title="İşletme ve şube performansı" subtitle="İşletmeye dokunarak özeti daraltın.">
               {data.businesses.length ? (
                 <div className="dj-table-wrap">

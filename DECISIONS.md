@@ -87,3 +87,14 @@ Kaynak: kullanıcının yüklediği `docs/DIJITAI-KURUMSAL-TASARIM-STANDARDI-V1.
 - Aynı işin sayfaları menüde tek bağlantı, sayfanın üstünde sekme: Raporlar (Aylık karşılaştırma, Nakit tahmini, Bütçe, Şube kârlılığı, Patron Özeti önizleme), Banka ve kasa (Hesaplar, Para transferleri), Ay sonu (Kontrol ve mutabakat, Grup içi işlemler, Eksik belgeler, Ay kapanışı). Adresler değişmedi. Veri aktarımı Ayarlar'a taşındı.
 - Henüz yapılmadı: sekmelerde bekleyen iş rozeti, "Hızlı ekle" düğmesi, kurulum bitince Kurulum rehberinin menüden kalkması.
 
+
+## 2026-12-16 — Gayriresmi (faturasız) nakit kasaları ve kasa defteri (kullanıcı isteği, A–E onaylandı)
+- Kullanıcı faturası kesilmeyen nakit akışı olan yerlerin (ör. otopark) gelen/giden parasının, masraflarının, kasada kalanın, ödenen fatura ve kiranın ve geçen ayla karşılaştırmanın sistemde izlenmesini istedi. Ürün yönetim amaçlıdır; bu kayıtlar resmî çıktı üretmez, vergi değerlendirmesi kullanıcının mali müşavirine bırakıldı (kullanıcıya söylendi).
+- "Belgesiz kasa" kasa hesabının işaretidir (ayrı hesap türü değil): kasa sayımı, gün sonu, transfer ve tüm göstergeler aynen çalışır. Hareket düzeyinde ayrıca "faturasız" işareti vardır; normal kasadan fişsiz masraf da işaretlenebilir.
+- Patrona teslim edilen / patrondan gelen para için yeni defter türü `OWNER`. Gider veya gelir yazılsaydı yönetimsel sonuç bozulurdu.
+- Yeni izin `informal_cash` ("Belgesiz kasalar"): merkez yöneticisinde rol gereği açık, finans çalışanına kullanıcı ekranından verilir. İzin yalnız ayrıntıyı (defter, satırlar, kayıt girişi) sınırlar; grup toplamları herkes için aynı kalır, çünkü toplamları kişiye göre değiştirmek "güvenilir grup rakamı" ilkesini bozar. Gün sonu ekranı kasa toplamlarını izinden bağımsız gösterir (kontrol amaçlı); belgesiz kasada sayım girişi izin ister.
+- Gelen paranın kaynağı için yönetilen liste (`income_source`); satış satırının kalemi olur. Gider kalemine kasa defteri grubu (`cashGroup`) eklendi; migration mevcut kalemleri ada göre gruplar, yönetici değiştirebilir.
+- Masraf kartında ödeme hesabı yok; kasa defterindeki "tahmini ay sonu" bu yüzden açıkça varsayım olarak etiketlendi. Gerekirse karta "varsayılan ödeme hesabı" eklenebilir (sonraki iş).
+- Sahada (otopark görevlisi) doğrudan giriş bu sürümde yok; girişleri merkez kullanıcıları yapar. Gerekirse yalnız kendi kasasına giriş yapabilen bir rol sonraki pakette eklenir.
+- Açık soru: faturalı nakit satışta kasa defterine KDV dahil tutar mı girilmeli? Mevcut kural "Tutar (KDV hariç)"; belgesiz kasada KDV yoktur. Faturalı kasalar için kullanıcıyla netleştirilecek.
+- Sentetik veri: OP-03 otoparkına ayrı "OP-03 Belgesiz Kasa" eklendi (günlük faturasız hasılat, haftalık fişsiz masraf ve patrona teslim). Mevcut kasalar değişmedi.

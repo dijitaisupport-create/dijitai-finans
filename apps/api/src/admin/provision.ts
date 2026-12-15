@@ -1,4 +1,4 @@
-import { DEFAULT_EXPENSE_CATEGORIES } from '../expenses/defaults';
+import { DEFAULT_INCOME_SOURCES, defaultCategoryRows } from '../expenses/defaults';
 import { z } from 'zod';
 import { PrismaClient } from '../generated/prisma/client';
 import { hashPassword } from '../auth/password';
@@ -50,7 +50,8 @@ export async function provisionTenant(db: PrismaClient, raw: unknown, opts: { al
     const tenant = await tx.tenant.create({ data: { name: input.tenantName, slug: input.slug } });
     const group = await tx.group.create({ data: { tenantId: tenant.id, name: input.groupName } });
     for (const [code, name] of DEFAULT_ACTIVITIES) await tx.activity.create({ data: { tenantId: tenant.id, code, name } });
-    await tx.expenseCategory.createMany({ data: DEFAULT_EXPENSE_CATEGORIES.map(([name, kind]) => ({ tenantId: tenant.id, name, kind })) });
+    await tx.expenseCategory.createMany({ data: defaultCategoryRows(tenant.id) });
+    await tx.incomeSource.createMany({ data: DEFAULT_INCOME_SOURCES.map((name) => ({ tenantId: tenant.id, name })) });
     const admin = await tx.user.create({
       data: { tenantId: tenant.id, email: input.admin.email, name: input.admin.name, role: 'CENTER_ADMIN', passwordHash, permissions: ROLE_DEFAULT_PERMISSIONS.CENTER_ADMIN },
     });

@@ -32,6 +32,10 @@ const NAV: { group: string; collapsible?: boolean; items: NavItem[] }[] = [
       { href: '/hesaplar', label: 'Hesaplar' },
       { href: '/transferler', label: 'Para transferleri' },
     ] },
+    { href: '/kasa-defteri', label: 'Kasa defteri', tabs: [
+      { href: '/kasa-defteri', label: 'Kasa defteri' },
+      { href: '/kasa-defteri/gunluk', label: 'Günlük kasa girişi' },
+    ] },
     { href: '/hareketler', label: 'Gelir ve gider' },
     { href: '/borc-alacak', label: 'Borç ve alacak' },
     { href: '/krediler', label: 'Krediler' },
@@ -63,6 +67,8 @@ const NAV: { group: string; collapsible?: boolean; items: NavItem[] }[] = [
 ];
 const NAV_KEY = 'dj-nav-open';
 const isActive = (path: string, href: string) => path === href || path.startsWith(`${href}/`);
+/** Sekmelerden yalnız en uzun eşleşen etkin olur (/kasa-defteri ve /kasa-defteri/gunluk aynı anda seçili görünmez) */
+const tabActive = (path: string, href: string, tabs: Tab[]) => isActive(path, href) && !tabs.some((o) => o.href !== href && o.href.length > href.length && isActive(path, o.href));
 const itemActive = (path: string, n: NavItem) => (n.tabs ? n.tabs.some((t) => isActive(path, t.href)) : isActive(path, n.href));
 
 export default function CenterLayout({ children }: { children: React.ReactNode }) {
@@ -142,7 +148,7 @@ export default function CenterLayout({ children }: { children: React.ReactNode }
           {section ? (
             <nav className="dj-tabs" aria-label={`${section.label} bölümleri`}>
               {section.tabs!.filter((t) => !t.adminOnly || isAdmin).map((t) => (
-                <Link key={t.href} href={t.href} aria-current={isActive(path, t.href) ? 'page' : undefined}>{t.label}</Link>
+                <Link key={t.href} href={t.href} aria-current={tabActive(path, t.href, section.tabs!) ? 'page' : undefined}>{t.label}</Link>
               ))}
             </nav>
           ) : null}

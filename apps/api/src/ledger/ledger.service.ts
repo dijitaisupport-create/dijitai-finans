@@ -3,7 +3,7 @@ import { assertBalanced, JournalDraft, reversal, UnbalancedJournalError, todayIn
 import { Tx } from '../common/prisma.service';
 import { DomainError } from '../common/errors';
 import { dateOf, fmtDate } from '../common/validate';
-import { AuthContext, inScope } from '../auth/context';
+import { AuthContext, canSeeInformal, inScope } from '../auth/context';
 import { LedgerKind } from '../generated/prisma/client';
 
 const MONEY_KINDS = new Set(['CASH', 'BANK', 'POS_PENDING', 'BLOCKED']);
@@ -32,6 +32,8 @@ export interface PostMeta {
   salaryPeriod?: string | null;
   /** Kredi taksiti (ödeme kaydı) */
   loanInstallmentId?: string | null;
+  /** Faturasız/belgesiz hareket. Verilmezse belgesiz kasaya dokunan kayıt faturasız sayılır. */
+  invoiceless?: boolean;
   /** Kapsam kontrolünü sistem işlemleri için atla (ör. seed) */
   system?: boolean;
 }
@@ -42,7 +44,7 @@ export class LedgerService {
    * Dengeli, atomik ve tekrar denemeye dayanıklı kayıt. Aynı idempotencyKey ile
    * ikinci çağrı yeni hareket üretmez, mevcut kaydı döndürür.
    */
-  async post(tx: Tx, ctx: Pick<AuthContext, 'tenantId' | 'userId' | 'scope'>, draft: JournalDraft, meta: PostMeta): Promise<{ id: string; created: boolean }> {
+  async post(tx: Tx, ctx: Pick<AuthContext, 'tenantId' | 'userId' | 'scope'> & Partial<Pick<AuthContext, 'role' | 'permissions'>>, draft: JournalDraft, meta: PostMeta): Promise<{ id: string; created: boolean }> {
     const existing = await tx.journal.findUnique({ where: { tenantId_idempotencyKey: { tenantId: ctx.tenantId, idempotencyKey: meta.idempotencyKey } }, select: { id: true } });
     if (existing) return { id: existing.id, created: false };
 
@@ -74,6 +76,11 @@ export class LedgerService {
         const biz = businesses.find((b) => b.id === a.businessId)!;
         if (a.currency !== biz.currency) throw new DomainError('Farklı para birimi: doğrulanmış kur olmadan kayıt yapılamaz', 'CURRENCY');
       }
+    }
+
+    const informal = accounts.some((a) => a.informal);
+    if (informal && !meta.system && !canSeeInformal({ role: ctx.role ?? 'OWNER', permissions: ctx.permissions })) {
+      throw new ForbiddenException({ message: 'Belgesiz kasaya kayıt "Belgesiz kasalar" izni gerektirir', code: 'PERMISSION_REQUIRED', details: { permission: 'informal_cash' } });
     }
 
     const cpIds = Array.from(new Set(draft.lines.map((l) => (l.kind === 'RECEIVABLE' || l.kind === 'PAYABLE' ? (l.counterpartyId ?? meta.counterpartyId) : null)).filter(Boolean) as string[]));
@@ -114,6 +121,7 @@ export class LedgerService {
         rentPeriod: meta.leaseId && draft.type === 'RENT_ACCRUAL' ? (meta.rentPeriod ?? null) : null,
         salaryPeriod: meta.employeeId ? (meta.salaryPeriod ?? null) : null,
         loanInstallmentId: meta.loanInstallmentId ?? null,
+        invoiceless: meta.invoiceless ?? informal,
         createdById: ctx.userId || null,
       },
       select: { id: true },
@@ -173,7 +181,7 @@ export class LedgerService {
       rdate,
     );
     const allocation = (j.lines.find((l) => l.allocation)?.allocation as 'CENTER' | 'UNALLOCATED' | undefined) ?? 'CENTER';
-    const r = await this.post(tx, ctx, draft, { idempotencyKey: `reversal:${j.id}`, memo: `Ters kayıt: ${reason.trim()}`, allocation, transferId: j.transferId, reversalOfId: j.id, correctionReason: reason.trim() });
+    const r = await this.post(tx, ctx, draft, { idempotencyKey: `reversal:${j.id}`, memo: `Ters kayıt: ${reason.trim()}`, allocation, transferId: j.transferId, reversalOfId: j.id, correctionReason: reason.trim(), invoiceless: j.invoiceless });
     await tx.journal.update({ where: { id: j.id }, data: { reversedById: r.id } });
     await tx.auditLog.create({ data: { tenantId: ctx.tenantId, userId: ctx.userId, action: 'journal.reverse', entity: 'journal', entityId: j.id, data: { reason: reason.trim(), reversalId: r.id } } });
     return { id: r.id };

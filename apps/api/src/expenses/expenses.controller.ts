@@ -11,7 +11,9 @@ import { AuthContext, inScope } from '../auth/context';
 import { LedgerService } from '../ledger/ledger.service';
 
 const PAYROLL = 'Personel maaşı';
-const CategoryDto = z.object({ name: z.string().trim().min(2, 'Kalem adı en az 2 karakter').max(60), kind: z.enum(['OPEX', 'COGS']) });
+const CashGroupEnum = z.enum(core.CASH_GROUPS);
+const CategoryDto = z.object({ name: z.string().trim().min(2, 'Kalem adı en az 2 karakter').max(60), kind: z.enum(['OPEX', 'COGS']), cashGroup: CashGroupEnum.optional() });
+const SourceDto = z.object({ name: z.string().trim().min(2, 'Kaynak adı en az 2 karakter').max(60) });
 const CardBase = z.object({
   name: z.string().trim().min(2, 'Ad en az 2 karakter').max(120),
   businessId: uuid,
@@ -45,12 +47,16 @@ const RecordDto = z
     dueDate: isoDate.nullable().optional(),
     idempotencyKey: z.string().min(8).max(100),
     memo: z.string().trim().max(300).optional(),
+    /** Faturasız/belgesiz ödeme (verilmezse belgesiz kasada faturasız sayılır) */
+    invoiceless: z.boolean().optional(),
   })
   .superRefine((v, c) => {
     if (v.mode === 'PAID' && !v.accountId) c.addIssue({ code: 'custom', path: ['accountId'], message: 'Ödemenin yapıldığı kasa/banka hesabını seçin' });
     if (v.dueDate && v.dueDate < v.date) c.addIssue({ code: 'custom', path: ['dueDate'], message: 'Vade tarihi kayıt tarihinden önce olamaz' });
   });
 
+export type RecordInput = z.infer<typeof RecordDto>;
+export { RecordDto };
 const maxDate = (a: string, b: string) => (a > b ? a : b);
 type Card = Prisma.RecurringExpenseGetPayload<object>;
 
@@ -74,7 +80,7 @@ export class ExpensesController {
         WHERE kind IN ('OPEX','COGS') AND category IS NOT NULL GROUP BY category, kind`;
       const names = new Set(list.map((c) => normalizeName(c.name)));
       return {
-        items: list.map((c) => ({ id: c.id, name: c.name, kind: c.kind, active: c.active })),
+        items: list.map((c) => ({ id: c.id, name: c.name, kind: c.kind, cashGroup: c.cashGroup, active: c.active })),
         unlisted: used.filter((u) => !names.has(normalizeName(u.category))).map((u) => ({ name: u.category, kind: u.kind, lineCount: u.n })),
       };
     });
@@ -88,9 +94,9 @@ export class ExpensesController {
       const all = await tx.expenseCategory.findMany({ select: { name: true } });
       const hit = all.find((c) => normalizeName(c.name) === normalizeName(dto.name));
       if (hit) throw new DomainError(`"${hit.name}" kalemi zaten var`, 'DUPLICATE', 409);
-      const c = await tx.expenseCategory.create({ data: { tenantId: ctx.tenantId, name: dto.name, kind: dto.kind } });
+      const c = await tx.expenseCategory.create({ data: { tenantId: ctx.tenantId, name: dto.name, kind: dto.kind, cashGroup: dto.cashGroup ?? core.suggestCashGroup(dto.name, dto.kind) } });
       await tx.auditLog.create({ data: { tenantId: ctx.tenantId, userId: ctx.userId, action: 'expense_category.create', entity: 'expense_category', entityId: c.id, data: dto } });
-      return { id: c.id, name: c.name, kind: c.kind };
+      return { id: c.id, name: c.name, kind: c.kind, cashGroup: c.cashGroup };
     });
   }
 
@@ -99,13 +105,52 @@ export class ExpensesController {
   @Put('gider-kalemleri/:id')
   updateCategory(@Auth() ctx: AuthContext, @Param('id') id: string, @Body() body: unknown) {
     uuid.parse(id);
-    const dto = z.object({ active: z.boolean() }).parse(body);
+    const dto = z.object({ active: z.boolean().optional(), cashGroup: CashGroupEnum.optional() }).refine((d) => d.active !== undefined || d.cashGroup !== undefined, { message: 'Değişiklik yok' }).parse(body);
     return this.db.tx(ctx, async (tx) => {
       const c = await tx.expenseCategory.findUnique({ where: { id } });
       if (!c) throw new NotFoundException({ message: 'Kalem bulunamadı', code: 'NOT_FOUND' });
-      if (c.name === PAYROLL && !dto.active) throw new DomainError('Personel maaşı kalemi pasife alınamaz', 'LOCKED');
-      await tx.expenseCategory.update({ where: { id }, data: { active: dto.active } });
+      if (c.name === PAYROLL && dto.active === false) throw new DomainError('Personel maaşı kalemi pasife alınamaz', 'LOCKED');
+      await tx.expenseCategory.update({ where: { id }, data: dto });
       await tx.auditLog.create({ data: { tenantId: ctx.tenantId, userId: ctx.userId, action: 'expense_category.update', entity: 'expense_category', entityId: id, data: dto } });
+      return { ok: true };
+    });
+  }
+
+  // ---------- Gelir kaynakları ----------
+  /** Gelen paranın nereden geldiği (otopark hasılatı, abonelik…). Satış satırının kalemi olur; ad değiştirilmez. */
+  @CenterStaff()
+  @Get('gelir-kaynaklari')
+  sources(@Auth() ctx: AuthContext) {
+    return this.db.tx(ctx, async (tx) => {
+      const list = await tx.incomeSource.findMany({ orderBy: { name: 'asc' } });
+      return { items: list.map((s) => ({ id: s.id, name: s.name, active: s.active })) };
+    });
+  }
+
+  @Roles('CENTER_ADMIN')
+  @Post('gelir-kaynaklari')
+  createSource(@Auth() ctx: AuthContext, @Body() body: unknown) {
+    const dto = SourceDto.parse(body);
+    return this.db.tx(ctx, async (tx) => {
+      const all = await tx.incomeSource.findMany({ select: { name: true } });
+      const hit = all.find((c) => normalizeName(c.name) === normalizeName(dto.name));
+      if (hit) throw new DomainError(`"${hit.name}" gelir kaynağı zaten var`, 'DUPLICATE', 409);
+      const s = await tx.incomeSource.create({ data: { tenantId: ctx.tenantId, name: dto.name } });
+      await tx.auditLog.create({ data: { tenantId: ctx.tenantId, userId: ctx.userId, action: 'income_source.create', entity: 'income_source', entityId: s.id, data: dto } });
+      return { id: s.id, name: s.name };
+    });
+  }
+
+  @Roles('CENTER_ADMIN')
+  @Put('gelir-kaynaklari/:id')
+  updateSource(@Auth() ctx: AuthContext, @Param('id') id: string, @Body() body: unknown) {
+    uuid.parse(id);
+    const dto = z.object({ active: z.boolean() }).parse(body);
+    return this.db.tx(ctx, async (tx) => {
+      const s = await tx.incomeSource.findUnique({ where: { id } });
+      if (!s) throw new NotFoundException({ message: 'Gelir kaynağı bulunamadı', code: 'NOT_FOUND' });
+      await tx.incomeSource.update({ where: { id }, data: { active: dto.active } });
+      await tx.auditLog.create({ data: { tenantId: ctx.tenantId, userId: ctx.userId, action: 'income_source.update', entity: 'income_source', entityId: id, data: dto } });
       return { ok: true };
     });
   }
@@ -280,7 +325,11 @@ export class ExpensesController {
   record(@Auth() ctx: AuthContext, @Param('id') id: string, @Body() body: unknown) {
     uuid.parse(id);
     const dto = RecordDto.parse(body);
-    return this.db.tx(ctx, async (tx) => {
+    return this.db.tx(ctx, (tx) => this.recordCard(tx, ctx, id, dto));
+  }
+
+  async recordCard(tx: Tx, ctx: AuthContext, id: string, dto: RecordInput) {
+    {
       const c = await tx.recurringExpense.findUnique({ where: { id } });
       if (!c || !inScope(ctx.scope, c.businessId, c.branchId)) throw new NotFoundException({ message: 'Masraf kartı bulunamadı', code: 'NOT_FOUND' });
       if (!c.active) throw new DomainError('Pasif masraf kartına kayıt girilemez', 'CARD_INACTIVE');
@@ -314,8 +363,9 @@ export class ExpensesController {
         dueDate: dto.mode === 'ACCRUED' ? (dto.dueDate ?? maxDate(core.dueDateOf(c, dto.period), dto.date)) : null,
         recurringExpenseId: c.id,
         recurringPeriod: dto.period,
+        invoiceless: dto.invoiceless,
       });
       return r;
-    });
+    }
   }
 }

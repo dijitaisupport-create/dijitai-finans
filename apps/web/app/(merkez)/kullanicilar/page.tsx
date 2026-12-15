@@ -7,7 +7,7 @@ import { Alert, Button, Card, Dialog, EmptyState, ErrorState, Field, Loading, Pa
 import { bizName, branchName, useMeta } from '@/components/shell/meta';
 
 type Role = 'CENTER_ADMIN' | 'FINANCE_STAFF' | 'OWNER';
-type Perm = 'approve' | 'payroll' | 'import' | 'period_close' | 'manage_users' | 'documents';
+type Perm = 'approve' | 'payroll' | 'import' | 'period_close' | 'manage_users' | 'documents' | 'informal_cash';
 interface User { id: string; name: string; email: string; role: Role; status: 'ACTIVE' | 'DISABLED'; permissions: Perm[]; scopes: { businessId: string | null; branchId: string | null }[] }
 
 const PERMS: { id: Perm; label: string; hint: string }[] = [
@@ -16,6 +16,7 @@ const PERMS: { id: Perm; label: string; hint: string }[] = [
   { id: 'documents', label: 'Belgeler', hint: 'Fatura ve dekont ekleme, görüntüleme, eksik belge listesi' },
   { id: 'payroll', label: 'Bordro', hint: 'Maaş tutarlarını görme, personel kartı, maaş ödemesi' },
   { id: 'period_close', label: 'Dönem kapanışı', hint: 'Ayı kilitleme' },
+  { id: 'informal_cash', label: 'Belgesiz kasalar', hint: 'Faturasız nakit kasalarının defteri, hareketleri ve kayıt girişi' },
 ];
 const PERM_LABEL = Object.fromEntries(PERMS.map((p) => [p.id, p.label])) as Record<Perm, string>;
 

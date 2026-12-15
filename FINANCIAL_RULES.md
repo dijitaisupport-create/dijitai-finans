@@ -192,6 +192,20 @@ Bakiye göstergelerinde faaliyet filtresi uygulanmaz (nakit faaliyete bölünmez
 - Konular kurala dayalıdır; her birinde neden, önerilen adım, kaynak ekran ve bağlantı vardır. Kurallar: 7 günde en düşük nakit < 0 (acil), 30 günde < 0 (dikkat); dün sayılmayan kasa, dünkü sayım farkı, dünkü ekstre eksikliği; kontrol listesi türleri (kredi taksiti gecikmesi acil; kira, masraf kartı, POS, grup içi fark dikkat; eski kaynak ve bekleyen e-Fatura bilgi); açık/atanmamış inceleme kayıtları; eşleştirme bekleyen virmanlar (son 30 gün) ve doğrulanmamış transferler; vadesi geçmiş borç (dikkat) ve alacak (bilgi); bu ayın eksik belgeleri; önceki ayın kilitlenmemiş işletmeleri (ayın 10'undan sonra dikkat).
 - Hiçbir işlem otomatik yapılmaz, dışarı veri gönderilmez. Dil modeliyle serbest metin üretimi bu sürümde yok (veri sunucu dışına çıkacağı için kullanıcı kararı gerekir).
 
+## 4p. Kasa defteri ve belgesiz kasalar (`GET /api/kasa-defteri`, `POST /api/kasa-defteri/gunluk`, ekranlar `/kasa-defteri`, `/kasa-defteri/gunluk`)
+
+- **Kapsam:** tek kasa (veya banka hesabı) ya da kapsamdaki tüm kasalar; isteğe bağlı işletme ve "yalnız belgesiz kasalar". Tarih alanı satır tarihi (`journal_line.date`).
+- **Formül:** ay başı kasa = seçilen kasaların dönem başından önceki bakiyesi; kalan = ay başı + gelen − çıkan (kuruşu kuruşuna). İçinde bulunulan ayda "Şu an kasada" anlık bakiyedir, geçmiş ayda "Ay sonu kalan".
+- **Gruplama:** para satırı, aynı kaydın karşı satırlarından gruplanır: satış (gelir kaynağı/kalemi), tahsilat (kira tahsilatı ayrı etiket), patrondan gelen / patrona teslim (`OWNER`), gelen/giden transfer (karşı hesap adı), POS geçişi, kredi, avans, açılış, sayım fazlası/eksiği; giderler kalemin **kasa grubu**na göre: Faturalar (elektrik, su, doğalgaz, iletişim), Ödenen kira, Maaş, Malzeme ve maliyet, Diğer masraflar; vadeli gider ödemesi "Borç ve fatura ödemesi". Kasa grubu gider kalemleri ekranında değiştirilebilir; kayıtları değiştirmez.
+- **Ters kayıt:** ilk kaydın grubunda eksi tutar olarak görünür (ör. ters çevrilen patrona teslim "Patrondan gelen" olmaz).
+- **Karşılaştırma:** içinde bulunulan ay ile önceki ayın aynı gün aralığı, ayrıca önceki ayın tamamı; geçmiş ay seçilirse tam ay, önceki tam ayla. Tüm tutarlar dönem toplamıdır. Önceki değer sıfırsa yüzde üretilmez.
+- **Tahmini ay sonu:** yalnız içinde bulunulan ayda; bu ay ödemesi olan ve henüz girilmemiş masraf kartlarının tutarı (tutarı bilinmeyen kart toplama girmez, sayısı gösterilir) şu anki kalandan düşülür. Masraf kartında ödeme hesabı olmadığından bu kasadan ödeneceği varsayılır ve "Tahmini" etiketiyle ayrı gösterilir; kesin kalanla toplanmaz.
+- **Patrona teslim / patrondan gelen:** `OWNER` (ortak/patron cari hesabı) türüne yazılır; gelir, gider, maliyet veya faaliyet sonucu değildir. Kullanılabilir nakdi azaltır/artırır.
+- **Belgesiz (faturasız) kasa:** yalnız kasa hesabı işaretlenebilir (merkez yöneticisi + "Belgesiz kasalar" izni). Bu kasaya dokunan kayıt, aksi seçilmedikçe faturasız (`journal.invoiceless`) yazılır; faturasız kayıt eksik belge listesine düşmez. Faturasız işareti kayıtla yazılır, sonradan değişmez (ters kayıt ilk kaydın işaretini taşır).
+- **Yetki:** belgesiz kasanın defteri, hareket ayrıntısı, hesap hareketleri ve yeni kaydı "Belgesiz kasalar" (`informal_cash`) izni ister; izni olmayanın hareket listesi ve kaynak kayıt listesinden bu kayıtlar çıkarılır (kaynak listesinde gizlenen kayıt sayısı bildirilir). **Toplamlar (panel, kullanılabilir nakit, gelir, gider) herkes için aynıdır**; grup rakamı bölünmez. Patron Özeti yalnız belgesiz kasaların toplam bakiyesi, giren/çıkan toplamı ve patrona teslim edilen net tutarı gösterir; hesap adı ve satır göstermez.
+- **Günlük kasa girişi:** gelirler (gelir kaynağıyla), masraflar (gider kalemi veya bu ayın masraf kartı), patrona teslim / patrondan gelen ve sayım tek veritabanı işleminde yazılır; biri hata verirse hiçbiri yazılmaz. Aynı form anahtarıyla tekrar gönderim yeni hareket ve ikinci sayım üretmez. Maaş bu formdan girilmez (bordro izni ve personel seçimi gerekir). Gelecek tarih reddedilir.
+- **Eksik veri:** hareket yoksa sıfır değil "hareket yok" gösterilir; sayım girilmemişse uyarı verilir.
+
 ## 5. Merkez ve dağıtım
 
 - Şube zorunlu değildir. Şubesiz satırlar `allocation` alanıyla **CENTER** (gerçekten merkeze ait) veya **UNALLOCATED** (henüz dağıtılmamış) olarak işaretlenir ve panelde ayrı satırlarda görünür.
@@ -217,4 +231,4 @@ Bakiye göstergelerinde faaliyet filtresi uygulanmaz (nakit faaliyete bölünmez
 
 ## 8. Doğrulama
 
-`packages/core/test` (68 test), `apps/api/test/import-classify.test.ts` (satır türü), `apps/api/test/counterparty.test.ts` (cari, yaşlandırma, XLSX, şablon) ve `apps/api/test/acceptance.test.ts` CLAUDE.md §7'deki 10 senaryoyu sayısal olarak doğrular.
+`packages/core/test` (71 test), `apps/api/test/cashbook.test.ts` (kasa defteri, belgesiz kasa, günlük giriş), `apps/api/test/import-classify.test.ts` (satır türü), `apps/api/test/counterparty.test.ts` (cari, yaşlandırma, XLSX, şablon) ve `apps/api/test/acceptance.test.ts` CLAUDE.md §7'deki 10 senaryoyu sayısal olarak doğrular.

@@ -1,7 +1,7 @@
 import { Prisma } from '../generated/prisma/client';
 
 export type Role = 'CENTER_ADMIN' | 'FINANCE_STAFF' | 'OWNER';
-export type Permission = 'approve' | 'payroll' | 'import' | 'period_close' | 'manage_users' | 'documents';
+export type Permission = 'approve' | 'payroll' | 'import' | 'period_close' | 'manage_users' | 'documents' | 'informal_cash';
 
 export interface Scope {
   /** Tüm grup (yalnız kapsam kaydı olmayan merkez yöneticisi) */
@@ -21,7 +21,7 @@ export interface AuthContext {
 
 /** Rol varsayılan izinleri. Patron rolüne hiçbir işlem izni otomatik verilmez. */
 export const ROLE_DEFAULT_PERMISSIONS: Record<Role, Permission[]> = {
-  CENTER_ADMIN: ['approve', 'payroll', 'import', 'period_close', 'manage_users', 'documents'],
+  CENTER_ADMIN: ['approve', 'payroll', 'import', 'period_close', 'manage_users', 'documents', 'informal_cash'],
   FINANCE_STAFF: ['import'],
   OWNER: [],
 };
@@ -47,4 +47,16 @@ export function canSeeBusiness(scope: Scope, businessId: string): boolean {
 export function inScope(scope: Scope, businessId: string, branchId?: string | null): boolean {
   if (scope.all || scope.businessIds.includes(businessId)) return true;
   return !!branchId && scope.branchIds.includes(branchId);
+}
+
+/** Belgesiz (faturasız) kasaların defteri, hareket ayrıntısı ve kaydı ayrı izin ister. Toplam rakamlar herkes için aynıdır. */
+export function canSeeInformal(ctx: Pick<AuthContext, 'role'> & { permissions?: Permission[] }): boolean {
+  return ctx.role !== 'OWNER' && !!ctx.permissions?.includes('informal_cash');
+}
+
+/** İzin yoksa belgesiz kasaya dokunan kayıtları listeden çıkaran koşul (journal takma adı) */
+export function informalFilter(ctx: AuthContext, journalAlias = 'j'): Prisma.Sql {
+  if (canSeeInformal(ctx)) return Prisma.sql`TRUE`;
+  const j = Prisma.raw(`${journalAlias}.id`);
+  return Prisma.sql`NOT EXISTS (SELECT 1 FROM journal_line ix JOIN money_account ia ON ia.id = ix."moneyAccountId" AND ia."tenantId" = ix."tenantId" WHERE ix."journalId" = ${j} AND ia.informal)`;
 }

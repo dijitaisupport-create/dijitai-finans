@@ -15,6 +15,7 @@ export const LEDGER_KINDS = [
   'LOAN', // kredi anaparası (faaliyet sonucuna girmez)
   'ADVANCE', // personel avansı (faaliyet sonucuna girmez)
   'OPENING_EQUITY', // açılış bakiyesi karşılığı (gelir değildir)
+  'OWNER', // ortak/patron cari hesabı: patrona teslim edilen veya patrondan gelen para (gelir/gider değildir)
   'REVENUE', // faaliyet geliri
   'CONTRA_REVENUE', // iade ve indirim
   'COGS', // satılan ürün/hizmet maliyeti
@@ -409,6 +410,32 @@ export function loanOpening(p: { businessId: string; date: string; amount: Money
     lines: [
       { accountKey: 'OPENING_EQUITY', kind: 'OPENING_EQUITY', businessId: p.businessId, amount: a.toFixed(2) },
       { accountKey: 'LOAN', kind: 'LOAN', businessId: p.businessId, amount: a.neg().toFixed(2), category: 'Kredi anaparası (açılış)' },
+    ],
+  };
+}
+
+/** Kasadan patrona/ortağa teslim edilen para: gider değildir, ortak cari hesabına yazılır */
+export function ownerDraw(p: Dim & { date: string; moneyAccount: { key: string; kind: 'CASH' | 'BANK' }; amount: MoneyInput }): JournalDraft {
+  const a = pos(p.amount);
+  return {
+    type: 'OWNER_DRAW',
+    date: p.date,
+    lines: [
+      { accountKey: 'OWNER', kind: 'OWNER', businessId: p.businessId, branchId: p.branchId, activityId: p.activityId, amount: a.toFixed(2), category: 'Patrona teslim' },
+      { accountKey: p.moneyAccount.key, kind: p.moneyAccount.kind, businessId: p.businessId, branchId: p.branchId, activityId: p.activityId, amount: a.neg().toFixed(2) },
+    ],
+  };
+}
+
+/** Patrondan/ortaktan kasaya konan para: gelir değildir */
+export function ownerContribution(p: Dim & { date: string; moneyAccount: { key: string; kind: 'CASH' | 'BANK' }; amount: MoneyInput }): JournalDraft {
+  const a = pos(p.amount);
+  return {
+    type: 'OWNER_CONTRIBUTION',
+    date: p.date,
+    lines: [
+      { accountKey: p.moneyAccount.key, kind: p.moneyAccount.kind, businessId: p.businessId, branchId: p.branchId, activityId: p.activityId, amount: a.toFixed(2) },
+      { accountKey: 'OWNER', kind: 'OWNER', businessId: p.businessId, branchId: p.branchId, activityId: p.activityId, amount: a.neg().toFixed(2), category: 'Patrondan gelen' },
     ],
   };
 }

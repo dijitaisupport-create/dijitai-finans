@@ -5,7 +5,7 @@ import { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../common/prisma.service';
 import { fmtDate, isoDate, month, uuid } from '../common/validate';
 import { Auth, CenterStaff } from '../auth/decorators';
-import { AuthContext, inScope } from '../auth/context';
+import { AuthContext, canSeeInformal, informalFilter, inScope } from '../auth/context';
 import { ReportService } from './report.service';
 
 const FilterQ = z.object({
@@ -131,10 +131,13 @@ export class ReportsController {
       const total = await tx.$queryRaw<{ s: string; n: number }[]>`SELECT COALESCE(SUM(l.amount),0)::text s, COUNT(DISTINCT j.id)::int n FROM journal_line l JOIN journal j ON j.id = l."journalId" WHERE ${where}`;
       const items = await tx.$queryRaw<{ id: string; date: Date; type: string; memo: string | null; businessId: string; branchId: string | null; s: string }[]>`
         SELECT j.id, j.date, j.type, j.memo, MIN(l."businessId"::text) "businessId", MIN(l."branchId"::text) "branchId", SUM(l.amount)::text s
-        FROM journal_line l JOIN journal j ON j.id = l."journalId" WHERE ${where}
+        FROM journal_line l JOIN journal j ON j.id = l."journalId" WHERE ${where} AND ${informalFilter(ctx, 'j')}
         GROUP BY j.id ORDER BY j.date DESC, j.id LIMIT 100 OFFSET ${(q.page - 1) * 100}`;
+      // Toplam herkes için aynıdır; izin yoksa belgesiz kasa kayıtları yalnız listeden çıkarılır ve sayısı bildirilir
+      const hidden = canSeeInformal(ctx) ? 0 : (await tx.$queryRaw<{ n: number }[]>`SELECT COUNT(DISTINCT j.id)::int n FROM journal_line l JOIN journal j ON j.id = l."journalId" WHERE ${where} AND NOT ${informalFilter(ctx, 'j')}`)[0].n;
       return {
         metric: q.metric,
+        hiddenInformal: hidden,
         measure: balance ? 'point_balance' : 'period_total',
         range: { from: balance ? null : q.from, to: q.to },
         total: core.money(total[0].s).times(sign).toFixed(2),
