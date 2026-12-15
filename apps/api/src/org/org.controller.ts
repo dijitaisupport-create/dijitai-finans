@@ -3,11 +3,18 @@ import { z } from 'zod';
 import { PrismaService } from '../common/prisma.service';
 import { DomainError } from '../common/errors';
 import { Auth, CenterStaff, Roles } from '../auth/decorators';
-import { AuthContext, canSeeBusiness, canSeeInformal } from '../auth/context';
+import { AuthContext, canSeeBusiness, canSeeInformal, hasPermission } from '../auth/context';
 import { dateOf, fmtDate, isoDate, uuid } from '../common/validate';
 
 const BusinessDto = z.object({ name: z.string().trim().min(2).max(120), shortName: z.string().trim().min(1).max(30) });
 const BranchDto = z.object({ name: z.string().trim().min(2).max(120), code: z.string().trim().min(1).max(20), city: z.string().trim().max(60).optional(), businessId: uuid, validFrom: isoDate });
+const UnitDto = z.object({
+  name: z.string().trim().min(2).max(120),
+  /** Var olan faaliyet; verilmezse birim adıyla faaliyet bulunur veya açılır */
+  activityId: uuid.optional(),
+  /** Gelen paranın kaynak adı; verilmezse "<ad> hasılatı" */
+  incomeSourceName: z.string().trim().min(2).max(80).optional(),
+});
 const AssignDto = z.object({ businessId: uuid, validFrom: isoDate });
 const ActivityDto = z.object({ code: z.string().trim().min(2).max(30).regex(/^[A-Z_]+$/, 'Kod büyük harf ve _ içermeli').optional(), name: z.string().trim().min(2).max(60) });
 /** Faaliyet adından okunur kod: "Kira geliri" → KIRA_GELIRI */
@@ -46,7 +53,7 @@ export class OrgController {
       const visibleBiz = businesses.filter((b) => canSeeBusiness(ctx.scope, b.id) || branches.some((br) => ctx.scope.branchIds.includes(br.id) && current.get(br.id) === b.id));
       return {
         group: group ? { id: group.id, name: group.name } : null,
-        businesses: visibleBiz.map((b) => ({ id: b.id, name: b.name, shortName: b.shortName, currency: b.currency })),
+        businesses: visibleBiz.map((b) => ({ id: b.id, name: b.name, shortName: b.shortName, currency: b.currency, standalone: b.standalone })),
         branches: branches
           .filter((b) => ctx.scope.all || ctx.scope.branchIds.includes(b.id) || ctx.scope.businessIds.includes(current.get(b.id) ?? ''))
           .map((b) => ({ id: b.id, name: b.name, code: b.code, city: b.city, businessId: current.get(b.id) ?? null })),
@@ -81,6 +88,7 @@ export class OrgController {
             name: b.name,
             shortName: b.shortName,
             currency: b.currency,
+            standalone: b.standalone,
             employeeCount: emp.find((e) => e.businessId === b.id)?._count._all ?? 0,
             legal: cur
               ? { status: cur.verificationStatus, legalName: cur.legalName, taxIdLast4: cur.taxIdLast4, validFrom: fmtDate(cur.validFrom), note: cur.note }
@@ -107,6 +115,44 @@ export class OrgController {
       const b = await tx.business.create({ data: { tenantId: ctx.tenantId, groupId: group.id, name: dto.name, shortName: dto.shortName } });
       await tx.auditLog.create({ data: { tenantId: ctx.tenantId, userId: ctx.userId, action: 'business.create', entity: 'business', entityId: b.id } });
       return { id: b.id };
+    });
+  }
+
+  /**
+   * Firmasız nakit birimi (ör. lunapark): firmaya bağlı olmayan, yalnız nakit giriş-çıkışı izlenen yer.
+   * Tek işlemde yönetim birimi (standalone), belgesiz kasası, gelir kaynağı ve faaliyeti açılır.
+   * Birimin carisi kendi kasa defteridir: gelen, masraf, çıkan ve kalan.
+   */
+  @Roles('CENTER_ADMIN')
+  @Post('nakit-birimleri')
+  createCashUnit(@Auth() ctx: AuthContext, @Body() body: unknown) {
+    const dto = UnitDto.parse(body);
+    if (!ctx.scope.all) throw new DomainError('Yeni birim yalnız tüm grup yetkisiyle açılabilir', 'FORBIDDEN', 403);
+    if (!hasPermission(ctx, 'informal_cash')) throw new DomainError('Bu işlem "Belgesiz kasalar" izni ister', 'PERMISSION_REQUIRED', 403);
+    return this.db.tx(ctx, async (tx) => {
+      const same = (a: string, b: string) => a.toLocaleLowerCase('tr-TR') === b.toLocaleLowerCase('tr-TR');
+      if ((await tx.business.findMany({ select: { name: true } })).some((b) => same(b.name, dto.name))) throw new DomainError('Bu adla bir işletme veya birim zaten var', 'DUPLICATE', 409);
+      const group = await tx.group.findFirstOrThrow();
+      const b = await tx.business.create({ data: { tenantId: ctx.tenantId, groupId: group.id, name: dto.name, shortName: dto.name.slice(0, 30), standalone: true } });
+      const acc = await tx.moneyAccount.create({ data: { tenantId: ctx.tenantId, businessId: b.id, name: `${dto.name} Kasası`.slice(0, 120), kind: 'CASH', isAvailable: true, informal: true } });
+      let activityId = dto.activityId;
+      if (activityId) {
+        if (!(await tx.activity.findUnique({ where: { id: activityId } }))) throw new DomainError('Faaliyet bulunamadı', 'NOT_FOUND', 404);
+      } else {
+        const acts = await tx.activity.findMany({ select: { id: true, name: true } });
+        const hit = acts.find((a) => activityCode(a.name) === activityCode(dto.name));
+        if (hit) activityId = hit.id;
+        else {
+          let code = activityCode(dto.name);
+          for (let i = 2; await tx.activity.findFirst({ where: { code } }); i++) code = `${activityCode(dto.name).slice(0, 26)}_${i}`;
+          activityId = (await tx.activity.create({ data: { tenantId: ctx.tenantId, code, name: dto.name } })).id;
+        }
+      }
+      const srcName = dto.incomeSourceName ?? `${dto.name} hasılatı`.slice(0, 80);
+      const sources = await tx.incomeSource.findMany({ select: { id: true, name: true } });
+      const src = sources.find((x) => same(x.name, srcName)) ?? (await tx.incomeSource.create({ data: { tenantId: ctx.tenantId, name: srcName } }));
+      await tx.auditLog.create({ data: { tenantId: ctx.tenantId, userId: ctx.userId, action: 'cash_unit.create', entity: 'business', entityId: b.id, data: { accountId: acc.id, activityId, incomeSourceId: src.id } } });
+      return { id: b.id, accountId: acc.id, activityId, incomeSourceId: src.id };
     });
   }
 

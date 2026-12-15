@@ -14,7 +14,7 @@ interface Prep {
   date: string;
   balanceBefore: string;
   suggestedActivityId: string | null;
-  sources: { id: string; name: string; uses: number }[];
+  sources: { id: string; name: string; uses: number; suggested?: boolean }[];
   cards: { id: string; name: string; dueDate: string; expected: string | null; amountMode: string }[];
   countedToday: { counted: string; difference: string } | null;
 }
@@ -49,7 +49,7 @@ function DailyEntry() {
   const [done, setDone] = useState<Result | null>(null);
 
   /** İlk gelir satırında kaynak seçilmemişse bu kasada en sık kullanılan kaynak önerilir */
-  const srcOf = (r: Income, i: number) => r.sourceId || (i === 0 && p?.sources[0]?.uses ? p.sources[0].id : '');
+  const srcOf = (r: Income, i: number) => r.sourceId || (i === 0 && (p?.sources[0]?.uses || p?.sources[0]?.suggested) ? p.sources[0].id : '');
 
   const parking = meta.activities.find((a) => a.id === activityId)?.code === 'PARKING';
   const catOptions = (cats.data?.items ?? []).filter((c) => c.active && c.name !== PAYROLL);
@@ -104,11 +104,11 @@ function DailyEntry() {
 
   return (
     <>
-      <PageHeader title="Günlük kasa girişi" description="Günün gelen parası, masrafları, patrona teslim ve gün sonu sayımı tek formda. Hepsi birlikte kaydedilir; biri hatalıysa hiçbiri kaydedilmez." actions={<Link className="dj-btn" href={accountId ? bookHref : '/kasa-defteri'}>Kasa defteri</Link>} />
+      <PageHeader title="Günlük kasa girişi" description="Günün gelen parası, masrafları, elden nakit çıkışı ve gün sonu sayımı tek formda. Hepsi birlikte kaydedilir; biri hatalıysa hiçbiri kaydedilmez." actions={<Link className="dj-btn" href={accountId ? bookHref : '/kasa-defteri'}>Kasa defteri</Link>} />
       <ProcedureNote>
         <ul>
           <li>Gelen para için kaynağı seçin (otopark hasılatı, abonelik…). Masraf için gider kalemini veya bu ay ödenecek masraf kartını seçin.</li>
-          <li>Patrona teslim edilen para gider değildir; kasadan çıkar ve patron hesabına yazılır.</li>
+          <li>Elden nakit çıkışı gider değildir; kasadan çıkar ve elden nakit hesabına yazılır. Günün hasılatını Gelen para bölümüne girin.</li>
           <li>Sayılan tutarı girerseniz beklenen kasa sunucuda hesaplanır, fark kayda alınır ve incelemeye düşer.</li>
           <li>Maaş ödemesi bu formdan girilmez; Personel ve maaş ekranını kullanın (bordro izni gerekir).</li>
         </ul>
@@ -203,11 +203,11 @@ function DailyEntry() {
             </div>
           </Card>
 
-          <Card title="Patron hesabı" subtitle="Gelir veya gider değildir; kasadan çıkan veya kasaya giren para olarak ayrı izlenir.">
+          <Card title="Elden nakit" subtitle="Gelir veya gider değildir; kasadan elden çıkan veya kasaya elden giren para olarak ayrı izlenir.">
             <div className="dj-form">
-              <Field label="Patrona teslim edilen" optional>{(id) => <MoneyInput id={id} value={drawAmt} onChange={setDraw} />}</Field>
+              <Field label="Elden nakit çıkışı" optional>{(id) => <MoneyInput id={id} value={drawAmt} onChange={setDraw} />}</Field>
               <Field label="Teslim notu" optional hint="Örn. kime, ne zaman">{(id) => <input id={id} maxLength={300} value={drawMemo} onChange={(e) => setDrawMemo(e.target.value)} />}</Field>
-              <Field label="Patrondan kasaya gelen" optional>{(id) => <MoneyInput id={id} value={inAmt} onChange={setIn} />}</Field>
+              <Field label="Elden nakit girişi" optional>{(id) => <MoneyInput id={id} value={inAmt} onChange={setIn} />}</Field>
             </div>
           </Card>
 
@@ -220,7 +220,7 @@ function DailyEntry() {
                 <div><dt>Gün başı / önceki kayıtlar</dt><dd><Money value={p!.balanceBefore} /></dd></div>
                 <div><dt>+ Gelen</dt><dd><Money value={incomeTotal / 100} /></dd></div>
                 <div><dt>− Masraf</dt><dd><Money value={expenseTotal / 100} /></dd></div>
-                <div><dt>− Patrona teslim / + Patrondan gelen</dt><dd><Money value={(cents(inAmt) - cents(drawAmt)) / 100} sign /></dd></div>
+                <div><dt>− Elden nakit çıkışı / + Elden nakit girişi</dt><dd><Money value={(cents(inAmt) - cents(drawAmt)) / 100} sign /></dd></div>
                 <div><dt><strong>Beklenen kasa</strong></dt><dd><strong><Money value={expected} /></strong></dd></div>
                 {diff !== null ? <div><dt>Sayım farkı (ön izleme)</dt><dd><Money value={diff} sign /></dd></div> : null}
               </dl>

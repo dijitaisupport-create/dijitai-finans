@@ -27,7 +27,7 @@ async function refs(t: T, admin: Awaited<ReturnType<typeof login>>) {
 }
 
 describe('Belgesiz kasa ve kasa defteri', () => {
-  it('günlük giriş tek işlemde: hasılat, fatura, fişsiz masraf, patrona teslim, sayım; defter kuruşu kuruşuna tutar, tekrar gönderim yeni hareket üretmez', async () => {
+  it('günlük giriş tek işlemde: hasılat, fatura, fişsiz masraf, elden nakit çıkışı, sayım; defter kuruşu kuruşuna tutar, tekrar gönderim yeni hareket üretmez', async () => {
     const t = await freshTenant('kasadefter');
     const admin = await login(app, `yonetici@${t.slug}.test`);
     const r = await refs(t, admin);
@@ -91,14 +91,20 @@ describe('Belgesiz kasa ve kasa defteri', () => {
     expect(book.accounts[0]).toMatchObject({ informal: true, balance: '1990.00' });
     expect(book.counts[0]).toMatchObject({ date: '2026-12-02', difference: '-60.00' });
     expect(book.lines.find((l: { label: string }) => l.label === 'Otopark günlük hasılat').memo).toContain('Araç sayısı: 71');
+    // Cari / ekstre: her satırda kalan; en eski satır açılış, en yeni satır kapanış
+    expect(book.listOpening).toBe('0.00');
+    expect(book.lines[0].balance).toBe('1990.00');
+    expect(book.lines.at(-1)).toMatchObject({ type: 'OPENING', balance: '500.00' });
+    const dayBook = (await admin.get(`/api/kasa-defteri?accountId=${r.informalKasa}&month=2026-12&day=2026-12-02&today=2026-12-10`)).body;
+    expect(dayBook.listOpening).toBe('500.00');
 
-    // Patrona teslim gelir/gider değildir: faaliyet sonucu = 7.500 − 2.950 (− 60 kasa farkı)
+    // Elden nakit çıkışı gelir/gider değildir: faaliyet sonucu = 7.500 − 2.950 (− 60 kasa farkı)
     const kinds = await t.db.journalLine.groupBy({ by: ['kind'], where: { tenantId: t.tenantId }, _sum: { amount: true } });
     const k = (n: string) => kinds.find((x) => x.kind === n)?._sum.amount?.toFixed(2);
     expect(k('OWNER')).toBe('3000.00');
     expect(k('REVENUE')).toBe('-7500.00');
 
-    // Ters kayıt: patrona teslim düzeltilirse defterde aynı grupta sıfırlanır
+    // Ters kayıt: elden nakit çıkışı düzeltilirse defterde aynı grupta sıfırlanır
     const draw = js.find((j) => j.type === 'OWNER_DRAW')!;
     expect((await admin.post(`/api/hareketler/${draw.id}/ters-kayit`).send({ reason: 'Yanlış kasa seçildi', date: '2026-12-03' })).status).toBe(201);
     const book2 = (await admin.get(`/api/kasa-defteri?accountId=${r.informalKasa}&month=2026-12&today=2026-12-10`)).body;
@@ -194,5 +200,50 @@ describe('Belgesiz kasa ve kasa defteri', () => {
     expect((await patron.get(`/api/kasa-defteri?accountId=${r.informalKasa}`)).status).toBe(403);
     expect((await patron.get('/api/kasa-defteri')).status).toBe(403);
     expect((await patron.post('/api/kasa-defteri/gunluk').send({ accountId: r.informalKasa, date: '2026-12-04', idempotencyKey: key(), counted: '0' })).status).toBe(403);
+  });
+
+  it('firmasız nakit birimi (lunapark): tek adımda birim, belgesiz kasa ve gelir kaynağı; kendi carisi; yetki sınırı', async () => {
+    const t = await freshTenant('nakitbirim');
+    const admin = await login(app, `yonetici@${t.slug}.test`);
+    const fin = await login(app, `finans1@${t.slug}.test`);
+    const boss = await login(app, `patron@${t.slug}.test`);
+    expect((await fin.post('/api/nakit-birimleri').send({ name: 'Lunapark' })).status).toBe(403);
+    expect((await boss.post('/api/nakit-birimleri').send({ name: 'Lunapark' })).status).toBe(403);
+    const u = await admin.post('/api/nakit-birimleri').send({ name: 'Lunapark' });
+    expect(u.status).toBe(201);
+    expect((await admin.post('/api/nakit-birimleri').send({ name: 'lunapark' })).status).toBe(409);
+    const biz = await t.db.business.findUniqueOrThrow({ where: { id: u.body.id } });
+    expect(biz.standalone).toBe(true);
+    expect(await t.db.legalEntityMapping.count({ where: { businessId: biz.id } })).toBe(0);
+    const acc = await t.db.moneyAccount.findUniqueOrThrow({ where: { id: u.body.accountId } });
+    expect(acc).toMatchObject({ kind: 'CASH', informal: true, businessId: biz.id, branchId: null, name: 'Lunapark Kasası' });
+    const list = (await admin.get('/api/isletmeler')).body as { id: string; standalone: boolean }[];
+    expect(list.find((b) => b.id === biz.id)!.standalone).toBe(true);
+    const src = ((await admin.get('/api/gelir-kaynaklari')).body.items as { id: string; name: string }[]).find((s) => s.name === 'Lunapark hasılatı')!;
+    expect(src.id).toBe(u.body.incomeSourceId);
+    const cat = ((await admin.get('/api/gider-kalemleri')).body.items as { id: string; name: string }[]).find((c) => c.name === 'Temizlik')!;
+
+    const prep = (await admin.get(`/api/kasa-defteri/gunluk-hazirlik?accountId=${acc.id}&date=2026-12-03`)).body;
+    expect(prep.suggestedActivityId).toBe(u.body.activityId);
+    expect(prep.sources[0].name).toBe('Lunapark hasılatı');
+    // Gelen nakit gelir, masraf ve elden çıkış; birimin carisi kendi kasa defteri
+    const d = await admin.post('/api/kasa-defteri/gunluk').send({
+      accountId: acc.id, date: '2026-12-03', idempotencyKey: key(), activityId: u.body.activityId,
+      incomes: [{ incomeSourceId: src.id, amount: '4000' }],
+      expenses: [{ categoryId: cat.id, amount: '250' }],
+      ownerDraw: { amount: '3000' },
+    });
+    expect(d.status).toBe(201);
+    const book = (await admin.get(`/api/kasa-defteri?businessId=${biz.id}&month=2026-12&today=2026-12-10`)).body;
+    expect(book.accounts.map((a: { id: string }) => a.id)).toEqual([acc.id]);
+    expect(book.current).toMatchObject({ inflow: '4000.00', outflow: '3250.00', closing: '750.00' });
+    expect(grp(book.current, 'SALES')!.items).toEqual([{ label: 'Lunapark hasılatı', total: '4000.00', count: 1 }]);
+    expect(grp(book.current, 'OWNER_OUT')).toMatchObject({ label: 'Elden nakit çıkışı', total: '3000.00' });
+    expect(book.lines.map((l: { balance: string }) => l.balance)).toEqual(['750.00', '3750.00', '4000.00']);
+
+    // Belgesiz kasa izni olmayan finans çalışanı birimin defterini göremez
+    expect([403, 404]).toContain((await fin.get(`/api/kasa-defteri?accountId=${acc.id}`)).status);
+    // Patron genel kayıt uçlarına erişemez
+    expect((await boss.get(`/api/kasa-defteri?accountId=${acc.id}`)).status).toBe(403);
   });
 });

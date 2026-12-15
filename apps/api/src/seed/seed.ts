@@ -114,7 +114,7 @@ export async function seedPilot(db: PrismaClient, opts: { slug?: string; from?: 
     branchCash[code] = await acc(branchOf[code].biz, branchOf[code].id, `${code} Kasa`, 'CASH');
     if (!code.startsWith('DM')) branchPos[code] = await acc(branchOf[code].biz, branchOf[code].id, `${code} Bekleyen POS`, 'POS_PENDING');
   }
-  // Belgesiz (faturasız) nakit kasası örneği: OP-03 otoparkının ayrı kasası. Hasılatı bankaya yatırılmaz, patrona teslim edilir.
+  // Belgesiz (faturasız) nakit kasası örneği: OP-03 otoparkının ayrı kasası. Hasılatı bankaya yatırılmaz, elden nakit çıkışı yapılır.
   const INFORMAL = 'OP-03';
   const informalCash = await acc(branchOf[INFORMAL].biz, branchOf[INFORMAL].id, `${INFORMAL} Belgesiz Kasa`, 'CASH');
   await db.moneyAccount.update({ where: { id: informalCash }, data: { informal: true } });
@@ -262,7 +262,7 @@ export async function seedPilot(db: PrismaClient, opts: { slug?: string; from?: 
           push(core.internalTransfer({ businessId: b.biz, date: day, from: { key: branchCash[code], kind: 'CASH' }, to: { key: bank[bk], kind: 'BANK' }, amount: amt.toFixed(2), branchId: b.id, toBranchId: null }), `dep-${code}-${day}`, { memo: 'Kasadan bankaya yatırma' });
           cashBalance[code] -= amt;
         }
-        // Belgesiz kasa: haftalık fişsiz masraf ve kalanın patrona teslimi (2.000 TL kasada kalır)
+        // Belgesiz kasa: haftalık fişsiz masraf ve kalanın elden nakit çıkışı (2.000 TL kasada kalır)
         if (informalBalance > 0) {
           const b = branchOf[INFORMAL];
           const small = r2(150 + R() * 250);

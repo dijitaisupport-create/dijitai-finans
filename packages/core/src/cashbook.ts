@@ -13,7 +13,7 @@ export type CashGroup = (typeof CASH_GROUPS)[number];
 export const CASH_FLOW_GROUPS = [
   { key: 'SALES', dir: 'IN', label: 'Satış ve hasılat' },
   { key: 'COLLECTION', dir: 'IN', label: 'Tahsilat' },
-  { key: 'OWNER_IN', dir: 'IN', label: 'Patrondan gelen' },
+  { key: 'OWNER_IN', dir: 'IN', label: 'Elden nakit girişi' },
   { key: 'TRANSFER_IN', dir: 'IN', label: 'Gelen transfer' },
   { key: 'ADVANCE_IN', dir: 'IN', label: 'Avans iadesi' },
   { key: 'LOAN_IN', dir: 'IN', label: 'Kredi kullanımı' },
@@ -29,7 +29,7 @@ export const CASH_FLOW_GROUPS = [
   { key: 'RETURN', dir: 'OUT', label: 'İade ve indirim' },
   { key: 'ADVANCE_OUT', dir: 'OUT', label: 'Personel avansı' },
   { key: 'LOAN_OUT', dir: 'OUT', label: 'Kredi taksiti' },
-  { key: 'OWNER_OUT', dir: 'OUT', label: 'Patrona teslim' },
+  { key: 'OWNER_OUT', dir: 'OUT', label: 'Elden nakit çıkışı' },
   { key: 'TRANSFER_OUT', dir: 'OUT', label: 'Giden transfer' },
   { key: 'COUNT_OUT', dir: 'OUT', label: 'Kasa sayım eksiği' },
   { key: 'OTHER_OUT', dir: 'OUT', label: 'Diğer çıkış' },
@@ -85,7 +85,7 @@ export function classifyCashLine(p: CashBookInput, groupOf: (category: string) =
   };
   if (p.journalType === 'OPENING' || has('OPENING_EQUITY')) return pick('OPENING', 'Açılış bakiyesi');
   if (p.journalType === 'CASH_COUNT_DIFF') return inbound ? pick('COUNT_IN', 'Kasa sayım fazlası') : pick('COUNT_OUT', 'Kasa sayım eksiği');
-  if (has('OWNER')) return inbound ? pick('OWNER_IN', 'Patrondan gelen') : pick('OWNER_OUT', 'Patrona teslim');
+  if (has('OWNER')) return inbound ? pick('OWNER_IN', 'Elden nakit girişi') : pick('OWNER_OUT', 'Elden nakit çıkışı');
   const money2 = p.others.find((o) => (o.kind === 'CASH' || o.kind === 'BANK') && o.moneyAccountId);
   if (money2) return inbound ? pick('TRANSFER_IN', 'Transfer', money2.moneyAccountId!) : pick('TRANSFER_OUT', 'Transfer', money2.moneyAccountId!);
   if (has('INTERCO')) return inbound ? pick('TRANSFER_IN', 'İşletmeler arası transfer') : pick('TRANSFER_OUT', 'İşletmeler arası transfer');

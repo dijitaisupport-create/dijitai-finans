@@ -98,3 +98,10 @@ Kaynak: kullanıcının yüklediği `docs/DIJITAI-KURUMSAL-TASARIM-STANDARDI-V1.
 - Sahada (otopark görevlisi) doğrudan giriş bu sürümde yok; girişleri merkez kullanıcıları yapar. Gerekirse yalnız kendi kasasına giriş yapabilen bir rol sonraki pakette eklenir.
 - Açık soru: faturalı nakit satışta kasa defterine KDV dahil tutar mı girilmeli? Mevcut kural "Tutar (KDV hariç)"; belgesiz kasada KDV yoktur. Faturalı kasalar için kullanıcıyla netleştirilecek.
 - Sentetik veri: OP-03 otoparkına ayrı "OP-03 Belgesiz Kasa" eklendi (günlük faturasız hasılat, haftalık fişsiz masraf ve patrona teslim). Mevcut kasalar değişmedi.
+
+## 2026-12-16 — Firmasız nakit birimleri, "elden nakit" adlandırması ve cari görünümü (kullanıcı isteği)
+- Kullanıcı firmaya bağlı olmayan, yalnız gelir-gider akışı olan yerlerin (ör. lunapark) firmasız girilmesini ve her birinin kendi carisinin izlenmesini istedi. Model: `business.standalone` yönetim birimi (ayrı tablo değil), çünkü tüm hareket, yetki, rapor ve RLS yapısı işletme kimliğine bağlı; yeni tablo bunların hepsini çoğaltırdı. Hukuki eşleme beklenmez, resmî çıktı üretilmez.
+- Birim açılırken şube açılmaz (kasa şubesiz); hayali şube açtırma kuralı korunur. Kendi belgesiz kasası, "<ad> hasılatı" gelir kaynağı ve faaliyeti tek işlemde açılır. Birim ekleme merkez yöneticisi + tüm grup kapsamı + "Belgesiz kasalar" izni ister.
+- "Cari" = birimin kasa defteri: hareket listesine satır satır "Kalan" ve devreden satırı eklendi. Ayrı cari hesap (counterparty) açılmadı; birim bir karşı taraf değil, kendi kasası olan bir yer.
+- Kullanıcı "patrona teslim" ifadesini istemedi. `OWNER` hareketlerinin adı "Elden nakit çıkışı / Elden nakit girişi" oldu (yorumum: "nakit gelir" ifadesi satış hasılatı için kullanılır; elden alınan para gelir değil). Kod anahtarları (`OWNER_DRAW`, `OWNER_IN/OUT`) değişmedi; yayında bu türde kayıt yok.
+- Ekranlar: İşletme ve şubeler sayfasına Firma ekle / Şube ekle / Firmasız nakit birimi ekle düğmeleri ve "Firmasız nakit birimleri" listesi (Carisini aç, Günlük giriş).

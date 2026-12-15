@@ -60,7 +60,7 @@ export class SummaryController {
         const a = bizAgg.get(r.businessId) ?? { netRevenue: new core.Decimal(0), result: new core.Decimal(0) };
         bizAgg.set(r.businessId, { netRevenue: a.netRevenue.plus(r.netRevenue), result: a.result.plus(r.result) });
       }
-      // Kasa: belgesiz kasaların toplamı ve patrona teslim edilen net tutar (yalnız toplam; hesap adı, satır yok)
+      // Kasa: belgesiz kasaların toplamı ve elden nakit çıkışı net tutarı (yalnız toplam; hesap adı, satır yok)
       const ff = { ...f, activityId: undefined };
       const ownerNet = async (r: core.DateRange) =>
         core.money((await tx.$queryRaw<{ s: string }[]>`SELECT COALESCE(SUM(l.amount),0)::text s FROM journal_line l WHERE l.kind = 'OWNER' AND l.date BETWEEN ${r.from}::date AND ${r.to}::date AND ${this.reports.where(ctx.scope, ff)}`)[0].s).toFixed(2);

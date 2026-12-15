@@ -236,3 +236,11 @@ Geliştirme veritabanı: `pnpm --filter @dijitai-finans/api db:reset-dev` (yaln�
 - Web: Para › Kasa defteri (sekmeler: Kasa defteri, Günlük kasa girişi), Banka ve kasa'da Belgesiz rozeti + işaretleme + Kasa defteri bağlantısı, hareket formunda patron türleri / gelir kaynağı / belge durumu, Gider kalemleri sayfasında kasa grubu ve Gelir kaynakları, Kullanıcılar'da "Belgesiz kasalar" izni, Patron Özeti'nde kasa kartı.
 - Testler: core 71/71, API 75/75 (yeni `test/cashbook.test.ts` 3/3), e2e yeni `e2e/kasa-defteri.spec.ts` masaüstü + mobil 4/4, tam e2e 82/82 (masaüstü 1440 + mobil 375). Lint, tip kontrolü ve derleme temiz. Not: web derlemesi yenilenince eski `next start` süreci durdurulmazsa sayfa parçaları 500 verir (ilk tam koşudaki 2 hata buydu).
 - Yayında değil; yeni migration var. Sıradaki: kullanıcı onayıyla yayın; isteğe bağlı saha girişi rolü, masraf kartına varsayılan ödeme hesabı.
+
+### 2026-12-16 — Firmasız nakit birimleri ve kasa carisi
+- Migration `20261216030000_standalone_unit`: `business.standalone`.
+- API: `POST /api/nakit-birimleri` (birim + belgesiz kasa + gelir kaynağı + faaliyet, tek işlem; 409 aynı ad; finans çalışanı ve patron 403), `GET /isletmeler` ve `meta` `standalone` döner; kasa defteri satırlarında `balance` (kalan) ve `listOpening` (devreden); günlük giriş önerisi yeni birimde kendi kaynağını ve faaliyetini seçer.
+- "Patrona teslim / Patrondan gelen" → "Elden nakit çıkışı / Elden nakit girişi" (core etiketleri, defter kategorisi, web).
+- Web: İşletme ve şubeler sayfasında Firma ekle / Şube ekle / Firmasız nakit birimi ekle ve birim listesi; kasa defterinde "Hareketler ve kalan (cari)" tablosu, Kalan sütunu, Devreden satırı.
+- Testler: core 71/71, API 77/77 (cashbook 4/4: yeni lunapark testi + kalan sütunu), e2e tam koşu 80/84 → 4 hata etiket seçicisiydi, düzeltilip kasa-defteri.spec 6/6 (masaüstü + mobil) geçti. Lint, tip kontrolü, derleme temiz.
+- Yayında değil; iki yeni migration (cash_book, standalone_unit) yayın onayı bekliyor.

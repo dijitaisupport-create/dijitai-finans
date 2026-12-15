@@ -3,7 +3,7 @@ import { createContext, useContext } from 'react';
 
 export interface Meta {
   group: { id: string; name: string } | null;
-  businesses: { id: string; name: string; shortName: string; currency: string }[];
+  businesses: { id: string; name: string; shortName: string; currency: string; standalone?: boolean }[];
   branches: { id: string; name: string; code: string; city: string | null; businessId: string | null }[];
   activities: { id: string; code: string; name: string }[];
   accounts: { id: string; name: string; kind: string; businessId: string; branchId: string | null; currency: string; isAvailable: boolean; informal?: boolean; ibanLast4: string | null }[];

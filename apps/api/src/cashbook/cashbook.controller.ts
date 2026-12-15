@@ -12,6 +12,7 @@ import { TransactionsController } from '../transactions/transactions.controller'
 import { ExpensesController } from '../expenses/expenses.controller';
 import { recordCashCount } from '../reconciliation/reconciliation.controller';
 import { accountBalance } from '../accounts/accounts.controller';
+import { activityCode } from '../org/org.controller';
 
 const PAYROLL = 'Personel maaşı';
 
@@ -71,7 +72,7 @@ interface Row {
 type Acc = { id: string; name: string; kind: string; businessId: string; branchId: string | null; informal: boolean };
 
 /**
- * Kasa defteri: kasaya giren para (nereden), çıkan para (hangi kalem, masraf kartı, fatura, kira, maaş, patrona teslim),
+ * Kasa defteri: kasaya giren para (nereden), çıkan para (hangi kalem, masraf kartı, fatura, kira, maaş, elden nakit çıkışı),
  * anlık kalan ve geçen ayla karşılaştırma. Belgesiz kasalar ayrı izin ister; toplam rakamlar (panel) değişmez.
  */
 @Controller('kasa-defteri')
@@ -163,11 +164,16 @@ export class CashBookController {
       const canPayroll = hasPermission(ctx, 'payroll');
       const listFrom = q.day ?? periods.current.from;
       const listTo = q.day ?? periods.current.to;
-      const lines = classified
+      // Cari / ekstre: devreden bakiye + satır satır kalan (eskiden yeniye birikir, yeniden eskiye listelenir)
+      const listOpening = await openingAt(listFrom);
+      let running = core.money(listOpening);
+      const listed = classified
         .filter((x) => x.date >= listFrom && x.date <= listTo)
+        .map((x) => ({ ...x, balance: (running = running.plus(x.r.amount.toString())).toFixed(2) }));
+      const lines = listed
         .reverse()
         .slice(0, 1000)
-        .map(({ r, date, cls }) => ({
+        .map(({ r, date, cls, balance }) => ({
           journalId: r.journalId,
           accountId: r.accountId,
           account: nameOf.get(r.accountId) ?? '—',
@@ -182,6 +188,7 @@ export class CashBookController {
           fromCard: !!r.recurringExpenseId,
           isReversal: !!r.reversalOfId,
           reversed: !!r.reversedById,
+          balance,
         }));
 
       const [balances, countRows] = await Promise.all([
@@ -222,6 +229,7 @@ export class CashBookController {
         previousFull,
         comparison,
         lines,
+        listOpening: core.money(listOpening).toFixed(2),
         counts: countRows.map((c) => ({ accountId: c.moneyAccountId, account: nameOf.get(c.moneyAccountId) ?? '—', date: fmtDate(c.date), expected: c.expected.toFixed(2), counted: c.counted.toFixed(2), difference: c.difference.toFixed(2) })),
         pending,
       };
@@ -246,6 +254,11 @@ export class CashBookController {
         WHERE l."moneyAccountId" = ${acc.id}::uuid AND r.category IS NOT NULL AND l.date > (${date}::date - 90)
         GROUP BY 1 ORDER BY 2 DESC LIMIT 5`;
       const sources = await tx.incomeSource.findMany({ where: { active: true }, orderBy: { name: 'asc' } });
+      // Firmasız nakit biriminde geçmiş yoksa birimin kendi faaliyeti ve kendi gelir kaynağı önerilir
+      const biz = await tx.business.findUnique({ where: { id: acc.businessId }, select: { name: true, standalone: true } });
+      const own = (n: string) => !!biz?.standalone && n.toLocaleLowerCase('tr-TR').startsWith(biz.name.toLocaleLowerCase('tr-TR'));
+      let suggestedActivityId: string | null = act[0]?.activityId ?? null;
+      if (!suggestedActivityId && biz?.standalone) suggestedActivityId = (await tx.activity.findMany({ where: { active: true }, select: { id: true, name: true } })).find((a) => activityCode(a.name) === activityCode(biz.name))?.id ?? null;
       const m = core.monthOf(date);
       const cards = (await tx.recurringExpense.findMany({ where: { active: true, businessId: acc.businessId } })).filter(
         (c) => inScope(ctx.scope, c.businessId, c.branchId) && (!acc.branchId || !c.branchId || c.branchId === acc.branchId) && core.isDueInMonth(c, m),
@@ -257,11 +270,12 @@ export class CashBookController {
         account: { id: acc.id, name: acc.name, businessId: acc.businessId, branchId: acc.branchId, informal: acc.informal },
         date,
         balanceBefore: await accountBalance(tx, acc.id, date),
-        suggestedActivityId: act[0]?.activityId ?? null,
+        suggestedActivityId,
         /** Sık kullanılan kaynaklar önce (son 90 gün) */
         sources: sources
-          .map((s) => ({ id: s.id, name: s.name, uses: used.find((u) => u.category === s.name)?.n ?? 0 }))
-          .sort((a, b) => b.uses - a.uses || a.name.localeCompare(b.name, 'tr')),
+          .map((s) => ({ id: s.id, name: s.name, uses: used.find((u) => u.category === s.name)?.n ?? 0, own: own(s.name) }))
+          .sort((a, b) => b.uses - a.uses || Number(b.own) - Number(a.own) || a.name.localeCompare(b.name, 'tr'))
+          .map(({ id, name, uses, own: suggested }) => ({ id, name, uses, suggested })),
         cards: cards
           .filter((c) => !doneSet.has(c.id))
           .map((c) => ({ id: c.id, name: c.name, dueDate: core.dueDateOf(c, m), expected: c.amount ? c.amount.toFixed(2) : null, amountMode: c.amountMode })),
@@ -271,7 +285,7 @@ export class CashBookController {
   }
 
   /**
-   * Günlük kasa girişi: gelen paralar (kaynağıyla), masraflar (kalem veya masraf kartıyla), patrona teslim / patrondan gelen
+   * Günlük kasa girişi: gelen paralar (kaynağıyla), masraflar (kalem veya masraf kartıyla), elden nakit çıkışı / girişi
    * ve gün sonu sayımı tek seferde, tek işlemde. Bir satır hata verirse hiçbiri kaydedilmez. Aynı anahtarla tekrar gönderim
    * yeni hareket üretmez.
    */

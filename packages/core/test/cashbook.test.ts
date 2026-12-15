@@ -19,7 +19,7 @@ function bookLines(js: (JournalDraft & { reversal?: boolean })[], key: string) {
 }
 
 describe('Kasa defteri (belgesiz kasa senaryosu)', () => {
-  it('Otopark: hasılat, fatura, kira, patrona teslim, bankaya yatırma → kalan doğru, gelir/gider karışmaz', () => {
+  it('Otopark: hasılat, fatura, kira, elden nakit çıkışı, bankaya yatırma → kalan doğru, gelir/gider karışmaz', () => {
     const dim = { businessId: 'A', branchId: 'otopark' };
     const js: (JournalDraft & { reversal?: boolean })[] = [
       cashSale({ ...dim, date: '2026-12-01', moneyAccount: KASA, amount: '6000', category: 'Otopark günlük hasılat' }),
@@ -45,7 +45,7 @@ describe('Kasa defteri (belgesiz kasa senaryosu)', () => {
     expect(g.OWNER_IN.total).toBe('500.00');
     expect(g.TRANSFER_OUT.total).toBe('1000.00');
 
-    // Patrona teslim ve patrondan gelen para gelir/gider değildir: sonuç = 7.500 − 2.950
+    // Elden nakit çıkışı/girişi gelir/gider değildir: sonuç = 7.500 − 2.950
     const l = new MemoryLedger();
     js.forEach((j) => l.post(j));
     const t: KindTotals = {};

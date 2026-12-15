@@ -15,7 +15,7 @@ export const LEDGER_KINDS = [
   'LOAN', // kredi anaparası (faaliyet sonucuna girmez)
   'ADVANCE', // personel avansı (faaliyet sonucuna girmez)
   'OPENING_EQUITY', // açılış bakiyesi karşılığı (gelir değildir)
-  'OWNER', // ortak/patron cari hesabı: patrona teslim edilen veya patrondan gelen para (gelir/gider değildir)
+  'OWNER', // elden nakit hesabı: kasadan elden çıkan veya kasaya elden giren para (gelir/gider değildir)
   'REVENUE', // faaliyet geliri
   'CONTRA_REVENUE', // iade ve indirim
   'COGS', // satılan ürün/hizmet maliyeti
@@ -414,20 +414,20 @@ export function loanOpening(p: { businessId: string; date: string; amount: Money
   };
 }
 
-/** Kasadan patrona/ortağa teslim edilen para: gider değildir, ortak cari hesabına yazılır */
+/** Elden nakit çıkışı: kasadan elden alınan para. Gider değildir, elden nakit hesabına yazılır */
 export function ownerDraw(p: Dim & { date: string; moneyAccount: { key: string; kind: 'CASH' | 'BANK' }; amount: MoneyInput }): JournalDraft {
   const a = pos(p.amount);
   return {
     type: 'OWNER_DRAW',
     date: p.date,
     lines: [
-      { accountKey: 'OWNER', kind: 'OWNER', businessId: p.businessId, branchId: p.branchId, activityId: p.activityId, amount: a.toFixed(2), category: 'Patrona teslim' },
+      { accountKey: 'OWNER', kind: 'OWNER', businessId: p.businessId, branchId: p.branchId, activityId: p.activityId, amount: a.toFixed(2), category: 'Elden nakit çıkışı' },
       { accountKey: p.moneyAccount.key, kind: p.moneyAccount.kind, businessId: p.businessId, branchId: p.branchId, activityId: p.activityId, amount: a.neg().toFixed(2) },
     ],
   };
 }
 
-/** Patrondan/ortaktan kasaya konan para: gelir değildir */
+/** Elden nakit girişi: kasaya elden konan para. Gelir değildir */
 export function ownerContribution(p: Dim & { date: string; moneyAccount: { key: string; kind: 'CASH' | 'BANK' }; amount: MoneyInput }): JournalDraft {
   const a = pos(p.amount);
   return {
@@ -435,7 +435,7 @@ export function ownerContribution(p: Dim & { date: string; moneyAccount: { key: 
     date: p.date,
     lines: [
       { accountKey: p.moneyAccount.key, kind: p.moneyAccount.kind, businessId: p.businessId, branchId: p.branchId, activityId: p.activityId, amount: a.toFixed(2) },
-      { accountKey: 'OWNER', kind: 'OWNER', businessId: p.businessId, branchId: p.branchId, activityId: p.activityId, amount: a.neg().toFixed(2), category: 'Patrondan gelen' },
+      { accountKey: 'OWNER', kind: 'OWNER', businessId: p.businessId, branchId: p.branchId, activityId: p.activityId, amount: a.neg().toFixed(2), category: 'Elden nakit girişi' },
     ],
   };
 }

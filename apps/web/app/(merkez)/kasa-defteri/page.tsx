@@ -10,7 +10,7 @@ import { bizName, useMeta } from '@/components/shell/meta';
 type Dir = 'IN' | 'OUT';
 interface Group { key: string; dir: Dir; label: string; total: string; count: number; items: { label: string; total: string; count: number }[] }
 interface Summary { opening: string; inflow: string; outflow: string; net: string; closing: string; groups: Group[] }
-interface Line { journalId: string; accountId: string; account: string; date: string; type: string; group: string; dir: Dir; label: string; memo: string | null; amount: string; invoiceless: boolean; fromCard: boolean; isReversal: boolean; reversed: boolean }
+interface Line { journalId: string; accountId: string; account: string; date: string; type: string; group: string; dir: Dir; label: string; memo: string | null; amount: string; invoiceless: boolean; fromCard: boolean; isReversal: boolean; reversed: boolean; balance: string }
 interface Book {
   month: string; today: string; isCurrentMonth: boolean;
   periods: { current: { from: string; to: string }; previous: { from: string; to: string }; previousFull: { from: string; to: string }; label: string };
@@ -18,6 +18,7 @@ interface Book {
   current: Summary; previous: Summary; previousFull: Summary;
   comparison: { key: string; dir: Dir; label: string; current: string; previous: string; previousFull: string; difference: string; percent: string | null }[];
   lines: Line[];
+  listOpening?: string;
   counts: { accountId: string; account: string; date: string; expected: string; counted: string; difference: string }[];
   pending: null | { items: { id: string; name: string; dueDate: string; expected: string | null; status: string }[]; total: string; unknown: number; projectedClosing: string };
 }
@@ -32,7 +33,7 @@ function BookPage() {
   const canInformal = meta.permissions.includes('informal_cash');
   const cashAccounts = meta.accounts.filter((a) => a.kind === 'CASH');
   const [sel, setSel] = useState(params.get('accountId') ?? (params.get('informal') === '1' ? INFORMAL : ALL));
-  const [biz, setBiz] = useState('');
+  const [biz, setBiz] = useState(params.get('businessId') ?? '');
   const [month, setMonth] = useState(params.get('month') ?? '');
   const [day, setDay] = useState('');
   const qs = useMemo(() => {
@@ -57,13 +58,13 @@ function BookPage() {
     <>
       <PageHeader
         title="Kasa defteri"
-        description="Kasaya giren para (nereden geldiği), çıkan para (fatura, kira, maaş, masraf, patrona teslim), anlık kalan ve geçen ayla karşılaştırma."
+        description="Kasaya giren para (nereden geldiği), çıkan para (fatura, kira, maaş, masraf, elden nakit çıkışı), anlık kalan ve geçen ayla karşılaştırma."
         actions={<Link className="dj-btn" data-variant="primary" href={entryHref}>Günlük kasa girişi yap</Link>}
       />
       <ProcedureNote>
         <ul>
           <li>Gelen para gelir kaynağına, giden para gider kaleminin kasa grubuna göre toplanır (grupları Gider kalemleri sayfasından değiştirebilirsiniz).</li>
-          <li>Patrona teslim edilen ve patrondan gelen para gelir veya gider sayılmaz; kasadan çıkan/giren para olarak ayrı satırda görünür.</li>
+          <li>Elden nakit çıkışı ve elden nakit girişi gelir veya gider sayılmaz; kasadan çıkan/giren para olarak ayrı satırda görünür. Satış hasılatı ise nakit gelir olarak gelir kaynağıyla girilir.</li>
           <li>Kalan = ay başı kasa + gelen − çıkan. Ters kayıt, düzelttiği kaydın satırında eksi tutar olarak görünür.</li>
           <li>Belgesiz kasa, faturasız nakit akışı olan yerlerin kasasıdır (ör. otopark). Görmek ve kayıt girmek ayrı izin ister; grup toplamları herkes için aynıdır.</li>
         </ul>
@@ -104,7 +105,7 @@ function BookPage() {
               <div className="dj-kpi" role="listitem"><span className="dj-kpi-label">Ay başı kasada</span><span className="dj-kpi-value"><Money value={data.current.opening} /></span><span className="dj-kpi-meta">Anlık bakiye ({date(data.periods.current.from)} öncesi)</span></div>
               <div role="listitem" style={{ display: 'contents' }}><KpiTile label="Gelen para" kpi={kpi(data.current.inflow, data.previous.inflow)} previousLabel={prevLabel} /></div>
               <div role="listitem" style={{ display: 'contents' }}><KpiTile label="Çıkan para" kpi={kpi(data.current.outflow, data.previous.outflow)} previousLabel={prevLabel} upIsGood={false} /></div>
-              <div role="listitem" style={{ display: 'contents' }}><KpiTile label="Patrona teslim" kpi={kpi(g(data.current, 'OWNER_OUT'), g(data.previous, 'OWNER_OUT'))} previousLabel={prevLabel} /></div>
+              <div role="listitem" style={{ display: 'contents' }}><KpiTile label="Elden nakit çıkışı" kpi={kpi(g(data.current, 'OWNER_OUT'), g(data.previous, 'OWNER_OUT'))} previousLabel={prevLabel} /></div>
               <div className="dj-kpi" role="listitem" data-size="lg">
                 <span className="dj-kpi-label">{data.isCurrentMonth ? 'Şu an kasada' : 'Ay sonu kalan'}</span>
                 <span className="dj-kpi-value"><Money value={data.current.closing} /></span>
@@ -213,12 +214,12 @@ function BookPage() {
               <Alert tone="warning" title="Bu kasalarda henüz sayım girilmedi">Gün sonunda sayılan tutarı Günlük kasa girişi veya Gün sonu ekranından girin. Fark kayda alınır ve incelemeye düşer.</Alert>
             )}
 
-            <Card title={day ? `${date(day)} hareketleri` : 'Hareketler'} subtitle="Satıra tıklayınca kaynak kayıt açılır. En yeni üstte.">
+            <Card title={day ? `${date(day)} hareketleri ve kalan` : 'Hareketler ve kalan (cari)'} subtitle="Ne geldi, ne çıktı, her hareketten sonra kasada ne kaldı. Satıra tıklayınca kaynak kayıt açılır. En yeni üstte.">
               {data.lines.length ? (
                 <div className="dj-table-wrap">
                   <table className="dj-table">
                     <thead>
-                      <tr><th>Tarih</th>{single ? null : <th>Kasa</th>}<th>Kalem / kaynak</th><th>Açıklama</th><th className="num">Gelen</th><th className="num">Çıkan</th><th>Durum</th></tr>
+                      <tr><th>Tarih</th>{single ? null : <th>Kasa</th>}<th>Kalem / kaynak</th><th>Açıklama</th><th className="num">Gelen</th><th className="num">Çıkan</th><th className="num">Kalan</th><th>Durum</th></tr>
                     </thead>
                     <tbody>
                       {data.lines.map((l) => {
@@ -231,6 +232,7 @@ function BookPage() {
                             <td>{l.memo ?? <span className="muted">—</span>}</td>
                             <td className="num">{v > 0 ? <Money value={l.amount} /> : null}</td>
                             <td className="num">{v < 0 ? <Money value={(-v).toFixed(2)} /> : null}</td>
+                            <td className="num"><strong><Money value={l.balance} /></strong></td>
                             <td>
                               {l.invoiceless ? <StatusBadge tone="neutral">Faturasız</StatusBadge> : null}{' '}
                               {l.isReversal ? <StatusBadge tone="info">Ters kayıt</StatusBadge> : l.reversed ? <StatusBadge tone="warning">Ters çevrildi</StatusBadge> : null}
@@ -238,6 +240,13 @@ function BookPage() {
                           </tr>
                         );
                       })}
+                      {data.listOpening !== undefined && data.lines.length < 1000 ? (
+                        <tr className="dj-row-opening">
+                          <td colSpan={single ? 5 : 6}>Devreden ({date(day || data.periods.current.from)} öncesi kalan)</td>
+                          <td className="num"><strong><Money value={data.listOpening} /></strong></td>
+                          <td />
+                        </tr>
+                      ) : null}
                     </tbody>
                   </table>
                 </div>

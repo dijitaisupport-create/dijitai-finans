@@ -102,7 +102,7 @@ export default function OwnerSummary() {
               </Card>
             </div>
             {data.cash && (data.cash.informal || Number(data.cash.ownerNet.value) !== 0 || Number(data.cash.ownerNet.previous) !== 0) ? (
-              <Card title="Kasa: belgesiz kasalar ve patrona teslim" subtitle="Toplam değerler. Belgesiz kasa bakiyesi dönem sonu kullanılabilir nakdin içindedir.">
+              <Card title="Kasa: belgesiz kasalar ve elden nakit" subtitle="Toplam değerler. Belgesiz kasa bakiyesi dönem sonu kullanılabilir nakdin içindedir.">
                 <div className="grid-kpi">
                   {data.cash.informal ? (
                     <>
@@ -111,7 +111,7 @@ export default function OwnerSummary() {
                       <KpiTile label="Belgesiz kasalardan çıkan" kpi={{ current: data.cash.informal.outflow, percent: null, status: 'final', measure: 'period_total' }} upIsGood={false} />
                     </>
                   ) : null}
-                  <KpiTile label="Patrona teslim (net)" kpi={{ current: data.cash.ownerNet.value, previous: data.cash.ownerNet.previous, percent: Number(data.cash.ownerNet.previous) === 0 ? null : String(((Number(data.cash.ownerNet.value) - Number(data.cash.ownerNet.previous)) / Math.abs(Number(data.cash.ownerNet.previous))) * 100), status: 'final', measure: 'period_total' }} />
+                  <KpiTile label="Elden nakit çıkışı (net)" kpi={{ current: data.cash.ownerNet.value, previous: data.cash.ownerNet.previous, percent: Number(data.cash.ownerNet.previous) === 0 ? null : String(((Number(data.cash.ownerNet.value) - Number(data.cash.ownerNet.previous)) / Math.abs(Number(data.cash.ownerNet.previous))) * 100), status: 'final', measure: 'period_total' }} />
                 </div>
               </Card>
             ) : null}

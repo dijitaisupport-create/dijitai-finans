@@ -23,8 +23,8 @@ export const ENTRY_TYPES = [
   'RENT_ACCRUAL', // kira tahakkuku
   'COLLECTION', // alacak tahsilatı (kısmi olabilir)
   'OPENING', // açılış bakiyesi (gelir değildir)
-  'OWNER_DRAW', // kasadan patrona/ortağa teslim (gider değildir)
-  'OWNER_CONTRIBUTION', // patrondan/ortaktan kasaya gelen para (gelir değildir)
+  'OWNER_DRAW', // elden nakit çıkışı (gider değildir)
+  'OWNER_CONTRIBUTION', // elden nakit girişi (gelir değildir)
 ] as const;
 
 /** Alacak/borç satırı oluşturan türler: cari bağlanabilir */

@@ -31,11 +31,11 @@ export const pct = (p: string | null | undefined) => (p === null || p === undefi
 export const TYPE_LABEL: Record<string, string> = {
   SALE: 'Satış', CREDIT_SALE: 'Vadeli satış', RETURN: 'İade/indirim', EXPENSE: 'Gider', EXPENSE_ACCRUAL: 'Vadeli gider', COST: 'Maliyet', COST_ACCRUAL: 'Vadeli maliyet', PAYMENT: 'Borç ödemesi',
   RENT_ACCRUAL: 'Kira tahakkuku', COLLECTION: 'Tahsilat', TRANSFER: 'Hesaplar arası transfer', INTERCO_TRANSFER: 'İşletmeler arası transfer', OPENING: 'Açılış bakiyesi',
-  POS_SETTLEMENT: 'POS banka geçişi', CASH_COUNT_DIFF: 'Kasa sayım farkı', REVERSAL: 'Ters kayıt', EMPLOYEE_ADVANCE: 'Personel avansı', ADVANCE_REPAYMENT: 'Avans iadesi', LOAN_DISBURSEMENT: 'Kredi kullanımı', LOAN_PAYMENT: 'Kredi taksiti', OWNER_DRAW: 'Patrona teslim', OWNER_CONTRIBUTION: 'Patrondan gelen',
+  POS_SETTLEMENT: 'POS banka geçişi', CASH_COUNT_DIFF: 'Kasa sayım farkı', REVERSAL: 'Ters kayıt', EMPLOYEE_ADVANCE: 'Personel avansı', ADVANCE_REPAYMENT: 'Avans iadesi', LOAN_DISBURSEMENT: 'Kredi kullanımı', LOAN_PAYMENT: 'Kredi taksiti', OWNER_DRAW: 'Elden nakit çıkışı', OWNER_CONTRIBUTION: 'Elden nakit girişi',
 };
 export const KIND_LABEL: Record<string, string> = {
   CASH: 'Kasa', BANK: 'Banka', POS_PENDING: 'Bekleyen POS', BLOCKED: 'Bloke', RECEIVABLE: 'Alacak', PAYABLE: 'Borç', INTERCO: 'Grup içi cari', LOAN: 'Kredi', ADVANCE: 'Personel avansı',
-  OPENING_EQUITY: 'Açılış karşılığı', OWNER: 'Patron / ortak hesabı', REVENUE: 'Gelir', CONTRA_REVENUE: 'İade ve indirim', COGS: 'Satılan ürün/hizmet maliyeti', OPEX: 'Faaliyet gideri', VAT: 'KDV (yönetimsel)',
+  OPENING_EQUITY: 'Açılış karşılığı', OWNER: 'Elden nakit hesabı', REVENUE: 'Gelir', CONTRA_REVENUE: 'İade ve indirim', COGS: 'Satılan ürün/hizmet maliyeti', OPEX: 'Faaliyet gideri', VAT: 'KDV (yönetimsel)',
 };
 export const ROLE_LABEL: Record<string, string> = { CENTER_ADMIN: 'Merkez yöneticisi', FINANCE_STAFF: 'Finans çalışanı', OWNER: 'Patron' };
 export const REVIEW_LABEL: Record<string, string> = {

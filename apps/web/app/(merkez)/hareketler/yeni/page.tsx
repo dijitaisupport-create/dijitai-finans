@@ -19,8 +19,8 @@ const TYPES = [
   { v: 'PAYABLE_PAYMENT', l: 'Borç ödemesi', d: 'Daha önce kaydedilmiş vadeli gider/maliyetin ödemesi. Yeniden gider yazılmaz.', acc: ['CASH', 'BANK'] },
   { v: 'RENT_ACCRUAL', l: 'Kira tahakkuku (kiraya veren)', d: 'Dönem kira geliri ve alacak oluşur.', acc: [] },
   { v: 'COLLECTION', l: 'Tahsilat', d: 'Alacak kapanır, nakit girer. Kısmi tahsilat desteklenir.', acc: ['CASH', 'BANK'] },
-  { v: 'OWNER_DRAW', l: 'Patrona / ortağa teslim', d: 'Kasadan patrona verilen para. Gider değildir; patron hesabında izlenir, kasa defterinde ayrı görünür.', acc: ['CASH', 'BANK'] },
-  { v: 'OWNER_CONTRIBUTION', l: 'Patrondan / ortaktan gelen', d: 'Patronun kasaya koyduğu para. Gelir değildir.', acc: ['CASH', 'BANK'] },
+  { v: 'OWNER_DRAW', l: 'Elden nakit çıkışı', d: 'Kasadan elden alınan para. Gider değildir; elden nakit hesabında izlenir, kasa defterinde ayrı görünür.', acc: ['CASH', 'BANK'] },
+  { v: 'OWNER_CONTRIBUTION', l: 'Elden nakit girişi', d: 'Kasaya elden konan para (satış değil). Gelir değildir; satış hasılatı için Nakit satışı seçin.', acc: ['CASH', 'BANK'] },
   { v: 'OPENING', l: 'Açılış bakiyesi', d: 'Gelir değildir. Onay izni gerekir.', acc: ['CASH', 'BANK'] },
 ] as const;
 

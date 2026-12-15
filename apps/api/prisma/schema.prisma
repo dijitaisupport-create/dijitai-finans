@@ -117,18 +117,18 @@ model Tenant {
 }
 
 model User {
-  id           String     @id @default(uuid()) @db.Uuid
-  tenantId     String     @db.Uuid
-  email        String     @unique
+  id           String      @id @default(uuid()) @db.Uuid
+  tenantId     String      @db.Uuid
+  email        String      @unique
   name         String
   passwordHash String
   role         UserRole
-  status       UserStatus @default(ACTIVE)
+  status       UserStatus  @default(ACTIVE)
   /// Ek izinler: approve, payroll, import, period_close
-  permissions  String[]   @default([])
+  permissions  String[]    @default([])
   /// Yetki/kapsam değiştiğinde artar; eski oturumlar geçersizleşir
-  scopeVersion Int        @default(1)
-  createdAt    DateTime   @default(now())
+  scopeVersion Int         @default(1)
+  createdAt    DateTime    @default(now())
   scopes       UserScope[]
 
   @@unique([tenantId, id])
@@ -161,14 +161,16 @@ model Group {
 
 /// İşletme = yönetim birimi. Hukuki kişi eşlemesi ayrı ve doğrulama durumludur.
 model Business {
-  id        String   @id @default(uuid()) @db.Uuid
-  tenantId  String   @db.Uuid
-  groupId   String   @db.Uuid
-  name      String
-  shortName String
-  currency  String   @default("TRY")
-  active    Boolean  @default(true)
-  createdAt DateTime @default(now())
+  id         String   @id @default(uuid()) @db.Uuid
+  tenantId   String   @db.Uuid
+  groupId    String   @db.Uuid
+  name       String
+  shortName  String
+  currency   String   @default("TRY")
+  /// Firmasız nakit birimi (ör. lunapark): firmaya bağlı değil, yalnız nakit giriş-çıkışı izlenir; hukuki eşleme beklenmez
+  standalone Boolean  @default(false)
+  active     Boolean  @default(true)
+  createdAt  DateTime @default(now())
 
   @@unique([tenantId, id])
   @@unique([tenantId, name])
@@ -248,20 +250,20 @@ model Property {
 
 /// Kira sözleşmesi (işletme kiraya veren). Ödenen işyeri kirası gider tarafında ayrı izlenir.
 model LeaseContract {
-  id          String    @id @default(uuid()) @db.Uuid
-  tenantId    String    @db.Uuid
-  propertyId  String    @db.Uuid
-  businessId  String    @db.Uuid
-  activityId  String    @db.Uuid
-  lesseeName  String
-  monthlyRent Decimal   @db.Decimal(18, 2)
-  dueDay      Int       @default(5)
-  startDate   DateTime  @db.Date
-  endDate     DateTime? @db.Date
-  active      Boolean   @default(true)
+  id             String    @id @default(uuid()) @db.Uuid
+  tenantId       String    @db.Uuid
+  propertyId     String    @db.Uuid
+  businessId     String    @db.Uuid
+  activityId     String    @db.Uuid
+  lesseeName     String
+  monthlyRent    Decimal   @db.Decimal(18, 2)
+  dueDay         Int       @default(5)
+  startDate      DateTime  @db.Date
+  endDate        DateTime? @db.Date
+  active         Boolean   @default(true)
   /// Kiracı carisi (alacak bu cariye yazılır)
-  counterpartyId String? @db.Uuid
-  note        String?
+  counterpartyId String?   @db.Uuid
+  note           String?
 
   @@unique([tenantId, id])
   @@map("lease_contract")
@@ -288,14 +290,14 @@ model MoneyAccount {
 }
 
 model Employee {
-  id            String  @id @default(uuid()) @db.Uuid
-  tenantId      String  @db.Uuid
-  businessId    String  @db.Uuid
-  branchId      String? @db.Uuid
+  id            String    @id @default(uuid()) @db.Uuid
+  tenantId      String    @db.Uuid
+  businessId    String    @db.Uuid
+  branchId      String?   @db.Uuid
   fullName      String
   title         String
-  monthlySalary Decimal @db.Decimal(18, 2)
-  active        Boolean @default(true)
+  monthlySalary Decimal   @db.Decimal(18, 2)
+  active        Boolean   @default(true)
   startDate     DateTime? @db.Date
   endDate       DateTime? @db.Date
   note          String?
@@ -307,20 +309,20 @@ model Employee {
 
 /// Yevmiye kaydı. Kesinleşen kayıt silinmez; düzeltme ters kayıtla yapılır.
 model Journal {
-  id               String    @id @default(uuid()) @db.Uuid
-  tenantId         String    @db.Uuid
-  businessId       String    @db.Uuid
-  type             String
-  date             DateTime  @db.Date
-  memo             String?
-  idempotencyKey   String
-  reversalOfId     String?   @db.Uuid
-  reversedById     String?   @db.Uuid
-  correctionReason String?
+  id                 String        @id @default(uuid()) @db.Uuid
+  tenantId           String        @db.Uuid
+  businessId         String        @db.Uuid
+  type               String
+  date               DateTime      @db.Date
+  memo               String?
+  idempotencyKey     String
+  reversalOfId       String?       @db.Uuid
+  reversedById       String?       @db.Uuid
+  correctionReason   String?
   /// Vade tarihi (alacak/borç doğuran kayıtlarda; yaşlandırma bu tarihe göre yapılır)
-  dueDate          DateTime? @db.Date
+  dueDate            DateTime?     @db.Date
   /// Masraf kartından girilen kayıt ve dönemi (YYYY-AA)
-  recurringExpenseId String? @db.Uuid
+  recurringExpenseId String?       @db.Uuid
   recurringPeriod    String?
   /// Kira tahakkukunun dönemi (YYYY-AA); sözleşme + dönem için tek geçerli kayıt
   rentPeriod         String?
@@ -329,14 +331,14 @@ model Journal {
   /// Kredi taksit ödemesi; taksit başına tek geçerli kayıt
   loanInstallmentId  String?       @db.Uuid
   /// Faturasız/belgesiz hareket (eksik belge listesine düşmez; kayıtla yazılır, değiştirilmez)
-  invoiceless      Boolean   @default(false)
-  transferId       String?   @db.Uuid
-  importRowId      String?   @db.Uuid
-  leaseId          String?   @db.Uuid
-  employeeId       String?   @db.Uuid
-  createdById      String?   @db.Uuid
-  createdAt        DateTime  @default(now())
-  lines            JournalLine[]
+  invoiceless        Boolean       @default(false)
+  transferId         String?       @db.Uuid
+  importRowId        String?       @db.Uuid
+  leaseId            String?       @db.Uuid
+  employeeId         String?       @db.Uuid
+  createdById        String?       @db.Uuid
+  createdAt          DateTime      @default(now())
+  lines              JournalLine[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, idempotencyKey])
@@ -466,35 +468,35 @@ model ImportBatch {
 }
 
 model ImportRow {
-  id          String      @id @default(uuid()) @db.Uuid
-  tenantId    String      @db.Uuid
-  batchId     String      @db.Uuid
-  rowNumber   Int
-  raw         Json
-  date        DateTime?   @db.Date
-  amount      Decimal?    @db.Decimal(18, 2)
-  description String?
-  reference   String?
-  category    String?
+  id               String      @id @default(uuid()) @db.Uuid
+  tenantId         String      @db.Uuid
+  batchId          String      @db.Uuid
+  rowNumber        Int
+  raw              Json
+  date             DateTime?   @db.Date
+  amount           Decimal?    @db.Decimal(18, 2)
+  description      String?
+  reference        String?
+  category         String?
   /// Dosyadaki cari adı ve eşleşen cari (ad birebir eşleşirse)
   counterpartyName String?
-  counterpartyId   String?   @db.Uuid
-  fingerprint String
-  errors      String[]    @default([])
+  counterpartyId   String?     @db.Uuid
+  fingerprint      String
+  errors           String[]    @default([])
   /// VALID | ERROR | DUPLICATE | POSTED
-  status      String
-  journalId   String?     @db.Uuid
+  status           String
+  journalId        String?     @db.Uuid
   /// Satır bazında tür (COLLECTION | SALE | PAYABLE_PAYMENT | EXPENSE); boşsa aktarımın genel ayarı
-  postAs       String?
+  postAs           String?
   /// postAs = EXPENSE ise gider kalemi (yönetilen listeden)
-  postCategory String?
+  postCategory     String?
   /// Önerinin gerekçesi (ör. açıklamada "komisyon" geçiyor)
-  postReason   String?
+  postReason       String?
   /// SUGGESTED | USER
-  postSource   String?
+  postSource       String?
   /// postAs = TRANSFER ise karşı kasa/banka hesabı
-  postAccountId String? @db.Uuid
-  batch       ImportBatch @relation(fields: [tenantId, batchId], references: [tenantId, id], onDelete: Cascade)
+  postAccountId    String?     @db.Uuid
+  batch            ImportBatch @relation(fields: [tenantId, batchId], references: [tenantId, id], onDelete: Cascade)
 
   @@index([tenantId, batchId])
   @@map("import_row")
@@ -598,41 +600,41 @@ model RecurringExpense {
 
 /// e-Fatura (UBL-TR) kaydı: dosyadan veya ileride entegratör servisinden. ETTN ile tekildir.
 model EInvoice {
-  id                 String           @id @default(uuid()) @db.Uuid
-  tenantId           String           @db.Uuid
-  businessId         String           @db.Uuid
-  direction          InvoiceDirection
-  ettn               String
-  number             String
-  issueDate          DateTime         @db.Date
-  dueDate            DateTime?        @db.Date
-  profile            String?
-  typeCode           String?
-  currency           String
-  partyName          String
+  id             String           @id @default(uuid()) @db.Uuid
+  tenantId       String           @db.Uuid
+  businessId     String           @db.Uuid
+  direction      InvoiceDirection
+  ettn           String
+  number         String
+  issueDate      DateTime         @db.Date
+  dueDate        DateTime?        @db.Date
+  profile        String?
+  typeCode       String?
+  currency       String
+  partyName      String
   /// Yalnız VKN; gerçek kişinin TCKN'si saklanmaz
-  partyTaxId         String?
-  partyIsPerson      Boolean          @default(false)
+  partyTaxId     String?
+  partyIsPerson  Boolean          @default(false)
   /// Bizim taraf VKN (işletme eşlemesi doğrulaması için)
-  ownTaxId           String?
-  counterpartyId     String?          @db.Uuid
-  taxExclusive       Decimal          @db.Decimal(18, 2)
-  taxAmount          Decimal          @db.Decimal(18, 2)
-  withholding        Decimal          @db.Decimal(18, 2)
-  payable            Decimal          @db.Decimal(18, 2)
-  lines              Json
-  notes              Json
-  source             String
-  fileName           String
-  fileSha256         String
-  status             InvoiceStatus    @default(PENDING)
-  journalId          String?          @db.Uuid
-  categoryId         String?          @db.Uuid
-  ignoreReason       String?
-  createdById        String?          @db.Uuid
-  createdAt          DateTime         @default(now())
-  decidedById        String?          @db.Uuid
-  decidedAt          DateTime?
+  ownTaxId       String?
+  counterpartyId String?          @db.Uuid
+  taxExclusive   Decimal          @db.Decimal(18, 2)
+  taxAmount      Decimal          @db.Decimal(18, 2)
+  withholding    Decimal          @db.Decimal(18, 2)
+  payable        Decimal          @db.Decimal(18, 2)
+  lines          Json
+  notes          Json
+  source         String
+  fileName       String
+  fileSha256     String
+  status         InvoiceStatus    @default(PENDING)
+  journalId      String?          @db.Uuid
+  categoryId     String?          @db.Uuid
+  ignoreReason   String?
+  createdById    String?          @db.Uuid
+  createdAt      DateTime         @default(now())
+  decidedById    String?          @db.Uuid
+  decidedAt      DateTime?
 
   @@unique([tenantId, id])
   @@unique([tenantId, ettn])
