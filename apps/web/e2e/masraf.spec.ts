@@ -20,7 +20,7 @@ async function noHorizontalOverflow(page: Page) {
 test('masraf kartları: takvim gerçek kayıtları gösterir, yeni kart eklenir ve faturası tek adımda kaydedilir', async ({ page }) => {
   await login(page, 'finans1');
   await page.goto('/masraf-kartlari');
-  await expect(page.getByRole('heading', { level: 1, name: 'Masraf kartları' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'Masraf kartları ve faturalar' })).toBeVisible();
   // Sentetik veride bu ayın 10'unda girilen elektrik kaydı takvimde "Kaydedildi" görünür
   await expect(page.getByRole('row', { name: /Kafe Çarşı elektrik/ }).getByText('Kaydedildi')).toBeVisible();
   await noHorizontalOverflow(page);
@@ -50,6 +50,26 @@ test('masraf kartları: takvim gerçek kayıtları gösterir, yeni kart eklenir 
   await expect(done).toContainText('912,30');
   await expect(done).toContainText('62,30'); // tahminden fark
   await shots('masraf-kayit', page);
+});
+
+test('masraf başlıkları ve kartlar sekmesi; faturalar firma/şubeye göre gruplu; başlık filtresi', async ({ page }) => {
+  await login(page, 'yonetici');
+  await page.goto('/masraf-kartlari');
+  await expect(page.getByRole('columnheader', { name: 'Geçen dönem' })).toBeVisible();
+  await expect(page.locator('tr.dj-row-section').first()).toBeVisible();
+  await page.getByLabel('Başlık').selectOption('BILL');
+  await expect(page.getByRole('row', { name: /Kafe Çarşı elektrik/ })).toBeVisible();
+  await page.getByRole('button', { name: 'Masraf başlıkları' }).click();
+  await expect(page.getByRole('heading', { name: 'Masraf başlıkları' })).toBeVisible();
+  await expect(page.getByRole('row', { name: /Toplam masraf/ })).toBeVisible();
+  const head = page.getByRole('button', { name: /Faturalar \(elektrik/ });
+  await head.click();
+  await expect(head).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.getByText(/firma ve şubeye göre/).first()).toBeVisible();
+  await noHorizontalOverflow(page);
+  await shots('masraf-basliklari', page);
+  await page.getByRole('button', { name: 'Kartlar', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Kartlar', exact: true })).toBeVisible();
 });
 
 test('gider kalemi listeden seçilir; patron masraf uçlarına erişemez', async ({ page }) => {

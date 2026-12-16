@@ -79,7 +79,7 @@ test('personel: yönetici personel ekler ve maaşını kaydeder; bordro izni olm
   const p = page.getByRole('dialog');
   await p.getByLabel('Ödenen hesap').selectOption({ index: 1 });
   await p.getByRole('button', { name: 'Tamamını kes' }).click();
-  await expect(p.getByText(/Hesaptan çıkacak: 23\.000,00/)).toBeVisible();
+  await expect(p.getByText(/Resmî ödeme: 23\.000,00/)).toBeVisible();
   await p.getByRole('button', { name: 'Maaşı kaydet' }).click();
   await expect(p).toBeHidden();
   await expect(row.getByText(/Ödendi · 28\.000,00/)).toBeVisible();

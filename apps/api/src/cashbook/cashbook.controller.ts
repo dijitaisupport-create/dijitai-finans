@@ -150,7 +150,10 @@ export class CashBookController {
           await openingAt(range.from),
           classified.filter((x) => x.date >= range.from && x.date <= range.to).map((x) => ({ cls: x.cls, amount: x.r.amount.toString() })),
         );
-      const [current, previous, previousFull] = [await summarize(periods.current), await summarize(periods.previous), await summarize(prevFull)];
+      const withExpense = (x: core.CashBookSummary) => ({ ...x, expense: core.cashExpenseTotal(x) });
+      const [current, previous, previousFull] = [withExpense(await summarize(periods.current)), withExpense(await summarize(periods.previous)), withExpense(await summarize(prevFull))];
+      // Bugünün özeti (yalnız içinde bulunulan ay): ne geldi, ne masraf yapıldı, ne çıktı
+      const todaySummary = isCurrent ? withExpense(await summarize({ from: today, to: today })) : null;
 
       // Kalem karşılaştırması: aynı gruplar, aynı ölçü (dönem toplamı)
       const keys = core.CASH_FLOW_GROUPS.filter((g) => [current, previous, previousFull].some((s) => s.groups.some((x) => x.key === g.key)));
@@ -229,6 +232,7 @@ export class CashBookController {
         previousFull,
         comparison,
         lines,
+        todaySummary,
         listOpening: core.money(listOpening).toFixed(2),
         counts: countRows.map((c) => ({ accountId: c.moneyAccountId, account: nameOf.get(c.moneyAccountId) ?? '—', date: fmtDate(c.date), expected: c.expected.toFixed(2), counted: c.counted.toFixed(2), difference: c.difference.toFixed(2) })),
         pending,

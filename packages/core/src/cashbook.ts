@@ -6,9 +6,19 @@ import { Decimal, money, MoneyInput } from './money';
  * Ters kayıt, ilk kaydın grubunda eksi tutar olarak görünür; böylece açılış + giren − çıkan = kapanış her zaman tutar.
  */
 
-/** Gider kaleminin kasa defterindeki grubu (gider kalemleri ekranında ayarlanır) */
-export const CASH_GROUPS = ['BILL', 'RENT', 'PAYROLL', 'SUPPLY', 'OTHER'] as const;
+/** Gider kaleminin masraf başlığı (gider kalemleri ekranında ayarlanır); kasa defteri ve masraf raporları bu başlıklarla toplar */
+export const CASH_GROUPS = ['BILL', 'RENT', 'PAYROLL', 'SGK_TAX', 'POS_FEE', 'REPAIR', 'SUPPLY', 'OTHER'] as const;
 export type CashGroup = (typeof CASH_GROUPS)[number];
+export const EXPENSE_HEADS: { key: CashGroup; label: string }[] = [
+  { key: 'BILL', label: 'Faturalar (elektrik, su, doğalgaz, internet)' },
+  { key: 'RENT', label: 'Ödenen kira' },
+  { key: 'PAYROLL', label: 'Maaş' },
+  { key: 'SGK_TAX', label: 'SGK ve vergi' },
+  { key: 'POS_FEE', label: 'POS ve banka komisyonu' },
+  { key: 'REPAIR', label: 'Tadilat, bakım ve temizlik' },
+  { key: 'SUPPLY', label: 'Malzeme ve maliyet' },
+  { key: 'OTHER', label: 'Diğer masraflar' },
+];
 
 export const CASH_FLOW_GROUPS = [
   { key: 'SALES', dir: 'IN', label: 'Satış ve hasılat' },
@@ -20,9 +30,12 @@ export const CASH_FLOW_GROUPS = [
   { key: 'COUNT_IN', dir: 'IN', label: 'Kasa sayım fazlası' },
   { key: 'OPENING', dir: 'IN', label: 'Açılış bakiyesi' },
   { key: 'OTHER_IN', dir: 'IN', label: 'Diğer giriş' },
-  { key: 'BILL', dir: 'OUT', label: 'Faturalar (elektrik, su, doğalgaz, iletişim)' },
+  { key: 'BILL', dir: 'OUT', label: 'Faturalar (elektrik, su, doğalgaz, internet)' },
   { key: 'RENT', dir: 'OUT', label: 'Ödenen kira' },
   { key: 'PAYROLL', dir: 'OUT', label: 'Maaş' },
+  { key: 'SGK_TAX', dir: 'OUT', label: 'SGK ve vergi' },
+  { key: 'POS_FEE', dir: 'OUT', label: 'POS ve banka komisyonu' },
+  { key: 'REPAIR', dir: 'OUT', label: 'Tadilat, bakım ve temizlik' },
   { key: 'SUPPLY', dir: 'OUT', label: 'Malzeme ve maliyet' },
   { key: 'EXPENSE', dir: 'OUT', label: 'Diğer masraflar' },
   { key: 'PAYABLE', dir: 'OUT', label: 'Borç ve fatura ödemesi (vadeli)' },
@@ -38,7 +51,13 @@ export type CashFlowGroup = (typeof CASH_FLOW_GROUPS)[number]['key'];
 export type CashDir = 'IN' | 'OUT';
 
 const GROUP_DIR = new Map<string, CashDir>(CASH_FLOW_GROUPS.map((g) => [g.key, g.dir]));
-const EXPENSE_GROUP: Record<CashGroup, CashFlowGroup> = { BILL: 'BILL', RENT: 'RENT', PAYROLL: 'PAYROLL', SUPPLY: 'SUPPLY', OTHER: 'EXPENSE' };
+const EXPENSE_GROUP: Record<CashGroup, CashFlowGroup> = { BILL: 'BILL', RENT: 'RENT', PAYROLL: 'PAYROLL', SGK_TAX: 'SGK_TAX', POS_FEE: 'POS_FEE', REPAIR: 'REPAIR', SUPPLY: 'SUPPLY', OTHER: 'EXPENSE' };
+/** Kasa defterinde "masraf" sayılan çıkış grupları (elden çıkış, transfer, kredi, avans masraf değildir) */
+export const CASH_EXPENSE_GROUPS: CashFlowGroup[] = ['BILL', 'RENT', 'PAYROLL', 'SGK_TAX', 'POS_FEE', 'REPAIR', 'SUPPLY', 'EXPENSE', 'PAYABLE'];
+/** Özetin masraf toplamı */
+export function cashExpenseTotal(s: { groups: { key: string; total: string }[] }): string {
+  return s.groups.filter((g) => (CASH_EXPENSE_GROUPS as string[]).includes(g.key)).reduce((a, g) => a.plus(money(g.total)), new Decimal(0)).toFixed(2);
+}
 
 export interface CashBookOther {
   kind: string;
@@ -86,7 +105,9 @@ export function classifyCashLine(p: CashBookInput, groupOf: (category: string) =
   if (p.journalType === 'OPENING' || has('OPENING_EQUITY')) return pick('OPENING', 'Açılış bakiyesi');
   if (p.journalType === 'CASH_COUNT_DIFF') return inbound ? pick('COUNT_IN', 'Kasa sayım fazlası') : pick('COUNT_OUT', 'Kasa sayım eksiği');
   if (has('OWNER')) return inbound ? pick('OWNER_IN', 'Elden nakit girişi') : pick('OWNER_OUT', 'Elden nakit çıkışı');
-  const money2 = p.others.find((o) => (o.kind === 'CASH' || o.kind === 'BANK') && o.moneyAccountId);
+  // Gelir/gider satırı olan kayıtta ikinci para hesabı transfer değildir (ör. maaşın resmî kısmı bankadan, elden kısmı kasadan)
+  const operating = p.others.some((o) => o.kind === 'OPEX' || o.kind === 'COGS' || o.kind === 'REVENUE');
+  const money2 = operating ? undefined : p.others.find((o) => (o.kind === 'CASH' || o.kind === 'BANK') && o.moneyAccountId);
   if (money2) return inbound ? pick('TRANSFER_IN', 'Transfer', money2.moneyAccountId!) : pick('TRANSFER_OUT', 'Transfer', money2.moneyAccountId!);
   if (has('INTERCO')) return inbound ? pick('TRANSFER_IN', 'İşletmeler arası transfer') : pick('TRANSFER_OUT', 'İşletmeler arası transfer');
   if (has('POS_PENDING')) return pick('TRANSFER_IN', 'POS geçişi');
@@ -169,8 +190,11 @@ export function summarizeCashBook(opening: MoneyInput, lines: { cls: CashBookCla
 export function suggestCashGroup(name: string, kind: 'OPEX' | 'COGS'): CashGroup {
   if (kind === 'COGS') return 'SUPPLY';
   const n = name.toLocaleLowerCase('tr-TR');
-  if (/maaş|bordro|sgk|ücret/.test(n)) return 'PAYROLL';
+  if (/sgk|sigorta primi|vergi|stopaj|muhtasar|kdv|harç|damga/.test(n)) return 'SGK_TAX';
+  if (/maaş|bordro|ücret/.test(n)) return 'PAYROLL';
   if (/kira/.test(n)) return 'RENT';
+  if (/\bpos\b|komisyon|banka masraf/.test(n)) return 'POS_FEE';
+  if (/tadilat|bakım|onarım|tamir|temizlik/.test(n)) return 'REPAIR';
   if (/elektrik|doğalgaz|dogalgaz|\bsu\b|^su$|internet|telefon|iletişim|fatura/.test(n)) return 'BILL';
   return 'OTHER';
 }

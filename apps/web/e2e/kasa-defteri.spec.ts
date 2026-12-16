@@ -25,7 +25,7 @@ test('kasa defteri: belgesiz kasada gelen/çıkan, elden nakit çıkışı, geç
   await expect(page.getByRole('heading', { level: 1, name: 'Kasa defteri' })).toBeVisible();
   await page.getByLabel('Kasa', { exact: true }).selectOption({ label: INFORMAL });
   await expect(page.locator('p.muted').getByText('Belgesiz kasa').first()).toBeVisible();
-  await expect(page.getByText('Şu an kasada')).toBeVisible();
+  await expect(page.getByText('Şu an kasada').first()).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Bu ay ve geçen ay' })).toBeVisible();
   const inCard = page.locator('.dj-card', { has: page.getByRole('heading', { name: 'Gelen para: nereden geldi' }) });
   await expect(inCard.getByText('Otopark günlük hasılat').first()).toBeVisible();
@@ -66,7 +66,7 @@ test('kasa defteri: izni olmayan finans çalışanı belgesiz kasayı göremez; 
   await login(page, 'finans1');
   await page.goto('/kasa-defteri');
   await expect(page.getByRole('heading', { level: 1, name: 'Kasa defteri' })).toBeVisible();
-  await expect(page.getByText('Şu an kasada')).toBeVisible();
+  await expect(page.getByText('Şu an kasada').first()).toBeVisible();
   await expect(page.getByLabel('Kasa', { exact: true }).locator('option', { hasText: 'belgesiz' })).toHaveCount(0);
   expect((await page.request.get('/api/kasa-defteri?informal=1')).status()).toBe(403);
   await noHorizontalOverflow(page);

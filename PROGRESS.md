@@ -244,3 +244,13 @@ Geliştirme veritabanı: `pnpm --filter @dijitai-finans/api db:reset-dev` (yaln�
 - Web: İşletme ve şubeler sayfasında Firma ekle / Şube ekle / Firmasız nakit birimi ekle ve birim listesi; kasa defterinde "Hareketler ve kalan (cari)" tablosu, Kalan sütunu, Devreden satırı.
 - Testler: core 71/71, API 77/77 (cashbook 4/4: yeni lunapark testi + kalan sütunu), e2e tam koşu 80/84 → 4 hata etiket seçicisiydi, düzeltilip kasa-defteri.spec 6/6 (masaüstü + mobil) geçti. Lint, tip kontrolü, derleme temiz.
 - Yayında değil; iki yeni migration (cash_book, standalone_unit) yayın onayı bekliyor.
+
+### 2026-12-16 — Takip geliştirmeleri (kullanıcı isteği, tek mesajda çok madde)
+- CSS: filtre satırı hizası (açıklama metni girdiyi yukarı itmiyordu), dosya seçici okunur. PWA: `app/manifest.ts`, `public/icons/*`, theme-color, apple-touch-icon.
+- Kasa defteri: üstte "Bugün" ve "Bu ay" bandı (gelen, masraf, diğer çıkış, net/kalan); "Elden nakit çıkışı" kutusu yerine "Masraf" kutusu.
+- Masraf kartları ve faturalar: Faturalar / Masraf başlıkları / Kartlar sekmeleri, firma-şube gruplu fatura listesi, geçen dönem tutarı, aşırı artış rozeti, şube ve başlık filtresi. Migration `20261216050000_expense_heads`.
+- Uyarılar: `EXPENSE_DUE_SOON`, `EXPENSE_PRICE_JUMP` (Kontrol listesi + Günlük özet).
+- Personel: elden kısım ve SGK alanları, şubelere göre tablo, maaş formunda elden kısım + kasa. Migration `20261216070000_employee_pay_split`.
+- Cari: bu ay/geçen ay alınan-ödenen bandı, e-Fatura listesi, ekstrede fatura/irsaliye no; hareket formunda ve masraf kartı kaydında fatura no (hareket formunda irsaliye no). Migration `20261216090000_journal_document_no`.
+- Testler: core 72/72, API 81/81 (yeni `test/takip.test.ts` 5/5), e2e 94/94 (masaüstü + mobil; yeni `e2e/takip.spec.ts`, masraf sekmeleri). Tip, lint, derleme temiz.
+- Yayında değil; 3 yeni migration yayın onayı bekliyor.

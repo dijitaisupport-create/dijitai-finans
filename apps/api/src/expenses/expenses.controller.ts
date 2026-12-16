@@ -49,6 +49,9 @@ const RecordDto = z
     memo: z.string().trim().max(300).optional(),
     /** Faturasız/belgesiz ödeme (verilmezse belgesiz kasada faturasız sayılır) */
     invoiceless: z.boolean().optional(),
+    /** Fatura ve irsaliye numarası */
+    documentNo: z.string().trim().max(40).optional(),
+    waybillNo: z.string().trim().max(40).optional(),
   })
   .superRefine((v, c) => {
     if (v.mode === 'PAID' && !v.accountId) c.addIssue({ code: 'custom', path: ['accountId'], message: 'Ödemenin yapıldığı kasa/banka hesabını seçin' });
@@ -197,10 +200,10 @@ export class ExpensesController {
     return { value: avg.toFixed(2), basis: 'AVERAGE' };
   }
 
-  private view(c: Card, cats: Map<string, { name: string; kind: string }>, cps: Map<string, string>) {
+  private view(c: Card, cats: Map<string, { name: string; kind: string; cashGroup: string }>, cps: Map<string, string>) {
     return {
       id: c.id, name: c.name, businessId: c.businessId, branchId: c.branchId, allocation: c.allocation, activityId: c.activityId,
-      categoryId: c.categoryId, category: cats.get(c.categoryId)?.name ?? '—', kind: cats.get(c.categoryId)?.kind ?? 'OPEX',
+      categoryId: c.categoryId, category: cats.get(c.categoryId)?.name ?? '—', kind: cats.get(c.categoryId)?.kind ?? 'OPEX', head: cats.get(c.categoryId)?.cashGroup ?? 'OTHER',
       counterpartyId: c.counterpartyId, counterparty: c.counterpartyId ? (cps.get(c.counterpartyId) ?? null) : null,
       intervalMonths: c.intervalMonths, dueDay: c.dueDay, amountMode: c.amountMode, amount: c.amount?.toFixed(2) ?? null,
       startMonth: c.startMonth, endMonth: c.endMonth, note: c.note, active: c.active,
@@ -209,7 +212,7 @@ export class ExpensesController {
 
   private async lookups(tx: Tx) {
     const [cats, cps] = await Promise.all([tx.expenseCategory.findMany(), tx.counterparty.findMany({ select: { id: true, name: true } })]);
-    return { cats: new Map(cats.map((c) => [c.id, { name: c.name, kind: c.kind }])), cps: new Map(cps.map((c) => [c.id, c.name])) };
+    return { cats: new Map(cats.map((c) => [c.id, { name: c.name, kind: c.kind, cashGroup: c.cashGroup }])), cps: new Map(cps.map((c) => [c.id, c.name])) };
   }
 
   @CenterStaff()
@@ -273,6 +276,63 @@ export class ExpensesController {
   }
 
   /**
+   * Masraf başlıkları: tüm giderler (kartlı veya rastgele girilen) başlığa göre toplanır; bu ay (bugüne kadar) ile geçen ayın
+   * aynı gün aralığı ve geçen ayın tamamı; başlık içinde kalemler ve firma/şube kırılımı. Tutarlar gider dönemine (kayıt tarihi) göredir.
+   */
+  @CenterStaff()
+  @Get('masraf-basliklari')
+  heads(@Auth() ctx: AuthContext, @Query() query: unknown) {
+    const q = z.object({ month: month.optional(), businessId: uuid.optional(), branchId: uuid.optional(), today: isoDate.optional() }).parse(query);
+    const today = q.today ?? core.todayInTz();
+    const m = q.month ?? core.monthOf(today);
+    if (m > core.monthOf(today)) throw new DomainError('Gelecek ay seçilemez', 'FUTURE_PERIOD', 422);
+    const isCurrent = m === core.monthOf(today);
+    const cmp = isCurrent ? core.monthToDateComparison(today) : core.fullMonthComparison(m);
+    const prevFull = core.monthRange(core.addMonths(m, -1));
+    return this.db.tx(ctx, async (tx) => {
+      const [cats, rows] = await Promise.all([
+        tx.expenseCategory.findMany({ select: { name: true, cashGroup: true, kind: true } }),
+        tx.$queryRaw<{ businessId: string; branchId: string | null; category: string | null; kind: string; date: Date; amount: Prisma.Decimal }[]>`
+          SELECT l."businessId", l."branchId", l.category, l.kind::text AS kind, l.date, l.amount
+          FROM journal_line l
+          WHERE l.kind IN ('OPEX', 'COGS') AND l.date BETWEEN ${prevFull.from}::date AND ${cmp.current.to}::date`,
+      ]);
+      const headOf = new Map(cats.map((c) => [c.name, c.cashGroup as core.CashGroup]));
+      const within = (d: string, r: core.DateRange) => d >= r.from && d <= r.to;
+      const lines = rows
+        .filter((r) => inScope(ctx.scope, r.businessId, r.branchId) && (!q.businessId || r.businessId === q.businessId) && (!q.branchId || r.branchId === q.branchId))
+        .map((r) => {
+          const name = r.category || (r.kind === 'COGS' ? 'Maliyet' : 'Gider');
+          return { ...r, name, head: headOf.get(name) ?? (r.kind === 'COGS' ? 'SUPPLY' : 'OTHER'), day: fmtDate(r.date)!, value: core.money(r.amount.toString()) };
+        });
+      const tot = (xs: typeof lines, r: core.DateRange) => xs.filter((x) => within(x.day, r)).reduce((a, x) => a.plus(x.value), core.money(0));
+      const cmpRow = (xs: typeof lines) => {
+        const c = tot(xs, cmp.current);
+        const p = tot(xs, cmp.previous);
+        return { current: c.toFixed(2), previous: p.toFixed(2), previousFull: tot(xs, prevFull).toFixed(2), difference: c.minus(p).toFixed(2), percent: p.isZero() ? null : core.percentChange(c, p) };
+      };
+      const heads = core.EXPENSE_HEADS.map((h) => {
+        const xs = lines.filter((x) => x.head === h.key);
+        const names = Array.from(new Set(xs.map((x) => x.name)));
+        const units = Array.from(new Set(xs.map((x) => `${x.businessId}|${x.branchId ?? ''}`)));
+        return {
+          key: h.key,
+          label: h.label,
+          ...cmpRow(xs),
+          items: names.map((n) => ({ name: n, ...cmpRow(xs.filter((x) => x.name === n)) })).sort((a, b) => Number(b.current) - Number(a.current) || Number(b.previous) - Number(a.previous)),
+          units: units
+            .map((u) => {
+              const [businessId, branchId] = u.split('|');
+              return { businessId, branchId: branchId || null, ...cmpRow(xs.filter((x) => x.businessId === businessId && (x.branchId ?? '') === branchId)) };
+            })
+            .sort((a, b) => Number(b.current) - Number(a.current)),
+        };
+      }).filter((h) => h.items.length);
+      return { month: m, today, isCurrentMonth: isCurrent, periods: { current: cmp.current, previous: cmp.previous, previousFull: prevFull, label: cmp.label }, total: cmpRow(lines), heads };
+    });
+  }
+
+  /**
    * Ayın masraf takvimi: vadesi o aya düşen kartlar, beklenen tutar (tahmin — gerçekleşmiş gider değildir),
    * kayıt durumu ve gerçekleşen tutarla fark.
    */
@@ -294,9 +354,14 @@ export class ExpensesController {
           if (!c.active && !rec) return null;
           const exp = this.expected(c, h.filter((x) => x.period < m));
           const dueDate = core.dueDateOf(c, m);
+          // Önceki dönemin gerçekleşen tutarı ve fiyat sıçraması (önceki faturaya göre %25+ ve 100 TL+ artış)
+          const prev = h.find((x) => x.period < m) ?? null;
+          const change = rec && prev && !core.money(prev.amount).isZero() ? core.money(rec.amount).minus(prev.amount) : null;
+          const changePct = change ? change.div(prev!.amount).times(100).toDecimalPlaces(1).toFixed(1) : null;
+          const priceJump = !!(change && changePct && Number(changePct) >= 25 && change.gte(100));
           const variance = rec && exp.value ? core.money(rec.amount).minus(exp.value) : null;
           const variancePct = variance && !core.money(exp.value!).isZero() ? variance.div(exp.value!).times(100).toDecimalPlaces(1).toFixed(1) : null;
-          return { card: this.view(c, cats, cps), period: m, dueDate, status: core.occurrenceStatus(dueDate, today, !!rec), expected: exp, recorded: rec, variance: variance?.toFixed(2) ?? null, variancePct };
+          return { card: this.view(c, cats, cps), period: m, dueDate, status: core.occurrenceStatus(dueDate, today, !!rec), expected: exp, recorded: rec, variance: variance?.toFixed(2) ?? null, variancePct, previous: prev ? { period: prev.period, amount: prev.amount } : null, changePct, priceJump };
         })
         .filter(Boolean) as NonNullable<unknown>[];
       const list = items as { status: string; expected: { value: string | null }; recorded: { amount: string } | null }[];
@@ -309,6 +374,7 @@ export class ExpensesController {
           count: list.length,
           recorded: list.filter((i) => i.recorded).length,
           overdue: list.filter((i) => i.status === 'OVERDUE').length,
+          priceJumps: (items as { priceJump: boolean }[]).filter((i) => i.priceJump).length,
           dueSoon: list.filter((i) => i.status === 'DUE_SOON').length,
           recordedAmount: sum(list.map((i) => i.recorded?.amount)),
           /** Kaydedilmemiş kalemlerin beklenen tutarı (tahmin) */
@@ -358,6 +424,8 @@ export class ExpensesController {
       const r = await this.ledger.post(tx, ctx, draft, {
         idempotencyKey: `recurring:${dto.idempotencyKey}`,
         memo: [c.name, dto.memo].filter(Boolean).join(' · ').slice(0, 300),
+        documentNo: dto.documentNo || null,
+        waybillNo: dto.waybillNo || null,
         allocation: (c.allocation as 'CENTER' | 'UNALLOCATED' | null) ?? undefined,
         counterpartyId: dto.mode === 'ACCRUED' ? c.counterpartyId : null,
         dueDate: dto.mode === 'ACCRUED' ? (dto.dueDate ?? maxDate(core.dueDateOf(c, dto.period), dto.date)) : null,

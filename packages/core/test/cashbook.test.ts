@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cashSale, classifyCashLine, computeSummary, expensePaid, internalTransfer, JournalDraft, KindTotals, LEDGER_KINDS, MemoryLedger, ownerContribution, ownerDraw, reversal, summarizeCashBook, suggestCashGroup, CashGroup } from '../src';
+import { salaryPaid, cashSale, classifyCashLine, computeSummary, expensePaid, internalTransfer, JournalDraft, KindTotals, LEDGER_KINDS, MemoryLedger, ownerContribution, ownerDraw, reversal, summarizeCashBook, suggestCashGroup, CashGroup } from '../src';
 
 const KASA = { key: 'kasa', kind: 'CASH' as const };
 const BANKA = { key: 'banka', kind: 'BANK' as const };
@@ -76,6 +76,26 @@ describe('Kasa defteri (belgesiz kasa senaryosu)', () => {
     expect(suggestCashGroup('İşyeri kirası (ödenen)', 'OPEX')).toBe('RENT');
     expect(suggestCashGroup('Personel maaşı', 'OPEX')).toBe('PAYROLL');
     expect(suggestCashGroup('Kafe malzeme maliyeti', 'COGS')).toBe('SUPPLY');
-    expect(suggestCashGroup('Temizlik', 'OPEX')).toBe('OTHER');
+    expect(suggestCashGroup('Temizlik', 'OPEX')).toBe('REPAIR');
+    expect(suggestCashGroup('SGK primi (işveren)', 'OPEX')).toBe('SGK_TAX');
+    expect(suggestCashGroup('Vergi, harç ve aidat', 'OPEX')).toBe('SGK_TAX');
+    expect(suggestCashGroup('POS komisyonu', 'OPEX')).toBe('POS_FEE');
+    expect(suggestCashGroup('Bakım ve onarım', 'OPEX')).toBe('REPAIR');
+    expect(suggestCashGroup('Muhasebe ve danışmanlık', 'OPEX')).toBe('OTHER');
+  });
+
+  it('Maaşın resmî kısmı bankadan, elden kısmı kasadan: tek gider, iki para çıkışı; kasa defterinde maaş olarak görünür, transfer değil', () => {
+    const d = salaryPaid({ businessId: 'B', branchId: 'S', date: '2026-12-05', moneyAccount: { key: 'bank', kind: 'BANK' }, gross: '30000', deduction: '1000', category: 'Personel maaşı', cashPart: { moneyAccount: { key: 'kasa', kind: 'CASH' }, amount: '9000' } });
+    const amt = (k: string) => d.lines.filter((l) => l.accountKey === k).reduce((a, l) => a + Number(l.amount), 0);
+    expect(amt('OPEX')).toBe(30000);
+    expect(amt('bank')).toBe(-20000);
+    expect(amt('kasa')).toBe(-9000);
+    expect(amt('ADVANCE')).toBe(-1000);
+    expect(d.lines.reduce((a, l) => a + Number(l.amount), 0)).toBe(0);
+    const kasaLine = d.lines.find((l) => l.accountKey === 'kasa')!;
+    const others = d.lines.filter((l) => l !== kasaLine).map((l) => ({ kind: l.kind, category: l.category, moneyAccountId: l.kind === 'BANK' ? 'bank' : null }));
+    const cls = classifyCashLine({ amount: kasaLine.amount, journalType: 'EXPENSE', reversal: false, others }, () => 'PAYROLL');
+    expect(cls).toMatchObject({ group: 'PAYROLL', dir: 'OUT', contribution: '9000.00' });
+    expect(() => salaryPaid({ businessId: 'B', date: '2026-12-05', moneyAccount: { key: 'bank', kind: 'BANK' }, gross: '1000', category: 'x', cashPart: { moneyAccount: { key: 'kasa', kind: 'CASH' }, amount: '1500' } })).toThrow();
   });
 });

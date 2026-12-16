@@ -9,7 +9,7 @@ import { bizName, useMeta } from '@/components/shell/meta';
 
 type Dir = 'IN' | 'OUT';
 interface Group { key: string; dir: Dir; label: string; total: string; count: number; items: { label: string; total: string; count: number }[] }
-interface Summary { opening: string; inflow: string; outflow: string; net: string; closing: string; groups: Group[] }
+interface Summary { opening: string; inflow: string; outflow: string; net: string; closing: string; expense?: string; groups: Group[] }
 interface Line { journalId: string; accountId: string; account: string; date: string; type: string; group: string; dir: Dir; label: string; memo: string | null; amount: string; invoiceless: boolean; fromCard: boolean; isReversal: boolean; reversed: boolean; balance: string }
 interface Book {
   month: string; today: string; isCurrentMonth: boolean;
@@ -19,6 +19,7 @@ interface Book {
   comparison: { key: string; dir: Dir; label: string; current: string; previous: string; previousFull: string; difference: string; percent: string | null }[];
   lines: Line[];
   listOpening?: string;
+  todaySummary?: Summary | null;
   counts: { accountId: string; account: string; date: string; expected: string; counted: string; difference: string }[];
   pending: null | { items: { id: string; name: string; dueDate: string; expected: string | null; status: string }[]; total: string; unknown: number; projectedClosing: string };
 }
@@ -49,7 +50,6 @@ function BookPage() {
   const { data, error, loading, reload } = useApi<Book>(`/kasa-defteri${qs ? `?${qs}` : ''}`);
   const m = data?.month ?? month;
   const single = data?.accounts.length === 1 ? data.accounts[0] : null;
-  const g = (s: Summary | undefined, k: string) => s?.groups.find((x) => x.key === k)?.total ?? '0.00';
   const prevLabel = data ? (data.isCurrentMonth ? `Geçen ay (${dayRange(data.periods.previous)})` : `${monthName(data.periods.previous.from.slice(0, 7))}`) : '';
   const kpi = (cur: string, prev: string) => ({ current: cur, previous: prev, percent: Number(prev) === 0 ? null : String(((Number(cur) - Number(prev)) / Math.abs(Number(prev))) * 100), status: 'final', measure: 'period_total' });
   const entryHref = `/kasa-defteri/gunluk${single ? `?accountId=${single.id}` : ''}`;
@@ -63,7 +63,7 @@ function BookPage() {
       />
       <ProcedureNote>
         <ul>
-          <li>Gelen para gelir kaynağına, giden para gider kaleminin kasa grubuna göre toplanır (grupları Gider kalemleri sayfasından değiştirebilirsiniz).</li>
+          <li>Gelen para gelir kaynağına, giden para gider kaleminin masraf başlığına göre toplanır (başlıkları Gider kalemleri sayfasından değiştirebilirsiniz).</li>
           <li>Elden nakit çıkışı ve elden nakit girişi gelir veya gider sayılmaz; kasadan çıkan/giren para olarak ayrı satırda görünür. Satış hasılatı ise nakit gelir olarak gelir kaynağıyla girilir.</li>
           <li>Kalan = ay başı kasa + gelen − çıkan. Ters kayıt, düzelttiği kaydın satırında eksi tutar olarak görünür.</li>
           <li>Belgesiz kasa, faturasız nakit akışı olan yerlerin kasasıdır (ör. otopark). Görmek ve kayıt girmek ayrı izin ister; grup toplamları herkes için aynıdır.</li>
@@ -101,11 +101,15 @@ function BookPage() {
               {single ? <><strong>{single.name}</strong> · {bizName(meta, single.businessId)} {single.informal ? <StatusBadge tone="info">Belgesiz kasa</StatusBadge> : null}</> : <>{data.accounts.length} kasa birlikte · {data.accounts.filter((a) => a.informal).length} belgesiz</>}
               {' · '}{data.isCurrentMonth ? `${dayRange(data.periods.current)} (bugüne kadar)` : `${monthName(data.month)} tam ay`}
             </p>
+            <section className="dj-info-band" aria-label="Bugün ve bu ay özeti">
+              {data.todaySummary ? <InfoBlock title={`Bugün (${date(data.today)})`} s={data.todaySummary} /> : null}
+              <InfoBlock title={data.isCurrentMonth ? `Bu ay (${dayRange(data.periods.current)})` : `${monthName(data.month)}`} s={data.current} closing={data.current.closing} closingLabel={data.isCurrentMonth ? 'Şu an kasada' : 'Ay sonu kalan'} />
+            </section>
             <div className="dj-dayend-summary" role="list" aria-label="Kasa özeti">
               <div className="dj-kpi" role="listitem"><span className="dj-kpi-label">Ay başı kasada</span><span className="dj-kpi-value"><Money value={data.current.opening} /></span><span className="dj-kpi-meta">Anlık bakiye ({date(data.periods.current.from)} öncesi)</span></div>
               <div role="listitem" style={{ display: 'contents' }}><KpiTile label="Gelen para" kpi={kpi(data.current.inflow, data.previous.inflow)} previousLabel={prevLabel} /></div>
               <div role="listitem" style={{ display: 'contents' }}><KpiTile label="Çıkan para" kpi={kpi(data.current.outflow, data.previous.outflow)} previousLabel={prevLabel} upIsGood={false} /></div>
-              <div role="listitem" style={{ display: 'contents' }}><KpiTile label="Elden nakit çıkışı" kpi={kpi(g(data.current, 'OWNER_OUT'), g(data.previous, 'OWNER_OUT'))} previousLabel={prevLabel} /></div>
+              <div role="listitem" style={{ display: 'contents' }}><KpiTile label="Masraf" kpi={kpi(data.current.expense ?? '0.00', data.previous.expense ?? '0.00')} previousLabel={prevLabel} upIsGood={false} /></div>
               <div className="dj-kpi" role="listitem" data-size="lg">
                 <span className="dj-kpi-label">{data.isCurrentMonth ? 'Şu an kasada' : 'Ay sonu kalan'}</span>
                 <span className="dj-kpi-value"><Money value={data.current.closing} /></span>
@@ -256,6 +260,23 @@ function BookPage() {
         )
       ) : null}
     </>
+  );
+}
+
+/** Üst bilgi bandı: ne geldi, ne masraf yapıldı, masraf dışında ne çıktı (elden çıkış, transfer, avans…), net */
+function InfoBlock({ title, s, closing, closingLabel }: { title: string; s: Summary; closing?: string; closingLabel?: string }) {
+  const expense = s.expense ?? '0.00';
+  const otherOut = (Number(s.outflow) - Number(expense)).toFixed(2);
+  return (
+    <div className="dj-info-block">
+      <h2 className="dj-info-title">{title}</h2>
+      <dl>
+        <div><dt>Gelen</dt><dd><Money value={s.inflow} /></dd></div>
+        <div><dt>Masraf</dt><dd><Money value={expense} /></dd></div>
+        <div><dt>Diğer çıkış</dt><dd><Money value={otherOut} /></dd></div>
+        {closing !== undefined ? <div><dt>{closingLabel}</dt><dd><strong><Money value={closing} /></strong></dd></div> : <div><dt>Net</dt><dd><strong><Money value={s.net} sign /></strong></dd></div>}
+      </dl>
+    </div>
   );
 }
 

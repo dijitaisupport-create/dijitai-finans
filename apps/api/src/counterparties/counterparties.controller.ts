@@ -1,13 +1,13 @@
 import { Body, Controller, Get, NotFoundException, Param, Post, Put, Query } from '@nestjs/common';
 import { z } from 'zod';
-import { ageOpenItems, AgingResult, money, sumAging, todayInTz } from '@dijitai-finans/core';
+import { addMonths, ageOpenItems, AgingResult, money, sumAging, todayInTz } from '@dijitai-finans/core';
 import { normalizeName } from '@dijitai-finans/core/import';
 import { Prisma } from '../generated/prisma/client';
 import { PrismaService, Tx } from '../common/prisma.service';
 import { DomainError } from '../common/errors';
 import { fmtDate, isoDate, uuid } from '../common/validate';
 import { Auth, CenterStaff } from '../auth/decorators';
-import { AuthContext, scopeFilter } from '../auth/context';
+import { AuthContext, canSeeBusiness, scopeFilter } from '../auth/context';
 
 const KINDS = ['CUSTOMER', 'SUPPLIER', 'BOTH'] as const;
 const CounterpartyDto = z.object({
@@ -153,8 +153,8 @@ export class CounterpartiesController {
       if (!c) throw new NotFoundException({ message: 'Cari bulunamadı', code: 'NOT_FOUND' });
       const conds: Prisma.Sql[] = [scopeFilter(ctx.scope, 'l'), Prisma.sql`l."counterpartyId" = ${id}::uuid`, Prisma.sql`l.date <= ${asOf}::date`];
       if (q.businessId) conds.push(Prisma.sql`l."businessId" = ${q.businessId}::uuid`);
-      const rows = await tx.$queryRaw<{ journalId: string; date: Date; dueDate: Date | null; type: string; memo: string | null; kind: Side; businessId: string; amount: Prisma.Decimal; reversed: boolean; isReversal: boolean }[]>`
-        SELECT j.id AS "journalId", l.date, j."dueDate", j.type, j.memo, l.kind::text AS kind, l."businessId", l.amount,
+      const rows = await tx.$queryRaw<{ journalId: string; date: Date; dueDate: Date | null; type: string; memo: string | null; documentNo: string | null; waybillNo: string | null; kind: Side; businessId: string; amount: Prisma.Decimal; reversed: boolean; isReversal: boolean }[]>`
+        SELECT j.id AS "journalId", l.date, j."dueDate", j.type, j.memo, j."documentNo", j."waybillNo", l.kind::text AS kind, l."businessId", l.amount,
           (j."reversedById" IS NOT NULL) AS reversed, (j."reversalOfId" IS NOT NULL) AS "isReversal"
         FROM journal_line l JOIN journal j ON j."tenantId" = l."tenantId" AND j.id = l."journalId"
         WHERE ${Prisma.join(conds, ' AND ')}
@@ -163,9 +163,25 @@ export class CounterpartiesController {
       const statement = rows.map((r) => {
         const delta = r.kind === 'RECEIVABLE' ? r.amount : r.amount.neg();
         run[r.kind] = run[r.kind].plus(delta);
-        return { journalId: r.journalId, date: fmtDate(r.date), dueDate: fmtDate(r.dueDate), type: r.type, memo: r.memo, side: r.kind, businessId: r.businessId, increase: delta.gt(0) ? delta.toFixed(2) : null, decrease: delta.lt(0) ? delta.abs().toFixed(2) : null, balance: run[r.kind].toFixed(2), reversed: r.reversed, isReversal: r.isReversal };
+        return { journalId: r.journalId, date: fmtDate(r.date), dueDate: fmtDate(r.dueDate), type: r.type, memo: r.memo, documentNo: r.documentNo, waybillNo: r.waybillNo, side: r.kind, businessId: r.businessId, increase: delta.gt(0) ? delta.toFixed(2) : null, decrease: delta.lt(0) ? delta.abs().toFixed(2) : null, balance: run[r.kind].toFixed(2), reversed: r.reversed, isReversal: r.isReversal };
       });
       const lines = await openLines(tx, ctx, asOf, { counterpartyId: id, businessId: q.businessId });
+      // Bu ay ve geçen ay: alınan (borç doğan alış/fatura) ve ödenen; satış tarafında satılan ve tahsil edilen
+      const m = asOf.slice(0, 7);
+      const pm = addMonths(m, -1);
+      const sumBy = (side: Side, sign: 1 | -1, mm: string) =>
+        statement.filter((r) => r.side === side && r.date?.slice(0, 7) === mm).reduce((a, r) => a.plus(sign === 1 ? (r.increase ?? 0) : (r.decrease ?? 0)), new Prisma.Decimal(0)).toFixed(2);
+      const activity = {
+        month: m, previousMonth: pm,
+        purchased: { current: sumBy('PAYABLE', 1, m), previous: sumBy('PAYABLE', 1, pm) },
+        paid: { current: sumBy('PAYABLE', -1, m), previous: sumBy('PAYABLE', -1, pm) },
+        sold: { current: sumBy('RECEIVABLE', 1, m), previous: sumBy('RECEIVABLE', 1, pm) },
+        collected: { current: sumBy('RECEIVABLE', -1, m), previous: sumBy('RECEIVABLE', -1, pm) },
+      };
+      // Bu cariye bağlı e-Faturalar (alış ve satış)
+      const invoices = (await tx.eInvoice.findMany({ where: { counterpartyId: id, ...(q.businessId ? { businessId: q.businessId } : {}) }, orderBy: { issueDate: 'desc' }, take: 200 }))
+        .filter((i) => canSeeBusiness(ctx.scope, i.businessId))
+        .map((i) => ({ id: i.id, number: i.number, direction: i.direction, issueDate: fmtDate(i.issueDate), dueDate: fmtDate(i.dueDate), businessId: i.businessId, taxExclusive: i.taxExclusive.toFixed(2), payable: i.payable.toFixed(2), status: i.status, journalId: i.journalId, lines: Array.isArray(i.lines) ? (i.lines as { name?: string }[]).slice(0, 3).map((l) => l.name ?? '').filter(Boolean) : [] }));
       return {
         id: c.id,
         name: c.name,
@@ -176,6 +192,8 @@ export class CounterpartiesController {
         asOf,
         receivable: ageGrouped(lines.filter((l) => l.kind === 'RECEIVABLE'), asOf),
         payable: ageGrouped(lines.filter((l) => l.kind === 'PAYABLE'), asOf),
+        activity,
+        invoices,
         statement: statement.reverse().slice(0, 500),
       };
     });

@@ -297,6 +297,10 @@ model Employee {
   fullName      String
   title         String
   monthlySalary Decimal   @db.Decimal(18, 2)
+  /// Aylık net maaşın elden (kasadan) ödenen kısmı; kalanı resmî (bordrolu) ödenir
+  cashSalary    Decimal   @default(0) @db.Decimal(18, 2)
+  /// Aylık işveren SGK ve vergi maliyeti (elle girilir, tahmindir; ödeme masraf kartıyla kaydedilir)
+  sgkMonthly    Decimal?  @db.Decimal(18, 2)
   active        Boolean   @default(true)
   startDate     DateTime? @db.Date
   endDate       DateTime? @db.Date
@@ -332,6 +336,9 @@ model Journal {
   loanInstallmentId  String?       @db.Uuid
   /// Faturasız/belgesiz hareket (eksik belge listesine düşmez; kayıtla yazılır, değiştirilmez)
   invoiceless        Boolean       @default(false)
+  /// Fatura numarası ve irsaliye numarası (alış kayıtlarında)
+  documentNo         String?
+  waybillNo          String?
   transferId         String?       @db.Uuid
   importRowId        String?       @db.Uuid
   leaseId            String?       @db.Uuid

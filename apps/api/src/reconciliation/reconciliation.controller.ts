@@ -1,6 +1,7 @@
 import { Body, Controller, Get, NotFoundException, Param, Post } from '@nestjs/common';
 import { z } from 'zod';
 import * as core from '@dijitai-finans/core';
+import { Prisma } from '../generated/prisma/client';
 import { PrismaService, Tx } from '../common/prisma.service';
 import { DomainError } from '../common/errors';
 import { dateOf, fmtDate, isoDate, uuid } from '../common/validate';
@@ -117,6 +118,33 @@ export class ReconciliationController {
         const due = core.dueDateOf(c, p);
         if (due >= today || recorded.some((r) => r.recurringExpenseId === c.id && r.recurringPeriod === p)) continue;
         expenseChecks.push({ kind: 'EXPENSE_OVERDUE', title: `${c.name}: ${p} faturası girilmedi (vade ${due})`, amount: c.amount?.toFixed(2) ?? null, businessId: c.businessId, href: '/masraf-kartlari' });
+      }
+      // Yaklaşan fatura (3 gün içinde vadesi gelen, girilmemiş) ve önceki faturaya göre aşırı artış (%25+ ve 100 TL+)
+      const soon = core.addDays(today, 3);
+      for (const c of cards) {
+        if (!core.isDueInMonth(c, month)) continue;
+        const due = core.dueDateOf(c, month);
+        if (due >= today && due <= soon && !recorded.some((r) => r.recurringExpenseId === c.id && r.recurringPeriod === month)) {
+          expenseChecks.push({ kind: 'EXPENSE_DUE_SOON', title: `${c.name}: ${month} faturasının son günü ${due}`, amount: c.amount?.toFixed(2) ?? null, businessId: c.businessId, href: '/masraf-kartlari' });
+        }
+      }
+      const amounts = cards.length
+        ? await tx.$queryRaw<{ cardId: string; period: string; amount: Prisma.Decimal }[]>`
+            SELECT j."recurringExpenseId" AS "cardId", j."recurringPeriod" AS period,
+              (SELECT SUM(l.amount) FROM journal_line l WHERE l."journalId" = j.id AND l."tenantId" = j."tenantId" AND l.kind IN ('OPEX','COGS')) AS amount
+            FROM journal j WHERE j."recurringExpenseId" = ANY(${cards.map((c) => c.id)}::uuid[]) AND j."reversedById" IS NULL AND j."reversalOfId" IS NULL
+              AND j."recurringPeriod" <= ${month} ORDER BY j."recurringPeriod" DESC`
+        : [];
+      for (const c of cards) {
+        const h = amounts.filter((a) => a.cardId === c.id && a.amount);
+        const cur = h.find((a) => a.period === month);
+        const prevRec = h.find((a) => a.period < month);
+        if (!cur || !prevRec || core.money(prevRec.amount.toString()).isZero()) continue;
+        const diff = core.money(cur.amount.toString()).minus(prevRec.amount.toString());
+        const pct = diff.div(prevRec.amount.toString()).times(100);
+        if (pct.gte(25) && diff.gte(100)) {
+          expenseChecks.push({ kind: 'EXPENSE_PRICE_JUMP', title: `${c.name}: bu ayki fatura öncekine göre %${pct.toDecimalPlaces(0).toString()} yüksek (${prevRec.period}: ${core.money(prevRec.amount.toString()).toFixed(2)} TL)`, amount: core.money(cur.amount.toString()).toFixed(2), businessId: c.businessId, href: '/masraf-kartlari' });
+        }
       }
       // e-Fatura: 3 günden uzun süredir bekleyen
       const pendingInv = await tx.eInvoice.groupBy({ by: ['businessId'], where: { status: 'PENDING', createdAt: { lt: new Date(Date.now() - 3 * 86400000) } }, _count: { _all: true }, _sum: { payable: true } });

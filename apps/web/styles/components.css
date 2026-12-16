@@ -24,6 +24,12 @@
 .dj-field textarea { padding: var(--dj-space-2) var(--dj-space-3); min-height: 80px; }
 .dj-field[data-invalid='true'] input, .dj-field[data-invalid='true'] select { border-color: var(--dj-critical); }
 .dj-field .dj-hint { font-size: var(--dj-text-xs); color: var(--dj-text-muted); }
+.dj-field label { line-height: 1.45; }
+/* Filtre satırı: alanlar üstten hizalanır, açıklama metni girdiyi yukarı itmez. Etiketsiz düğme grupları girdiyle aynı hizaya iner. */
+.dj-filters > .row, .dj-filters > .dj-btn { margin-top: calc(var(--dj-text-sm) * 1.45 + var(--dj-space-1)); }
+/* Dosya seçici: düğme ve seçilen dosya adı kesilmeden okunur */
+.dj-field input[type='file'] { padding: 6px var(--dj-space-2); min-height: var(--dj-touch); line-height: 1.4; font-size: var(--dj-text-sm); }
+.dj-field input[type='file']::file-selector-button { font: inherit; font-weight: var(--dj-weight-medium); margin-right: var(--dj-space-2); padding: 6px var(--dj-space-3); border: 1px solid var(--dj-border-strong); border-radius: var(--dj-radius-sm); background: var(--dj-surface-2); color: var(--dj-text); cursor: pointer; }
 .dj-field .dj-error { font-size: var(--dj-text-sm); color: var(--dj-critical); }
 .dj-input-unit { display: flex; align-items: stretch; }
 .dj-input-unit input { border-top-right-radius: 0; border-bottom-right-radius: 0; text-align: right; }
@@ -74,7 +80,7 @@
 @keyframes dj-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .dj-spinner { animation: none; } }
 
-.dj-filters { display: flex; flex-wrap: wrap; gap: var(--dj-space-3); align-items: flex-end; background: var(--dj-surface-1); border: 1px solid var(--dj-border); border-radius: var(--dj-radius-md); padding: var(--dj-space-3) var(--dj-space-4); margin-bottom: var(--dj-space-4); }
+.dj-filters { display: flex; flex-wrap: wrap; gap: var(--dj-space-3); align-items: flex-start; background: var(--dj-surface-1); border: 1px solid var(--dj-border); border-radius: var(--dj-radius-md); padding: var(--dj-space-3) var(--dj-space-4); margin-bottom: var(--dj-space-4); }
 .dj-filters .dj-field { min-width: 170px; flex: 1 1 170px; max-width: 260px; }
 .dj-seg { display: inline-flex; border: 1px solid var(--dj-border-strong); border-radius: var(--dj-radius-sm); overflow: hidden; }
 .dj-seg button { font: inherit; font-size: var(--dj-text-sm); min-height: var(--dj-touch); padding: 0 var(--dj-space-3); border: 0; background: var(--dj-surface-1); color: var(--dj-text); cursor: pointer; }
@@ -233,3 +239,15 @@ html[data-saving] button[type='submit'], html[data-saving] .dj-btn[data-variant=
 .dj-entry-rows > li { display: grid; gap: var(--dj-space-2) var(--dj-space-3); grid-template-columns: repeat(auto-fill, minmax(min(100%, 180px), 1fr)); align-items: end; padding-bottom: var(--dj-space-3); border-bottom: 1px solid var(--dj-border); }
 .dj-entry-rows > li:last-child { border-bottom: 0; }
 .dj-entry-total { display: flex; justify-content: space-between; gap: var(--dj-space-3); font-variant-numeric: tabular-nums; margin-top: var(--dj-space-3); }
+/* Kasa defteri üst bilgi bandı: bugün ve bu ay */
+.dj-info-band { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: var(--dj-space-3); }
+.dj-info-block { background: var(--dj-surface-1); border: 1px solid var(--dj-border); border-left: 4px solid var(--dj-brand); border-radius: var(--dj-radius-md); padding: var(--dj-space-3) var(--dj-space-4); }
+.dj-info-title { font-size: var(--dj-text-sm); font-weight: var(--dj-weight-bold); margin: 0 0 var(--dj-space-2); color: var(--dj-text-secondary); }
+.dj-info-block dl { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--dj-space-2); margin: 0; }
+.dj-info-block dt { font-size: var(--dj-text-xs); color: var(--dj-text-muted); }
+.dj-info-block dd { margin: 0; font-variant-numeric: tabular-nums; font-weight: var(--dj-weight-medium); }
+@media (max-width: 480px) { .dj-info-block dl { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.dj-table tr.dj-row-total th { text-align: left; background: var(--dj-surface-2); }
+/* Metin görünümlü düğme (tablo içinde aç/kapa) */
+.dj-linkbtn { background: none; border: 0; padding: 4px 0; font: inherit; font-weight: var(--dj-weight-medium); color: var(--dj-link); cursor: pointer; text-align: left; min-height: 32px; }
+.dj-linkbtn:focus-visible { outline: 2px solid var(--dj-brand); outline-offset: 2px; border-radius: 4px; }

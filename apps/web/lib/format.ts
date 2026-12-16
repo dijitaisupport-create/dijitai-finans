@@ -41,5 +41,12 @@ export const ROLE_LABEL: Record<string, string> = { CENTER_ADMIN: 'Merkez yönet
 export const REVIEW_LABEL: Record<string, string> = {
   CASH_COUNT_DIFF: 'Kasa sayım farkı', INTERCO_UNVERIFIED: 'Doğrulanmamış grup içi transfer', IMPORT_ERRORS: 'Aktarım hatası', INTERCO_STOCK: 'İşletmeler arası sevk',
   POS_UNSETTLED: 'Bankaya geçmemiş POS', INTERCO_MISMATCH: 'Grup içi fark', SOURCE_STALE: 'Güncel olmayan kaynak',
-  RENT_OVERDUE: 'Geciken kira', RENT_NOT_ACCRUED: 'Tahakkuk edilmemiş kira', EXPENSE_OVERDUE: 'Girilmemiş masraf', EINVOICE_PENDING: 'Bekleyen e-Fatura', LOAN_OVERDUE: 'Geciken kredi taksiti',
+  RENT_OVERDUE: 'Geciken kira', RENT_NOT_ACCRUED: 'Tahakkuk edilmemiş kira', EXPENSE_OVERDUE: 'Girilmemiş masraf', EXPENSE_DUE_SOON: 'Yaklaşan fatura', EXPENSE_PRICE_JUMP: 'Aşırı fatura artışı', EINVOICE_PENDING: 'Bekleyen e-Fatura', LOAN_OVERDUE: 'Geciken kredi taksiti',
+};
+
+/** Masraf başlıkları (gider kaleminin başlığı; kasa defteri ve masraf raporları bu başlıklarla toplar) */
+export type ExpenseHead = 'BILL' | 'RENT' | 'PAYROLL' | 'SGK_TAX' | 'POS_FEE' | 'REPAIR' | 'SUPPLY' | 'OTHER';
+export const HEAD_LABEL: Record<ExpenseHead, string> = {
+  BILL: 'Faturalar (elektrik, su, doğalgaz, internet)', RENT: 'Ödenen kira', PAYROLL: 'Maaş', SGK_TAX: 'SGK ve vergi',
+  POS_FEE: 'POS ve banka komisyonu', REPAIR: 'Tadilat, bakım ve temizlik', SUPPLY: 'Malzeme ve maliyet', OTHER: 'Diğer masraflar',
 };

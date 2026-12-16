@@ -5,12 +5,13 @@ import { api } from '@/lib/api';
 import { useApi, useSubmit } from '@/lib/hooks';
 import { Alert, Button, Card, EmptyState, ErrorState, Field, Loading, PageHeader, ProcedureNote, StatusBadge } from '@/components/ui';
 import { useMeta } from '@/components/shell/meta';
+import { ExpenseHead, HEAD_LABEL } from '@/lib/format';
 
-type CashGroup = 'BILL' | 'RENT' | 'PAYROLL' | 'SUPPLY' | 'OTHER';
+type CashGroup = ExpenseHead;
 interface Cat { id: string; name: string; kind: 'OPEX' | 'COGS'; cashGroup: CashGroup; active: boolean }
 interface Source { id: string; name: string; active: boolean }
 /** Kasa defterinde giden paranın gruplandığı başlıklar */
-const CASH_GROUP: Record<CashGroup, string> = { BILL: 'Fatura (elektrik, su, doğalgaz, iletişim)', RENT: 'Ödenen kira', PAYROLL: 'Maaş', SUPPLY: 'Malzeme ve maliyet', OTHER: 'Diğer masraf' };
+const CASH_GROUP = HEAD_LABEL;
 interface Data { items: Cat[]; unlisted: { name: string; kind: 'OPEX' | 'COGS'; lineCount: number }[] }
 const KIND = { OPEX: 'Faaliyet gideri', COGS: 'Satılan ürün/hizmet maliyeti' } as const;
 
@@ -52,7 +53,7 @@ export default function ExpenseCategoriesPage() {
           <li>Hareket girerken kalem bu listeden seçilir; “Elektrik” ile “elektrik faturası” ayrı kalem olmaz.</li>
           <li>Kalem adı sonradan değiştirilmez, çünkü geçmiş raporlar bu adla durur. Kullanılmayan kalemi pasife alın.</li>
           <li>Yeni kalemi merkez yöneticisi ekler. Faaliyet gideri yönetimsel sonuçta giderlere, maliyet (SMM) satılan ürün/hizmet maliyetine yazılır.</li>
-          <li>Kasa defteri grubu, kasadan çıkan paranın hangi başlıkta görüneceğini belirler (fatura, kira, maaş, malzeme, diğer). Değiştirmek geçmiş kayıtları değiştirmez, yalnız gruplamayı değiştirir.</li>
+          <li>Masraf başlığı, giderin raporlarda ve kasa defterinde hangi başlıkta toplanacağını belirler (faturalar, kira, maaş, SGK ve vergi, POS komisyonu, tadilat ve temizlik, malzeme, diğer). Değiştirmek geçmiş kayıtları değiştirmez, yalnız toplamayı değiştirir.</li>
           <li>Gelir kaynakları, kasaya gelen paranın nereden geldiğini gösterir (otopark hasılatı, abonelik…).</li>
         </ul>
       </ProcedureNote>
@@ -94,14 +95,14 @@ export default function ExpenseCategoriesPage() {
                 {!rows.length ? <EmptyState title="Bu türde kalem yok" reason="Yukarıdan ekleyebilirsiniz." /> : (
                   <div className="dj-table-wrap">
                     <table className="dj-table">
-                      <thead><tr><th>Kalem</th><th>Kasa defteri grubu</th><th>Durum</th><th><span className="sr-only">İşlem</span></th></tr></thead>
+                      <thead><tr><th>Kalem</th><th>Masraf başlığı</th><th>Durum</th><th><span className="sr-only">İşlem</span></th></tr></thead>
                       <tbody>
                         {rows.map((c) => (
                           <tr key={c.id}>
                             <td>{c.name}</td>
                             <td>
                               {admin && c.name !== 'Personel maaşı' ? (
-                                <select aria-label={`${c.name} kasa defteri grubu`} value={c.cashGroup} disabled={regroup.busy} onChange={(e) => void regroup.run(c, e.target.value as CashGroup)}>
+                                <select aria-label={`${c.name} masraf başlığı`} value={c.cashGroup} disabled={regroup.busy} onChange={(e) => void regroup.run(c, e.target.value as CashGroup)}>
                                   {(Object.keys(CASH_GROUP) as CashGroup[]).map((g) => <option key={g} value={g}>{CASH_GROUP[g]}</option>)}
                                 </select>
                               ) : CASH_GROUP[c.cashGroup]}
