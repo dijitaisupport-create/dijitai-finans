@@ -12,6 +12,11 @@ export async function createApp(config: AppConfig): Promise<NestExpressApplicati
   app.disable('x-powered-by');
   app.use(helmet());
   app.use(cookieParser());
+  // Finansal yanıtlar tarayıcıda veya ara önbellekte saklanmaz (çevrimdışı finans verisi yok)
+  app.use((_req: unknown, res: { setHeader(k: string, v: string): void }, next: () => void) => {
+    res.setHeader('Cache-Control', 'private, no-store');
+    next();
+  });
   app.setGlobalPrefix('api');
   app.useBodyParser('json', { limit: '1mb' });
   return app;

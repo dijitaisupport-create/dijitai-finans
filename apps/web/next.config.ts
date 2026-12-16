@@ -21,6 +21,8 @@ const config: NextConfig = {
           { key: 'Referrer-Policy', value: 'same-origin' },
         ],
       },
+      // Servis çalışanı her zaman güncel alınır (yalnız telefon bildirimi; önbellek yok)
+      { source: '/sw.js', headers: [{ key: 'Cache-Control', value: 'no-cache, no-store, must-revalidate' }, { key: 'Service-Worker-Allowed', value: '/' }] },
     ];
   },
 };

@@ -116,3 +116,11 @@ Kaynak: kullanıcının yüklediği `docs/DIJITAI-KURUMSAL-TASARIM-STANDARDI-V1.
 - Cari ayrıntı: bu ay/geçen ay alınan-ödenen, güncel borç, sıradaki vade (FIFO), bağlı e-Fatura listesi. Ayrı "fatura" tablosu açılmadı; elle girilen vadeli giderler cari ekstresinde görünür.
 
 - 2026-12-16: Aynı istek iki oturumda geliştirildi; kullanıcı cihaz sürümünü (Ödenecekler, gider başlıkları, fiyat uyarısı) + bulut PWA'sını seçti. Fatura/irsaliye no journal üzerinde, kayıtla yazılır, değişmez.
+
+## 2026-12-16 — Paket 03 kararları
+- **Fatura fiyat analizi:** karşılaştırma tabanı aynı tedarikçi + aynı para biriminin son (en çok) üç faturasının medyanıdır; önce aynı firma, yoksa diğer firma (işaretli). Etkin birim fiyat = iskonto sonrası satır tutarı ÷ temel birim miktarı. Uyarı için hem yüzde eşiği hem en küçük parasal etki (varsayılan 100 ₺) gerekir; yalnız miktar artışı fiyat uyarısı değildir. Eşikler müşteri bazında, yalnız merkez yöneticisi değiştirir, değişiklik denetim kaydına yazılır.
+- **Bildirim mahremiyeti:** e-posta ve telefon bildirimi tutar, cari, kişi adı içermez ("Vadesi yaklaşan ödeme var" + bağlantı). Ayrıntı yalnız oturum açınca uygulama içinde görülür. Gerekçe: dış kanallar (e-posta sağlayıcısı, tarayıcı bildirim sunucuları) finansal veriyi taşımamalı.
+- **Kanal kapsamı:** e-posta yalnız yöneticiye bildirim ve yönetici özeti için; telefon bildirimi vade hatırlatması, yöneticiye bildirim, beklenen fatura ve özet için; günlük gecikme listesi yalnız uygulama içi.
+- **Test güvenliği:** üretim dışı ortamda taşıyıcı zorla `capture` (mesaj yalnız bellekte); üretimde `NOTIFY_TRANSPORT=live` ve kanal ayarı olmadan dış gönderim olmaz.
+- **Servis çalışanı:** yalnız telefon bildirimi için; `fetch` olayı dinlenmez, önbellek yok. API yanıtları `Cache-Control: private, no-store`.
+- **Bildirim sonlanması:** borç (FIFO ile) tamamen kapanınca veya masraf kartı kaydedilince bildirim "kapandı" olur, bekleyen dış teslimler iptal edilir. Kısmi ödemede hatırlatma kalan tutarla yapılır.

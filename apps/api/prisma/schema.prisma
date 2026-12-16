@@ -875,3 +875,70 @@ model ControlSetting {
 
   @@map("control_setting")
 }
+
+/// Uygulama içi bildirim; (müşteri, kullanıcı, dedupKey) tekildir
+model Notification {
+  id         String    @id @default(uuid()) @db.Uuid
+  tenantId   String    @db.Uuid
+  userId     String    @db.Uuid
+  kind       String
+  dedupKey   String
+  refKey     String?
+  severity   String    @default("info")
+  title      String
+  body       String
+  href       String?
+  businessId String?   @db.Uuid
+  amount     Decimal?  @db.Decimal(18, 2)
+  createdAt  DateTime  @default(now())
+  readAt     DateTime?
+  resolvedAt DateTime?
+  deliveries NotificationDelivery[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, userId, dedupKey])
+  @@map("notification")
+}
+
+model NotificationDelivery {
+  id             String       @id @default(uuid()) @db.Uuid
+  tenantId       String       @db.Uuid
+  notificationId String       @db.Uuid
+  channel        String
+  status         String       @default("PENDING")
+  attempts       Int          @default(0)
+  nextAttemptAt  DateTime     @default(now())
+  lastError      String?
+  sentAt         DateTime?
+  createdAt      DateTime     @default(now())
+  notification   Notification @relation(fields: [tenantId, notificationId], references: [tenantId, id])
+
+  @@unique([notificationId, channel])
+  @@map("notification_delivery")
+}
+
+model PushSubscription {
+  id        String   @id @default(uuid()) @db.Uuid
+  tenantId  String   @db.Uuid
+  userId    String   @db.Uuid
+  endpoint  String
+  p256dh    String
+  auth      String
+  createdAt DateTime @default(now())
+
+  @@unique([tenantId, endpoint])
+  @@map("push_subscription")
+}
+
+model NotificationRun {
+  tenantId   String    @db.Uuid
+  job        String
+  runDate    DateTime  @db.Date
+  startedAt  DateTime  @default(now())
+  finishedAt DateTime?
+  created    Int       @default(0)
+  error      String?
+
+  @@id([tenantId, job, runDate])
+  @@map("notification_run")
+}

@@ -8,6 +8,7 @@ import { ROLE_LABEL } from '@/lib/format';
 import { Button, ErrorState, Loading } from '@/components/ui';
 import { Meta, MetaContext, MetaReloadContext } from '@/components/shell/meta';
 import { Brandmark, ThemeSelect } from '@/components/brand';
+import { NotificationBell } from '@/components/shell/notifications';
 
 /**
  * Yan menü işe göre gruplanır. Aynı işin parçaları tek menü bağlantısında toplanır ve sayfanın üstünde sekme olarak
@@ -107,13 +108,15 @@ export default function CenterLayout({ children }: { children: React.ReactNode }
       <MetaReloadContext.Provider value={() => void meta.reload()}>
       <div className="topbar">
         <Brandmark width={88} />
-        <Button size="sm" onClick={() => setOpen((o) => !o)} aria-expanded={open} aria-controls="ana-menu">{open ? 'Menüyü kapat' : 'Menü'}</Button>
+        <span className="topbar-actions"><NotificationBell variant="top" />
+        <Button size="sm" onClick={() => setOpen((o) => !o)} aria-expanded={open} aria-controls="ana-menu">{open ? 'Menüyü kapat' : 'Menü'}</Button></span>
       </div>
       <div className="shell">
         <nav className="nav" id="ana-menu" data-open={open} aria-label="Ana menü">
           <div className="brand">
             <Brandmark width={96} />
             <small>{meta.data!.group?.name ?? 'Grup tanımlanmadı'}</small>
+            <NotificationBell />
           </div>
           {NAV.map((g) => {
             const items = g.items.filter((n) => !n.adminOnly || isAdmin);

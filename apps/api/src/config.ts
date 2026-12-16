@@ -14,6 +14,20 @@ const schema = z.object({
   ALLOW_TEST_LOGIN: z.enum(['true', 'false']).default('false'),
   MAX_UPLOAD_MB: z.coerce.number().default(10),
   APP_TIMEZONE: z.string().default('Europe/Istanbul'),
+  /** Bildirim zamanlayıcısı (günlük kontrol, yönetici özeti, teslim kuyruğu). Testte kapalı. */
+  NOTIFY_SCHEDULER: z.enum(['on', 'off']).default('off'),
+  NOTIFY_INTERVAL_MIN: z.coerce.number().int().min(1).max(120).default(15),
+  /** capture: hiçbir şey dışarı gönderilmez (geliştirme/test). live: yalnız üretimde, tanımlı kanallar gönderilir. */
+  NOTIFY_TRANSPORT: z.enum(['capture', 'live']).default('capture'),
+  /** E-posta (SMTP) — boşsa e-posta kanalı kapalı */
+  SMTP_URL: z.string().optional(),
+  MAIL_FROM: z.string().optional(),
+  /** Telefon bildirimi (Web Push, VAPID) — boşsa telefon bildirimi kapalı */
+  VAPID_PUBLIC_KEY: z.string().optional(),
+  VAPID_PRIVATE_KEY: z.string().optional(),
+  VAPID_SUBJECT: z.string().optional(),
+  /** Bildirim bağlantılarında kullanılacak adres (ör. https://finans.dijitai.tr) */
+  PUBLIC_URL: z.string().optional(),
 });
 
 export type AppConfig = z.infer<typeof schema>;
@@ -27,8 +41,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   if (c.NODE_ENV === 'production') {
     if (c.ALLOW_TEST_LOGIN === 'true') throw new Error('Üretimde test girişi açılamaz (ALLOW_TEST_LOGIN=true reddedildi)');
     if (c.COOKIE_SECURE !== 'true') throw new Error('Üretimde COOKIE_SECURE=true zorunlu');
+    if (c.NOTIFY_TRANSPORT === 'live' && c.VAPID_PUBLIC_KEY && !c.VAPID_PRIVATE_KEY) throw new Error('VAPID_PRIVATE_KEY eksik');
     if (/finans_owner|postgres:/.test(c.DATABASE_URL)) throw new Error('Uygulama sahip/süper kullanıcı rolüyle bağlanamaz; finans_app kullanın');
   }
+  // Test ve geliştirmede gerçek gönderim yapılmaz
+  if (c.NODE_ENV !== 'production') c.NOTIFY_TRANSPORT = 'capture';
   return c;
 }
 export const CONFIG = 'APP_CONFIG';
