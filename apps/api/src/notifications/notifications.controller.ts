@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, HttpCode, NotFoundException, Param, Post, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, NotFoundException, Param, Post, Put, Query } from '@nestjs/common';
 import { z } from 'zod';
 import { PrismaService } from '../common/prisma.service';
 import { DomainError } from '../common/errors';
@@ -14,6 +14,10 @@ const PushDto = z
     keys: z.object({ p256dh: z.string().min(10).max(300), auth: z.string().min(8).max(100) }),
   })
   .strip();
+const PrefDto = z
+  .object({ email: z.boolean(), push: z.boolean(), mutedKinds: z.array(z.enum(['DUE_REMINDER', 'OVERDUE', 'ESCALATION', 'EXPECTED_INVOICE', 'DIGEST'])).max(5) })
+  .strict();
+const DeliveryQuery = z.object({ durum: z.enum(['FAILED', 'PENDING', 'SENT', 'SKIPPED']).optional() }).strict();
 const RunDto = z.object({ digest: z.boolean().optional() }).strict();
 
 /**
@@ -68,6 +72,39 @@ export class NotificationsController {
     return this.db.tx(ctx, async (tx) => ({ updated: (await tx.notification.updateMany({ where: { userId: ctx.userId, readAt: null }, data: { readAt: new Date() } })).count }));
   }
 
+  /** Kendi bildirim tercihlerim (uygulama içi her zaman açık) */
+  @CenterStaff()
+  @Get('tercihler')
+  prefs(@Auth() ctx: AuthContext) {
+    return this.db.tx(ctx, async (tx) => {
+      const p = await tx.notificationPreference.findUnique({ where: { tenantId_userId: { tenantId: ctx.tenantId, userId: ctx.userId } } });
+      return { email: p?.email ?? true, push: p?.push ?? true, mutedKinds: p?.mutedKinds ?? [], updatedAt: p?.updatedAt.toISOString() ?? null };
+    });
+  }
+
+  @CenterStaff()
+  @Put('tercihler')
+  setPrefs(@Auth() ctx: AuthContext, @Body() body: unknown) {
+    const d = PrefDto.parse(body);
+    const muted = [...new Set(d.mutedKinds)];
+    return this.db.tx(ctx, async (tx) => {
+      await tx.notificationPreference.upsert({ where: { tenantId_userId: { tenantId: ctx.tenantId, userId: ctx.userId } }, create: { tenantId: ctx.tenantId, userId: ctx.userId, email: d.email, push: d.push, mutedKinds: muted }, update: { email: d.email, push: d.push, mutedKinds: muted, updatedAt: new Date() } });
+      await tx.auditLog.create({ data: { tenantId: ctx.tenantId, userId: ctx.userId, action: 'notification.preferences', entity: 'notification_preference', entityId: ctx.userId, data: { email: d.email, push: d.push, mutedKinds: muted } } });
+      return { ok: true };
+    });
+  }
+
+  /** Bildirim geçmişim (90 gün): her bildirimin kanal teslim durumlarıyla */
+  @CenterStaff()
+  @Get('gecmis')
+  history(@Auth() ctx: AuthContext) {
+    const since = new Date(Date.now() - 90 * 86400000);
+    return this.db.tx(ctx, async (tx) => {
+      const items = await tx.notification.findMany({ where: { userId: ctx.userId, createdAt: { gte: since } }, orderBy: { createdAt: 'desc' }, take: 200, include: { deliveries: { where: { channel: { not: 'IN_APP' } }, select: { channel: true, status: true, lastError: true, sentAt: true } } } });
+      return items.map((n) => ({ id: n.id, kind: n.kind, severity: n.severity, title: n.title, href: n.href, createdAt: n.createdAt.toISOString(), read: !!n.readAt, resolved: !!n.resolvedAt, deliveries: n.deliveries.map((d) => ({ channel: d.channel, status: d.status, lastError: d.lastError, sentAt: d.sentAt?.toISOString() ?? null })) }));
+    });
+  }
+
   /** Kanalların durumu ve telefon bildirimi için açık anahtar (gizli anahtar asla dönmez) */
   @CenterStaff()
   @Get('kanallar')
@@ -113,12 +150,15 @@ export class NotificationsController {
   /** Teslim kayıtları (yönetici) */
   @Roles('CENTER_ADMIN')
   @Get('teslimler')
-  deliveries(@Auth() ctx: AuthContext) {
+  deliveries(@Auth() ctx: AuthContext, @Query() raw: unknown) {
+    const q = DeliveryQuery.parse(raw ?? {});
     return this.db.tx(ctx, async (tx) => {
-      const rows = await tx.notificationDelivery.findMany({ where: { channel: { not: 'IN_APP' } }, orderBy: { createdAt: 'desc' }, take: 100, include: { notification: { select: { kind: true, title: true, userId: true } } } });
+      const counts = Object.fromEntries((await tx.notificationDelivery.groupBy({ by: ['status'], where: { channel: { not: 'IN_APP' } }, _count: true })).map((g) => [g.status, g._count]));
+      const rows = await tx.notificationDelivery.findMany({ where: { channel: { not: 'IN_APP' }, ...(q.durum ? { status: q.durum } : {}) }, orderBy: { createdAt: 'desc' }, take: 100, include: { notification: { select: { kind: true, title: true, userId: true } } } });
       const users = new Map((await tx.user.findMany({ select: { id: true, name: true } })).map((u) => [u.id, u.name]));
       const runs = await tx.notificationRun.findMany({ orderBy: [{ runDate: 'desc' }], take: 6 });
       return {
+        counts: { FAILED: counts.FAILED ?? 0, PENDING: counts.PENDING ?? 0, SENT: counts.SENT ?? 0, SKIPPED: counts.SKIPPED ?? 0 },
         channels: await this.svc.channelsAvailable(ctx.tenantId, tx),
         runs: runs.map((r) => ({ job: r.job, runDate: r.runDate.toISOString().slice(0, 10), finishedAt: r.finishedAt?.toISOString() ?? null, created: r.created, error: r.error })),
         items: rows.map((r) => ({ id: r.id, channel: r.channel, status: r.status, attempts: r.attempts, lastError: r.lastError, sentAt: r.sentAt?.toISOString() ?? null, nextAttemptAt: r.nextAttemptAt.toISOString(), createdAt: r.createdAt.toISOString(), kind: r.notification.kind, title: r.notification.title, user: users.get(r.notification.userId) ?? '—' })),

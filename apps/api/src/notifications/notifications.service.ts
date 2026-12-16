@@ -267,6 +267,7 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
     const ch = await this.channelsAvailable(tenantId);
     return this.db.tx({ tenantId }, async (tx) => {
       const subs = new Set((await tx.pushSubscription.findMany({ select: { userId: true } })).map((x) => x.userId));
+      const prefs = new Map((await tx.notificationPreference.findMany()).map((p) => [p.userId, p]));
       let n = 0;
       for (const d of drafts) {
         const rows = await tx.$queryRaw<{ id: string }[]>`
@@ -275,17 +276,25 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
           ON CONFLICT ("tenantId", "userId", "dedupKey") DO NOTHING RETURNING id`;
         if (!rows.length) continue;
         n++;
-        await this.openDeliveries(tx, tenantId, rows[0].id, d.kind, d.userId, s, ch, subs);
+        await this.openDeliveries(tx, tenantId, rows[0].id, d.kind, d.userId, s, ch, subs, prefs.get(d.userId));
       }
       return n;
     });
   }
 
-  private async openDeliveries(tx: Tx, tenantId: string, id: string, kind: NotificationKind, userId: string, s: Pick<ControlSettings, 'emailEnabled' | 'pushEnabled'>, ch: { email: boolean; push: boolean }, subs: Set<string>) {
+  private async openDeliveries(tx: Tx, tenantId: string, id: string, kind: NotificationKind, userId: string, s: Pick<ControlSettings, 'emailEnabled' | 'pushEnabled'>, ch: { email: boolean; push: boolean }, subs: Set<string>, pref?: { email: boolean; push: boolean; mutedKinds: string[] }) {
     const rows: Prisma.NotificationDeliveryCreateManyInput[] = [{ tenantId, notificationId: id, channel: 'IN_APP', status: 'SENT', sentAt: new Date() }];
-    if (s.emailEnabled && EXTERNAL.EMAIL.includes(kind)) rows.push(ch.email ? { tenantId, notificationId: id, channel: 'EMAIL' } : { tenantId, notificationId: id, channel: 'EMAIL', status: 'SKIPPED', lastError: 'E-posta gönderim hizmeti tanımlı değil' });
+    // Kullanıcı tercihi: kanal veya tür kapalıysa dış teslim açılmaz, nedeni kayda geçer (deneme bildirimi tercihten etkilenmez)
+    const muted = kind !== 'TEST' && !!pref?.mutedKinds.includes(kind);
+    const userOff = (c: 'email' | 'push') => kind !== 'TEST' && pref && !pref[c] ? `Kullanıcı tercihi: ${c === 'email' ? 'e-posta' : 'telefon bildirimi'} kapalı` : muted ? 'Kullanıcı tercihi: bu bildirim türü dış kanallarda kapalı' : null;
+    if (s.emailEnabled && EXTERNAL.EMAIL.includes(kind)) {
+      const off = userOff('email');
+      rows.push(off ? { tenantId, notificationId: id, channel: 'EMAIL', status: 'SKIPPED', lastError: off } : ch.email ? { tenantId, notificationId: id, channel: 'EMAIL' } : { tenantId, notificationId: id, channel: 'EMAIL', status: 'SKIPPED', lastError: 'E-posta gönderim hizmeti tanımlı değil' });
+    }
     if (s.pushEnabled && EXTERNAL.PUSH.includes(kind)) {
-      if (!ch.push) rows.push({ tenantId, notificationId: id, channel: 'PUSH', status: 'SKIPPED', lastError: 'Telefon bildirimi hizmeti tanımlı değil' });
+      const off = userOff('push');
+      if (off) rows.push({ tenantId, notificationId: id, channel: 'PUSH', status: 'SKIPPED', lastError: off });
+      else if (!ch.push) rows.push({ tenantId, notificationId: id, channel: 'PUSH', status: 'SKIPPED', lastError: 'Telefon bildirimi hizmeti tanımlı değil' });
       else if (!subs.has(userId)) rows.push({ tenantId, notificationId: id, channel: 'PUSH', status: 'SKIPPED', lastError: 'Kullanıcı telefon bildirimine izin vermedi' });
       else rows.push({ tenantId, notificationId: id, channel: 'PUSH' });
     }

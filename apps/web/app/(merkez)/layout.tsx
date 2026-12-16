@@ -77,7 +77,10 @@ const NAV: { group: string; collapsible?: boolean; items: NavItem[] }[] = [
       { href: '/sube-ayarlari', label: 'Şube ayarları ve QR giriş' },
     ] },
     { href: '/gider-kalemleri', label: 'Gider kalemleri' },
-    { href: '/kontrol-ayarlari', label: 'Kontrol ve bildirim ayarları' },
+    { href: '/kontrol-ayarlari', label: 'Kontrol ve bildirim ayarları', tabs: [
+      { href: '/kontrol-ayarlari', label: 'Kontrol ayarları' },
+      { href: '/bildirimler', label: 'Bildirim merkezi' },
+    ] },
     { href: '/entegrasyonlar', label: 'Entegrasyonlar', tabs: [
       { href: '/entegrasyonlar', label: 'Entegrasyon merkezi' },
       { href: '/aktarim', label: 'Veri aktarımı' },

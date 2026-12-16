@@ -951,6 +951,19 @@ model NotificationDelivery {
   @@map("notification_delivery")
 }
 
+/// Kullanıcının bildirim tercihleri (Paket 05). Uygulama içi her zaman açık; tercih yalnız dış kanalları sınırlar.
+model NotificationPreference {
+  tenantId   String   @db.Uuid
+  userId     String   @db.Uuid
+  email      Boolean  @default(true)
+  push       Boolean  @default(true)
+  mutedKinds String[] @default([])
+  updatedAt  DateTime @default(now())
+
+  @@id([tenantId, userId])
+  @@map("notification_preference")
+}
+
 model PushSubscription {
   id        String   @id @default(uuid()) @db.Uuid
   tenantId  String   @db.Uuid

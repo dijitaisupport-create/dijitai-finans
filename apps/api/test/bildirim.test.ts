@@ -145,4 +145,38 @@ describe('Bildirim merkezi', () => {
     expect(((await o.get('/api/bildirimler?durum=tumu')).body.items as N[]).some((n) => n.id === id)).toBe(false);
     expect((await o.post(`/api/bildirimler/${id}/okundu`)).status).toBe(404);
   });
+
+  it('kullanıcı tercihleri: kapalı kanal ve tür dışarı gönderilmez (uygulama içi kalır), deneme etkilenmez; geçmiş ve teslim filtresi', async () => {
+    const t = await freshTenant('bildirim-tercih');
+    const y = await login(app, `yonetici@${t.slug}.test`);
+    const p = await login(app, `patron@${t.slug}.test`);
+    const svc = app.get(NotificationsService);
+    const settings = { unitPricePct: 15, totalPct: 30, estimatePct: 20, minEffect: 100, digestHour: 9, reminderDays: [7, 3, 1, 0], escalateDays: 3, emailEnabled: true, pushEnabled: true };
+    expect((await y.put('/api/kontrol-ayarlari').send(settings)).status).toBe(200);
+    expect((await y.post('/api/bildirimler/telefon-abonelik').send({ endpoint: `https://push.example.test/${key()}`, keys: { p256dh: 'BPk1234567890abcdef', auth: 'auth123456' } })).status).toBe(201);
+    expect((await y.get('/api/bildirimler/tercihler')).body).toMatchObject({ email: true, push: true, mutedKinds: [] });
+    expect((await y.put('/api/bildirimler/tercihler').send({ email: false, push: true, mutedKinds: ['TEST'] })).status).toBe(400);
+    expect((await y.put('/api/bildirimler/tercihler').send({ email: false, push: true, mutedKinds: ['DIGEST'] })).status).toBe(200);
+    expect((await p.get('/api/bildirimler/tercihler')).status).toBe(403);
+
+    const before = svc.captured.length;
+    await y.post('/api/bildirimler/calistir').send({ digest: true });
+    const hist = (await y.get('/api/bildirimler/gecmis')).body as { kind: string; deliveries: { channel: string; status: string; lastError: string | null }[] }[];
+    const digest = hist.find((n) => n.kind === 'DIGEST');
+    expect(digest).toBeTruthy();
+    // Özet uygulama içinde var; e-posta kanal tercihiyle, telefon tür tercihiyle gönderilmedi
+    expect(digest!.deliveries.find((d) => d.channel === 'EMAIL')).toMatchObject({ status: 'SKIPPED', lastError: 'Kullanıcı tercihi: e-posta kapalı' });
+    expect(digest!.deliveries.find((d) => d.channel === 'PUSH')).toMatchObject({ status: 'SKIPPED', lastError: 'Kullanıcı tercihi: bu bildirim türü dış kanallarda kapalı' });
+    expect(svc.captured.slice(before).length).toBe(0);
+    // Deneme bildirimi tercihten etkilenmez ve yalnız çağırana gider
+    const d = await y.post('/api/bildirimler/deneme');
+    expect(d.body.sent).toBe(2);
+    const sent = svc.captured.slice(before);
+    expect(sent.every((m) => m.to.includes('push.example.test') || m.to === `yonetici@${t.slug}.test`)).toBe(true);
+    const log = (await y.get('/api/bildirimler/teslimler?durum=SKIPPED')).body;
+    expect(log.items.every((x: { status: string }) => x.status === 'SKIPPED')).toBe(true);
+    expect(log.counts.SKIPPED).toBeGreaterThanOrEqual(2);
+    expect(log.counts.SENT).toBeGreaterThanOrEqual(2);
+    expect((await y.get('/api/bildirimler/teslimler?durum=YANLIS')).status).toBe(400);
+  });
 });

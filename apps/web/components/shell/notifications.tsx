@@ -82,6 +82,7 @@ function NotificationDialog({ onClose }: { onClose: () => void }) {
       <div className="dj-notif-bar">
         <label className="dj-notif-toggle"><input type="checkbox" checked={all} onChange={(e) => setAll(e.target.checked)} /> Kapananları da göster</label>
         {d.data?.unread ? <Button size="sm" onClick={() => void markAll.run()} busy={markAll.busy}>Tümünü okundu say</Button> : null}
+        <Link href="/bildirimler" onClick={onClose}>Tercihler ve geçmiş</Link>
       </div>
       {d.error ? <ErrorState error={d.error} onRetry={d.reload} /> : !d.data ? <Loading /> : !d.data.items.length ? (
         <EmptyState title="Bildirim yok" reason="Vadesi yaklaşan veya geçen ödeme, gelmeyen fatura ya da yönetici özeti olduğunda burada görünür." />
