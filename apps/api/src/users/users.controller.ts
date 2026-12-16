@@ -8,7 +8,7 @@ import { AuthContext } from '../auth/context';
 import { hashPassword } from '../auth/password';
 
 const ScopeEntry = z.object({ businessId: uuid.optional(), branchId: uuid.optional() }).refine((v) => v.businessId || v.branchId, 'İşletme veya şube seçin');
-const PermissionEnum = z.enum(['approve', 'payroll', 'import', 'period_close', 'manage_users', 'documents', 'informal_cash']);
+const PermissionEnum = z.enum(['approve', 'payroll', 'import', 'period_close', 'manage_users', 'documents', 'informal_cash', 'partners']);
 const CreateDto = z.object({
   email: z.string().email(),
   name: z.string().trim().min(2).max(80),

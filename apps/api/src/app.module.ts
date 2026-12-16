@@ -10,6 +10,7 @@ import { AiDataService } from './ai/ai-data.service';
 import { AiFindingsService } from './ai/findings.service';
 import { AiAssistantService } from './ai/assistant.service';
 import { AiGatewayService } from './ai/gateway.service';
+import { PartnersController } from './partners/partners.controller';
 import { ControlSettingsController } from './settings/control-settings.controller';
 import { DynamicModule, Module } from '@nestjs/common';
 import { APP_FILTER, APP_GUARD } from '@nestjs/core';
@@ -67,7 +68,7 @@ export class AppModule {
     return {
       module: AppModule,
       controllers: [HealthController, AuthController, OrgController, AccountsController, TransactionsController, TransfersController, ReconciliationController, PeriodsController, StockController, UsersController, ReportsController, SummaryController, ImportsController, SetupController,
-    GoLiveController, CounterpartiesController, ExpensesController, EInvoicesController, LeasesController, EmployeesController, DocumentsController, ForecastController, LoansController, BudgetController, ProfitabilityController, DayEndController, IntercoController, CorrectionsController, BriefController, CashBookController, BillsController, ControlSettingsController, NotificationsController, PayrollController, ReceiptsController, IntegrationSettingsController, BranchPanelController, BranchCenterController, IntegrationsController, OpsController, UatController, AiController],
+    GoLiveController, CounterpartiesController, ExpensesController, EInvoicesController, LeasesController, EmployeesController, DocumentsController, ForecastController, LoansController, BudgetController, ProfitabilityController, DayEndController, IntercoController, CorrectionsController, BriefController, CashBookController, BillsController, ControlSettingsController, NotificationsController, PayrollController, ReceiptsController, IntegrationSettingsController, BranchPanelController, BranchCenterController, IntegrationsController, OpsController, UatController, AiController, PartnersController],
       providers: [
         { provide: CONFIG, useValue: config },
         PrismaService,

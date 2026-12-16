@@ -140,6 +140,7 @@ export class TransactionsController {
       if (!j) throw new NotFoundException({ message: 'Kayıt bulunamadı', code: 'NOT_FOUND' });
       if (!j.lines.every((l) => inScope(ctx.scope, l.businessId, l.branchId))) throw new ForbiddenException({ message: 'Bu kaydı görme yetkiniz yok', code: 'OUT_OF_SCOPE' });
       const accounts = await tx.moneyAccount.findMany({ where: { id: { in: j.lines.map((l) => l.moneyAccountId).filter(Boolean) as string[] } } });
+      if (j.partnerId && !hasPermission(ctx, 'partners')) throw new ForbiddenException({ message: 'Ortak hareketinin ayrıntısı "Ortaklar ve sermaye" izni gerektirir', code: 'PERMISSION_REQUIRED', details: { permission: 'partners' } });
       if (accounts.some((a) => a.informal) && !canSeeInformal(ctx)) throw new ForbiddenException({ message: 'Belgesiz kasa kaydı "Belgesiz kasalar" izni gerektirir', code: 'PERMISSION_REQUIRED', details: { permission: 'informal_cash' } });
       const importRow = j.importRowId ? await tx.importRow.findUnique({ where: { id: j.importRowId }, include: { batch: { select: { id: true, fileName: true, fileSha256: true, sourceLabel: true, createdAt: true } } } }) : null;
       const transfer = j.transferId ? await tx.transfer.findUnique({ where: { id: j.transferId } }) : null;

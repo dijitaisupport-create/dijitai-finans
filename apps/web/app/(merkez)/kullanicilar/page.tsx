@@ -7,7 +7,7 @@ import { Alert, Button, Card, Dialog, EmptyState, ErrorState, Field, Loading, Pa
 import { bizName, branchName, useMeta } from '@/components/shell/meta';
 
 type Role = 'CENTER_ADMIN' | 'FINANCE_STAFF' | 'OWNER' | 'BRANCH_STAFF';
-type Perm = 'approve' | 'payroll' | 'import' | 'period_close' | 'manage_users' | 'documents' | 'informal_cash';
+type Perm = 'approve' | 'payroll' | 'import' | 'period_close' | 'manage_users' | 'documents' | 'informal_cash' | 'partners';
 interface User { id: string; name: string; email: string; role: Role; status: 'ACTIVE' | 'DISABLED'; permissions: Perm[]; scopes: { businessId: string | null; branchId: string | null }[] }
 
 const PERMS: { id: Perm; label: string; hint: string }[] = [
@@ -17,6 +17,7 @@ const PERMS: { id: Perm; label: string; hint: string }[] = [
   { id: 'payroll', label: 'Bordro', hint: 'Maaş tutarlarını görme, personel kartı, maaş ödemesi' },
   { id: 'period_close', label: 'Dönem kapanışı', hint: 'Ayı kilitleme' },
   { id: 'informal_cash', label: 'Belgesiz kasalar', hint: 'Faturasız nakit kasalarının defteri, hareketleri ve kayıt girişi' },
+  { id: 'partners', label: 'Ortaklar ve sermaye', hint: 'Ortak kartları, sermaye, ortak cari ve kâr dağıtımı' },
 ];
 const PERM_LABEL = Object.fromEntries(PERMS.map((p) => [p.id, p.label])) as Record<Perm, string>;
 

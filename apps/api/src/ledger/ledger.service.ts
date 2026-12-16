@@ -39,6 +39,8 @@ export interface PostMeta {
   waybillNo?: string | null;
   /** Belgenin karşı tarafı (peşin alışta borç satırı olmasa da). Verilmezse counterpartyId */
   partyId?: string | null;
+  /** Ortak (sermaye, ortak cari, kâr dağıtımı kayıtlarında zorunlu) */
+  partnerId?: string | null;
   /** Kapsam kontrolünü sistem işlemleri için atla (ör. seed) */
   system?: boolean;
 }
@@ -144,6 +146,7 @@ export class LedgerService {
         documentNo,
         counterpartyId: partyId,
         waybillNo: meta.waybillNo ?? null,
+        partnerId: meta.partnerId ?? null,
         createdById: ctx.userId || null,
       },
       select: { id: true },
@@ -229,6 +232,7 @@ export class LedgerService {
     for (const l of j.lines) {
       if (!inScope(ctx.scope, l.businessId, l.branchId)) throw new ForbiddenException({ message: 'Bu kaydı düzeltme yetkiniz yok', code: 'OUT_OF_SCOPE' });
     }
+    if (j.partnerId && !ctx.permissions?.includes('partners')) throw new ForbiddenException({ message: 'Ortak hareketini düzeltmek "Ortaklar ve sermaye" izni gerektirir', code: 'PERMISSION_REQUIRED', details: { permission: 'partners' } });
     if (j.reversalOfId) throw new DomainError('Ters kayıt yeniden ters çevrilemez; yeni kayıt girin', 'ALREADY_REVERSAL');
     if (j.reversedById) throw new DomainError('Bu kayıt zaten ters çevrilmiş', 'ALREADY_REVERSED');
     if (!reason || reason.trim().length < 5) throw new DomainError('Düzeltme gerekçesi en az 5 karakter olmalı', 'REASON_REQUIRED');
@@ -252,7 +256,7 @@ export class LedgerService {
       rdate,
     );
     const allocation = (j.lines.find((l) => l.allocation)?.allocation as 'CENTER' | 'UNALLOCATED' | undefined) ?? 'CENTER';
-    const r = await this.post(tx, ctx, draft, { idempotencyKey: `reversal:${j.id}`, memo: `Ters kayıt: ${reason.trim()}`, allocation, transferId: j.transferId, reversalOfId: j.id, correctionReason: reason.trim(), invoiceless: j.invoiceless, documentNo: j.documentNo, waybillNo: j.waybillNo, partyId: j.counterpartyId });
+    const r = await this.post(tx, ctx, draft, { idempotencyKey: `reversal:${j.id}`, memo: `Ters kayıt: ${reason.trim()}`, allocation, transferId: j.transferId, reversalOfId: j.id, correctionReason: reason.trim(), invoiceless: j.invoiceless, documentNo: j.documentNo, waybillNo: j.waybillNo, partyId: j.counterpartyId, partnerId: j.partnerId });
     await tx.journal.update({ where: { id: j.id }, data: { reversedById: r.id } });
     await tx.auditLog.create({ data: { tenantId: ctx.tenantId, userId: ctx.userId, action: 'journal.reverse', entity: 'journal', entityId: j.id, data: { reason: reason.trim(), reversalId: r.id } } });
     return { id: r.id };
