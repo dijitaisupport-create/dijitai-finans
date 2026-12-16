@@ -26,6 +26,15 @@ describe('Başa baş', () => {
     expect(breakEven({ netRevenue: '100', variableCosts: '0', fixedCosts: '50', days: 30, salesDays: 1, costsComplete: false }).status).toBe('provisional');
     expect(breakEven({ netRevenue: '0', variableCosts: '0', fixedCosts: '50', days: 30, salesDays: 0, costsComplete: true }).breakEvenRevenue).toBeNull();
     expect(breakEven({ netRevenue: '100', variableCosts: '120', fixedCosts: '50', days: 30, salesDays: 3, costsComplete: true }).status).toBe('not_computable');
+    // Katkı tam sıfır: hedef yok; sabit gider yok: yanıltıcı sıfır hedef üretilmez
+    const zero = breakEven({ netRevenue: '100', variableCosts: '100', fixedCosts: '50', days: 30, salesDays: 3, costsComplete: true });
+    expect([zero.status, zero.dailyTarget, zero.monthlyTarget]).toEqual(['not_computable', null, null]);
+    const noFixed = breakEven({ netRevenue: '100', variableCosts: '40', fixedCosts: '0', days: 30, salesDays: 3, costsComplete: true });
+    expect([noFixed.status, noFixed.dailyTarget, noFixed.contribution]).toEqual(['not_computable', null, '60.00']);
+  });
+  it('günlük hedef gerçek çalışma gününe göre (satış günü); satış günü yoksa takvim günü', () => {
+    const r = breakEven({ netRevenue: '100000', variableCosts: '40000', fixedCosts: '45000', days: 30, salesDays: 25, costsComplete: true });
+    expect(r).toMatchObject({ monthlyTarget: '75000.00', dailyTarget: '3000.00', workingDays: 25, workingDaysBasis: 'sales_days' });
   });
 });
 

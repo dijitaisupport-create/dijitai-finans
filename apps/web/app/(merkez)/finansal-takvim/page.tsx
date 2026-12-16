@@ -4,7 +4,6 @@ import { useApi } from '@/lib/hooks';
 import { CAL_TYPE, date, monthName } from '@/lib/format';
 import { Alert, Card, EmptyState, ErrorState, Field, Loading, Money, PageHeader, ProcedureNote, Segmented, SelectOptions, StatusBadge } from '@/components/ui';
 import { useMeta } from '@/components/shell/meta';
-import { PlanStatusCard } from '@/components/plan/status';
 
 type View = 'day' | 'week' | 'month';
 interface Period { key: string; from: string; to: string; opening: string; inflow: string; outflow: string; closing: string; firmClosing: string; lowestClosing: string; gapDays: number; byType: Record<string, string> }
@@ -38,7 +37,6 @@ export default function FinancialCalendarPage() {
         <Segmented label="Görünüm" value={view} onChange={setView} options={(['day', 'week', 'month'] as View[]).map((v) => ({ value: v, label: VIEW_LABEL[v] }))} />
       </form>
       <div className="stack">
-        <PlanStatusCard businessId={businessId || undefined} />
         {cal.loading && !cal.data ? <Loading /> : cal.error ? <ErrorState error={cal.error} onRetry={cal.reload} /> : cal.data ? (
           <>
             {cal.data.firstGapDate

@@ -157,10 +157,13 @@ export class PlanningController {
       const base = { ...baseInfo.base, ...(p.base ?? {}) };
       return this.plan.simulate(base, { ...p, months: p.months ?? dto.months });
     };
+    const baseline = this.plan.simulate(baseInfo.base, { months: dto.months });
+    // Mevcut duruma göre fark sunucuda kesin ondalıkla hesaplanır
+    const vs = (r: ReturnType<typeof run>) => ({ result: core.money(r.totals.result).minus(baseline.totals.result).toFixed(2), endCash: core.money(r.totals.endCash).minus(baseline.totals.endCash).toFixed(2) });
     return {
       base: baseInfo,
       months: dto.months,
-      results: [{ id: null, name: 'Mevcut durum', baseline: true, ...this.plan.simulate(baseInfo.base, { months: dto.months }) }, ...list.map((s) => ({ id: s.id, name: s.name, baseline: false, params: s.params, ...run(s.params) }))],
+      results: [{ id: null, name: 'Mevcut durum', baseline: true, ...baseline, vsBaseline: null }, ...list.map((s) => { const r = run(s.params); return { id: s.id, name: s.name, baseline: false, params: s.params, ...r, vsBaseline: vs(r) }; })],
       note: 'Simülasyon gerçek finansal kayıtları değiştirmez. Taban son 3 tamamlanmış ayın ortalamasıdır; KDV hariç, tahakkuk esaslı.',
     };
   }

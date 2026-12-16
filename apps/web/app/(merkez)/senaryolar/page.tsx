@@ -13,7 +13,7 @@ interface Params {
 }
 interface Scenario { id: string; name: string; businessId: string | null; params: Params; updatedAt: string }
 interface Base { period: { from: string; to: string; monthsWithSales: number }; base: Record<'revenue' | 'variableCosts' | 'salaries' | 'rent' | 'otherFixed' | 'openingCash', string>; salarySeparated: boolean; costsComplete: boolean; notes: string[] }
-interface Result { id: string | null; name: string; baseline: boolean; months: { month: number; revenue: string; result: string; closingCash: string }[]; totals: { revenue: string; result: string; endCash: string; lowestCash: string; lowestMonth: number } }
+interface Result { id: string | null; name: string; baseline: boolean; months: { month: number; revenue: string; result: string; closingCash: string }[]; totals: { revenue: string; result: string; endCash: string; lowestCash: string; lowestMonth: number }; vsBaseline: { result: string; endCash: string } | null }
 interface Sim { base: Base; months: number; results: Result[]; note: string }
 
 const EMPTY = { name: '', salary: '', rent: '', sales: '', price: '', investment: '', nbRevenue: '', nbFixed: '', nbStart: '1', nbInvest: '', cbRevenue: '', cbVariable: '', cbFixed: '', cbFrom: '1' };
@@ -137,11 +137,14 @@ export default function ScenariosPage() {
           <Card title="Karşılaştırma (12 ay)" subtitle={sim.note}>
             <div className="dj-table-wrap">
               <table className="dj-table">
-                <thead><tr><th>Senaryo</th><th className="num">Toplam satış</th><th className="num">Toplam sonuç</th><th className="num">12. ay sonu nakit</th><th className="num">En düşük nakit</th><th>Durum</th></tr></thead>
+                <thead><tr><th>Senaryo</th><th className="num">Toplam satış</th><th className="num">Toplam sonuç</th><th className="num">Mevcut duruma göre sonuç</th><th className="num">{sim.months}. ay sonu nakit</th><th className="num">Mevcut duruma göre nakit</th><th className="num">En düşük nakit</th><th>Durum</th></tr></thead>
                 <tbody>
                   {sim.results.map((r, i) => (
                     <tr key={`${r.id ?? 'd'}${i}`} className={r.baseline ? 'dj-row-total' : undefined}>
-                      <td>{r.name}</td><td className="num"><Money value={r.totals.revenue} /></td><td className="num"><Money value={r.totals.result} sign /></td><td className="num"><Money value={r.totals.endCash} /></td>
+                      <td>{r.name}</td><td className="num"><Money value={r.totals.revenue} /></td><td className="num"><Money value={r.totals.result} sign /></td>
+                      <td className="num">{r.baseline ? <span className="muted">Karşılaştırma tabanı</span> : <Money value={r.vsBaseline?.result ?? '0'} sign />}</td>
+                      <td className="num"><Money value={r.totals.endCash} /></td>
+                      <td className="num">{r.baseline ? <span className="muted">—</span> : <Money value={r.vsBaseline?.endCash ?? '0'} sign />}</td>
                       <td className="num"><Money value={r.totals.lowestCash} /> <span className="muted dj-small">({r.totals.lowestMonth}. ay)</span></td>
                       <td>{Number(r.totals.lowestCash) < 0 ? <StatusBadge tone="critical">Nakit açığı</StatusBadge> : <StatusBadge tone="good">Nakit yeterli</StatusBadge>}</td>
                     </tr>

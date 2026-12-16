@@ -56,26 +56,33 @@ export interface BreakEvenResult {
   breakEvenRevenue: string | null;
   /** Başa baş cirosuna göre fark: + üstünde, − altında */
   marginOfSafety: string | null;
+  /** Günlük hedef = dönem hedefi ÷ çalışma günü (dönemde satış yapılan gün; yoksa takvim günü) */
   dailyTarget: string | null;
+  /** Dönem (ay) hedefi = başa baş cirosu */
   monthlyTarget: string | null;
+  workingDays: number | null;
+  workingDaysBasis: 'sales_days' | 'calendar_days' | null;
 }
 
 /**
  * Katkı payı = net satış − değişken giderler. Katkı oranı = katkı / net satış. Başa baş cirosu = sabit giderler / katkı oranı.
- * Günlük hedef = başa baş cirosu / takvim günü (aylık hedef 30 güne göre değil, dönemin gün sayısına göre ölçeklenir).
- * Satış yoksa veya katkı payı sıfır/eksiyse başa baş hesaplanmaz. Maliyet eksikse sonuç "geçici"dir.
+ * Dönem hedefi = başa baş cirosu. Günlük hedef = dönem hedefi ÷ gerçek çalışma günü (dönemde satış yapılan gün sayısı;
+ * satış günü yoksa takvim günü). Satış yoksa, katkı payı sıfır/eksiyse veya sabit gider kaydı yoksa hedef üretilmez.
+ * Maliyet eksikse sonuç "geçici"dir.
  */
 export function breakEven(i: BreakEvenInput): BreakEvenResult {
   const rev = money(i.netRevenue);
   const v = money(i.variableCosts);
   const f = money(i.fixedCosts);
-  const none = (reason: string): BreakEvenResult => ({ status: 'not_computable', reason, contribution: null, contributionRatioPct: null, breakEvenRevenue: null, marginOfSafety: null, dailyTarget: null, monthlyTarget: null });
+  const none = (reason: string): BreakEvenResult => ({ status: 'not_computable', reason, contribution: null, contributionRatioPct: null, breakEvenRevenue: null, marginOfSafety: null, dailyTarget: null, monthlyTarget: null, workingDays: null, workingDaysBasis: null });
   if (rev.lte(0)) return none('Dönemde satış yok; katkı oranı ölçülemez.');
   const c = rev.minus(v);
   if (c.lte(0)) return { ...none('Değişken giderler satışı karşılamıyor; hiçbir ciro düzeyinde başa baş yok.'), contribution: c.toFixed(2), contributionRatioPct: c.div(rev).times(100).toFixed(1) };
+  if (f.lte(0)) return { ...none('Sabit gider kaydı yok; başa baş hedefi üretilmez (gider kayıtlarını tamamlayın).'), contribution: c.toFixed(2), contributionRatioPct: c.div(rev).times(100).toFixed(1) };
   const ratio = c.div(rev);
   const be = f.div(ratio);
-  const perDay = i.days > 0 ? be.div(i.days) : null;
+  const wd = i.salesDays > 0 ? i.salesDays : i.days;
+  const perDay = wd > 0 ? be.div(wd) : null;
   return {
     status: i.costsComplete ? 'final' : 'provisional',
     reason: i.costsComplete ? null : 'Maliyet verisi eksik: başa baş tahmini kesin değil.',
@@ -84,7 +91,9 @@ export function breakEven(i: BreakEvenInput): BreakEvenResult {
     breakEvenRevenue: be.toFixed(2),
     marginOfSafety: rev.minus(be).toFixed(2),
     dailyTarget: perDay ? perDay.toFixed(2) : null,
-    monthlyTarget: perDay ? perDay.times(30).toFixed(2) : null,
+    monthlyTarget: be.toFixed(2),
+    workingDays: wd > 0 ? wd : null,
+    workingDaysBasis: i.salesDays > 0 ? 'sales_days' : 'calendar_days',
   };
 }
 

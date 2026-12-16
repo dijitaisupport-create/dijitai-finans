@@ -20,7 +20,7 @@ export default defineConfig({
     launchOptions: process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : undefined,
   },
   projects: [
-    { name: 'masaustu', use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } } },
+    { name: 'masaustu', testIgnore: /\.mobil\.spec\.ts$/, use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } } },
     { name: 'mobil', use: { ...devices['Pixel 7'], viewport: { width: 375, height: 812 } } },
   ],
 });

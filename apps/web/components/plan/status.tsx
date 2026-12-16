@@ -29,15 +29,15 @@ export function PlanStatusCard({ businessId }: { businessId?: string }) {
   return (
     <Card title="Gerçekleşen ve beklenen" subtitle={`Ay başından bugüne gerçekleşen, ${date(data.periodEnd)} tarihine kadar beklenen. Açılış ve hesaplar arası transfer hariç.`} actions={<Link href="/finansal-takvim">Finansal takvim →</Link>}>
       <div className="dj-plan-grid" aria-label="Gerçekleşen ve beklenen özet">
-        <div className="dj-plan-cell"><span className="dj-plan-label">Şimdiye kadar gelen</span><span className="dj-plan-value"><Money value={data.realized.operatingIn} /></span><span className="dj-plan-meta">Gerçekleşen tahsilat</span></div>
+        <div className="dj-plan-cell"><span className="dj-plan-label">Şimdiye kadar gelen</span><span className="dj-plan-value"><Money value={data.realized.operatingIn} /></span><span className="dj-plan-meta">Ay başından bugüne, faaliyetten</span></div>
         <div className="dj-plan-cell"><span className="dj-plan-label">Gelmesi beklenen</span><span className="dj-plan-value"><Money value={inSum} /></span><span className="dj-plan-meta">Kesin <Money value={data.expected.firm.inflow} /> · tahmini <Money value={data.expected.estimated.inflow} /></span></div>
-        <div className="dj-plan-cell"><span className="dj-plan-label">Şimdiye kadar harcanan</span><span className="dj-plan-value"><Money value={data.realized.operatingOut} /></span><span className="dj-plan-meta">Gerçekleşen ödeme</span></div>
+        <div className="dj-plan-cell"><span className="dj-plan-label">Şimdiye kadar harcanan</span><span className="dj-plan-value"><Money value={data.realized.operatingOut} /></span><span className="dj-plan-meta">Ay başından bugüne, faaliyetten</span></div>
         <div className="dj-plan-cell"><span className="dj-plan-label">Ödenmesi gereken</span><span className="dj-plan-value"><Money value={outSum} /></span><span className="dj-plan-meta">Kesin <Money value={data.expected.firm.outflow} /> · tahmini <Money value={data.expected.estimated.outflow} /></span></div>
         <div className="dj-plan-cell"><span className="dj-plan-label">Mevcut nakit</span><span className="dj-plan-value"><Money value={data.currentCash} /></span><span className="dj-plan-meta">Banka + kasa, anlık bakiye</span></div>
-        <div className="dj-plan-cell" data-status={neg ? 'critical' : undefined}><span className="dj-plan-label">Tahmini dönem sonu nakit</span><span className="dj-plan-value"><Money value={data.periodEndCash.withEstimates} /></span><span className="dj-plan-meta">Yalnız kesinlerle <Money value={data.periodEndCash.firmOnly} /></span>{neg ? <StatusBadge tone="critical">Nakit açığı bekleniyor</StatusBadge> : null}</div>
+        <div className="dj-plan-cell" data-status={neg ? 'critical' : undefined}><span className="dj-plan-label">Tahmini ay sonu nakit</span><span className="dj-plan-value"><Money value={data.periodEndCash.withEstimates} /></span><span className="dj-plan-meta">Yalnız kesinlerle <Money value={data.periodEndCash.firmOnly} /></span>{neg ? <StatusBadge tone="critical">Nakit açığı bekleniyor</StatusBadge> : null}</div>
       </div>
       <details className="dj-advanced">
-        <summary>Ayrıntı: faaliyet ve finansman, vadesi geçmişler</summary>
+        <summary>Ayrıntı: kredi ve ortak hareketleri, vadesi geçmişler</summary>
         <div className="dj-table-wrap">
           <table className="dj-table">
             <thead><tr><th></th><th className="num">Giriş</th><th className="num">Çıkış</th></tr></thead>

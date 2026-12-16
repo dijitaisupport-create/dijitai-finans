@@ -62,6 +62,14 @@
 .dj-kpi .dj-kpi-label > :last-child { flex-shrink: 0; align-self: flex-start; }
 .dj-kpi .dj-kpi-value { font-size: 1.5rem; letter-spacing: -0.01em; line-height: 1.2; font-weight: var(--dj-weight-bold); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .dj-kpi[data-size='lg'] .dj-kpi-value { font-size: clamp(1.5rem, 1.1rem + 0.8vw, 1.875rem); }
+/* Büyük tutarlar dar kartta taşmasın: yazı boyutu kartın genişliğine göre küçülür (konteyner sorgusu) */
+.dj-kpi { container-type: inline-size; }
+@supports (font-size: 1cqi) {
+  .dj-kpi[data-size='lg'] .dj-kpi-value { font-size: clamp(1.125rem, 10.5cqi, 1.875rem); }
+  .dj-kpi .dj-kpi-value { font-size: clamp(1.125rem, 10cqi, 1.5rem); }
+  .dj-plan-cell { container-type: inline-size; }
+  .dj-plan-value { font-size: clamp(1rem, 9.5cqi, 1.25rem); }
+}
 .dj-kpi .dj-kpi-meta { font-size: var(--dj-text-xs); color: var(--dj-text-muted); }
 .dj-kpi .dj-kpi-delta { font-size: var(--dj-text-sm); color: var(--dj-text-secondary); }
 .dj-kpi a.dj-kpi-link { font-size: var(--dj-text-xs); margin-top: auto; }

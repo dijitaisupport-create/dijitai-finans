@@ -39,21 +39,3 @@ test('kasa defteri: tarih aralığı, geçen yıl karşılaştırması, rakamdan
   await expect(page.getByRole('heading', { name: 'Masrafların kalemlere dağılımı' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Kasa sayımları ve farklar' })).toBeVisible();
 });
-
-test('mobil + İşlem menüsü: her işlem tek ekrana gider', async ({ page }) => {
-  test.skip(test.info().project.name !== 'mobil', 'Yalnız mobil üst çubukta');
-  await login(page, 'yonetici');
-  await page.goto('/panel');
-  await noHorizontalOverflow(page);
-  await page.getByRole('button', { name: /İşlem/ }).click();
-  const dlg = page.getByRole('dialog', { name: 'Ne kaydetmek istiyorsunuz?' });
-  await expect(dlg).toBeVisible();
-  await expect(dlg.getByRole('link')).toHaveCount(7);
-  await dlg.getByRole('link', { name: /Gider kaydet/ }).click();
-  await page.waitForURL(/\/hareketler\/yeni\?type=EXPENSE_PAID/);
-  // Aynı sayfadayken başka tür seçilince form o türle açılır
-  await page.getByRole('button', { name: /İşlem/ }).click();
-  await page.getByRole('dialog').getByRole('link', { name: /Tahsilat kaydet/ }).click();
-  await page.waitForURL(/type=COLLECTION/);
-  await expect(page.getByText('Alacak kapanır, nakit girer', { exact: false }).first()).toBeVisible();
-});

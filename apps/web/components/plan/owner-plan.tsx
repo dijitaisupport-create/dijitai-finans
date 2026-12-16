@@ -42,15 +42,15 @@ export function OwnerPlanSection({ businessId }: { businessId: string }) {
       <div className="stack">
         {d.cashRisk.level !== 'low' ? (
           <Alert tone={d.cashRisk.level === 'high' ? 'critical' : 'warning'} title={`Nakit riski: ${RISK[d.cashRisk.level].label}`}>
-            {d.cashRisk.firstGapDate ? `Beklenen ödemelerle ${date(d.cashRisk.firstGapDate)} tarihinde nakit açığı oluşabilir.` : 'Tahmini dönem sonu nakit eksiye düşüyor.'}
+            {d.cashRisk.firstGapDate ? `Beklenen ödemelerle ${date(d.cashRisk.firstGapDate)} tarihinde nakit açığı oluşabilir.` : 'Tahmini ay sonu nakit eksiye düşüyor.'}
             {d.cashRisk.lowest ? <> En düşük beklenen bakiye {date(d.cashRisk.lowest.date)}: <Money value={d.cashRisk.lowest.closing} />.</> : null}
           </Alert>
         ) : null}
         <div className="dj-plan-grid">
-          <div className="dj-plan-cell"><span className="dj-plan-label">Gelen (gerçekleşen)</span><span className="dj-plan-value"><Money value={d.realized.inflow} /></span><span className="dj-plan-meta">Harcanan <Money value={d.realized.outflow} /></span></div>
+          <div className="dj-plan-cell"><span className="dj-plan-label">Şimdiye kadar gelen</span><span className="dj-plan-value"><Money value={d.realized.inflow} /></span><span className="dj-plan-meta">Şimdiye kadar harcanan <Money value={d.realized.outflow} /></span></div>
           <div className="dj-plan-cell"><span className="dj-plan-label">Gelmesi beklenen</span><span className="dj-plan-value"><Money value={expIn} /></span><span className="dj-plan-meta">Kesin <Money value={d.expected.firm.inflow} /> · tahmini <Money value={d.expected.estimated.inflow} /></span></div>
-          <div className="dj-plan-cell"><span className="dj-plan-label">Ödenmesi beklenen</span><span className="dj-plan-value"><Money value={expOut} /></span><span className="dj-plan-meta">Kesin <Money value={d.expected.firm.outflow} /> · tahmini <Money value={d.expected.estimated.outflow} /></span></div>
-          <div className="dj-plan-cell" data-status={Number(d.periodEndCash.withEstimates) < 0 ? 'critical' : undefined}><span className="dj-plan-label">Tahmini ay sonu nakit</span><span className="dj-plan-value"><Money value={d.periodEndCash.withEstimates} /></span><span className="dj-plan-meta">Bugün <Money value={d.currentCash} /> · yalnız kesinlerle <Money value={d.periodEndCash.firmOnly} /></span></div>
+          <div className="dj-plan-cell"><span className="dj-plan-label">Ödenmesi gereken</span><span className="dj-plan-value"><Money value={expOut} /></span><span className="dj-plan-meta">Kesin <Money value={d.expected.firm.outflow} /> · tahmini <Money value={d.expected.estimated.outflow} /></span></div>
+          <div className="dj-plan-cell" data-status={Number(d.periodEndCash.withEstimates) < 0 ? 'critical' : undefined}><span className="dj-plan-label">Tahmini ay sonu nakit</span><span className="dj-plan-value"><Money value={d.periodEndCash.withEstimates} /></span><span className="dj-plan-meta">Mevcut nakit <Money value={d.currentCash} /> · yalnız kesinlerle <Money value={d.periodEndCash.firmOnly} /></span></div>
         </div>
         {Number(d.overdue.inflow) > 0 || Number(d.overdue.outflow) > 0 ? <p className="dj-small" style={{ margin: 0 }}><StatusBadge tone="warning">Vadesi geçmiş</StatusBadge> Tahsil edilmemiş <Money value={d.overdue.inflow} /> · ödenmemiş <Money value={d.overdue.outflow} /></p> : null}
         <details className="dj-advanced">

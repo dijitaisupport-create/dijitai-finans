@@ -92,7 +92,7 @@ describe('Finansal planlama', () => {
     ok(await post({ type: 'COST_PAID', amount: '4000', date: `${mm}-07`, category: 'Satılan ürün maliyeti' }));
     const b = (await y.get(`/api/planlama/basabas?month=${mm}&businessId=${biz}`)).body;
     expect(b.total).toMatchObject({ netRevenue: '10000.00', variableCosts: '4000.00', fixedCosts: '3000.00', contribution: '6000.00', contributionRatioPct: '60.0', breakEvenRevenue: '5000.00', marginOfSafety: '5000.00' });
-    expect(b.total.dailyTarget).toBe('166.67'); // 5.000 / 30 gün
+    expect(b.total).toMatchObject({ monthlyTarget: '5000.00', workingDays: 1, workingDaysBasis: 'sales_days', dailyTarget: '5000.00' }); // 5.000 / 1 gerçek satış günü
     expect(b.days).toBe(30);
     // Kalemi değişken yapınca sabit gider düşer
     expect((await y.put('/api/planlama/maliyet-davranisi').send({ items: [{ category: 'İşyeri kirası (ödenen)', behavior: 'VARIABLE' }] })).status).toBe(200);

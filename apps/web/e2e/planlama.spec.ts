@@ -19,7 +19,7 @@ async function noHorizontalOverflow(page: Page) {
 test('panel ve finansal takvim: gerçekleşen/beklenen ayrımı, gün-hafta-ay görünümü, kapanış bakiyesi', async ({ page }) => {
   await login(page, 'yonetici');
   await expect(page.getByRole('heading', { name: 'Gerçekleşen ve beklenen' })).toBeVisible();
-  await expect(page.getByText('Tahmini dönem sonu nakit').first()).toBeVisible();
+  await expect(page.getByText('Tahmini ay sonu nakit').first()).toBeVisible();
   await page.goto('/finansal-takvim');
   await expect(page.getByRole('heading', { level: 1, name: 'Finansal takvim' })).toBeVisible();
   await expect(page.getByText(/Nakit açığı riski|Görünür dönemde nakit açığı beklenmiyor/).first()).toBeVisible();

@@ -50,18 +50,23 @@ export class PlanningService {
 
   /** Gerçekleşen nakit akışı (açılış ve hesaplar arası transfer hariç), faaliyet ve finansman ayrı */
   async realizedFlows(tx: Tx, scope: Scope, f: Filter, from: string, to: string) {
+    // Grup görünümünde işletmeler arası transfer iki tarafta da göründüğü için akışı şişirir: hariç tutulur.
+    // Tek işletme görünümünde gerçek nakit giriş/çıkışıdır: finansman satırında gösterilir (faaliyet sayılmaz).
+    const single = !!f.businessId;
+    const neutral = single ? NEUTRAL_TYPES.filter((x) => x !== 'INTERCO_TRANSFER') : NEUTRAL_TYPES;
+    const financing = single ? [...FINANCING_TYPES, 'INTERCO_TRANSFER'] : FINANCING_TYPES;
     const rows = await tx.$queryRaw<{ opIn: string; opOut: string; finIn: string; finOut: string }[]>`
       SELECT
-        COALESCE(SUM(l.amount) FILTER (WHERE l.amount > 0 AND NOT (t.type = ANY(${FINANCING_TYPES}))), 0)::text "opIn",
-        COALESCE(-SUM(l.amount) FILTER (WHERE l.amount < 0 AND NOT (t.type = ANY(${FINANCING_TYPES}))), 0)::text "opOut",
-        COALESCE(SUM(l.amount) FILTER (WHERE l.amount > 0 AND t.type = ANY(${FINANCING_TYPES})), 0)::text "finIn",
-        COALESCE(-SUM(l.amount) FILTER (WHERE l.amount < 0 AND t.type = ANY(${FINANCING_TYPES})), 0)::text "finOut"
+        COALESCE(SUM(l.amount) FILTER (WHERE l.amount > 0 AND NOT (t.type = ANY(${financing}))), 0)::text "opIn",
+        COALESCE(-SUM(l.amount) FILTER (WHERE l.amount < 0 AND NOT (t.type = ANY(${financing}))), 0)::text "opOut",
+        COALESCE(SUM(l.amount) FILTER (WHERE l.amount > 0 AND t.type = ANY(${financing})), 0)::text "finIn",
+        COALESCE(-SUM(l.amount) FILTER (WHERE l.amount < 0 AND t.type = ANY(${financing})), 0)::text "finOut"
       FROM journal_line l JOIN journal j ON j.id = l."journalId"
       LEFT JOIN journal o ON o.id = j."reversalOfId"
       CROSS JOIN LATERAL (SELECT COALESCE(o.type, j.type) AS type) t
       JOIN money_account a ON a.id = l."moneyAccountId"
       WHERE l.kind IN ('CASH','BANK') AND a.currency = 'TRY' AND l.date BETWEEN ${from}::date AND ${to}::date
-        AND NOT (t.type = ANY(${NEUTRAL_TYPES})) AND ${this.where(scope, { ...f })}`;
+        AND NOT (t.type = ANY(${neutral})) AND ${this.where(scope, { ...f })}`;
     const r = rows[0];
     return { operatingIn: core.money(r.opIn), operatingOut: core.money(r.opOut), financingIn: core.money(r.finIn), financingOut: core.money(r.finOut) };
   }
@@ -83,12 +88,11 @@ export class PlanningService {
     const sum = (c: 'FIRM' | 'ESTIMATED', dir: 1 | -1) => upto.filter((i) => i.certainty === c && core.money(i.amount).times(dir).gt(0)).reduce((s, i) => s.plus(core.money(i.amount).abs()), z0());
     // Bugüne vadeli kalemler henüz gerçekleşmediyse "bugün beklenen"dir; gün içinde girilebilir, tahmine dahil edilir
     const todayItems = fc.allItems.filter((i) => i.date === today);
-    const tIn = todayItems.filter((i) => core.money(i.amount).gt(0)).reduce((s, i) => s.plus(i.amount), z0());
-    const tOut = todayItems.filter((i) => core.money(i.amount).lt(0)).reduce((s, i) => s.plus(core.money(i.amount).abs()), z0());
-    const firmIn = sum('FIRM', 1).plus(tIn);
-    const firmOut = sum('FIRM', -1).plus(tOut);
-    const estIn = sum('ESTIMATED', 1);
-    const estOut = sum('ESTIMATED', -1);
+    const tSum = (c: 'FIRM' | 'ESTIMATED', dir: 1 | -1) => todayItems.filter((i) => i.certainty === c && core.money(i.amount).times(dir).gt(0)).reduce((s, i) => s.plus(core.money(i.amount).abs()), z0());
+    const firmIn = sum('FIRM', 1).plus(tSum('FIRM', 1));
+    const firmOut = sum('FIRM', -1).plus(tSum('FIRM', -1));
+    const estIn = sum('ESTIMATED', 1).plus(tSum('ESTIMATED', 1));
+    const estOut = sum('ESTIMATED', -1).plus(tSum('ESTIMATED', -1));
     const cash = core.money(fc.opening);
     return {
       today, month: m, periodEnd: end,
@@ -346,7 +350,9 @@ export class PlanningService {
     const cmp = await this.compare(ctx, { ...f, preset: 'month', by: 'branch' });
     const day = Number(today.slice(8, 10));
     const mtdRevenue = cmp.total.netRevenue.current;
-    const beTarget = be.total.dailyTarget ? core.money(be.total.dailyTarget).times(day) : null;
+    // Bugüne kadarki hedef: geçen ayın başa baş cirosu bu ayın geçen gün oranıyla (takvim) orantılanır
+    const daysInMonth = Number(monthEnd(m).slice(8, 10));
+    const beTarget = be.total.monthlyTarget ? core.money(be.total.monthlyTarget).times(day).div(daysInMonth) : null;
     const b = extra.budget;
     return {
       today, month: m,

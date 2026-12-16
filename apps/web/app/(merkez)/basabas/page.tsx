@@ -10,7 +10,7 @@ interface BE {
   netRevenue: string; variableCosts: string; fixedCosts: string; salesDays: number;
   status: 'final' | 'provisional' | 'not_computable'; reason: string | null;
   contribution: string | null; contributionRatioPct: string | null; breakEvenRevenue: string | null; marginOfSafety: string | null;
-  dailyTarget: string | null; monthlyTarget: string | null; missing: string[];
+  dailyTarget: string | null; monthlyTarget: string | null; workingDays: number | null; workingDaysBasis: 'sales_days' | 'calendar_days' | null; missing: string[];
 }
 interface Resp { month: string; from: string; to: string; days: number; partial: boolean; by: 'business' | 'branch'; total: BE; items: (BE & { id: string; name: string })[] }
 interface Behaviors { items: { category: string; behavior: 'FIXED' | 'VARIABLE'; defined: boolean }[]; editable: boolean }
@@ -34,7 +34,8 @@ export default function BreakEvenPage() {
       <ProcedureNote>
         <ul>
           <li><strong>Katkı payı</strong> = net satış − değişken giderler (satılan ürün/hizmet maliyeti ve değişken işaretli kalemler, ör. POS komisyonu).</li>
-          <li><strong>Başa baş cirosu</strong> = sabit giderler ÷ katkı oranı. Günlük hedef = başa baş cirosu ÷ ayın gün sayısı.</li>
+          <li><strong>Başa baş cirosu</strong> = sabit giderler ÷ katkı oranı; aylık satış hedefi budur. <strong>Günlük hedef</strong> = aylık hedef ÷ gerçek çalışma günü (o ay satış yapılan gün; satış günü yoksa takvim günü).</li>
+          <li>Değişken gider satışı karşılamıyorsa veya sabit gider kaydı yoksa hedef önerilmez.</li>
           <li>Maliyet kaydı eksikse sonuç <strong>geçici</strong> gösterilir; kesin sonuç üretilmez. Tutarlar KDV hariç, gider tarihine göredir.</li>
         </ul>
       </ProcedureNote>
@@ -51,7 +52,7 @@ export default function BreakEvenPage() {
             <div className="dj-plan-cell"><span className="dj-plan-label">Başa baş cirosu</span><span className="dj-plan-value">{t.breakEvenRevenue ? <Money value={t.breakEvenRevenue} /> : '—'}</span><span className="dj-plan-meta">{monthName(r.data.month)}</span></div>
             <div className="dj-plan-cell"><span className="dj-plan-label">Gerçekleşen net satış</span><span className="dj-plan-value"><Money value={t.netRevenue} /></span><span className="dj-plan-meta">{t.salesDays} satış günü</span></div>
             <div className="dj-plan-cell" data-status={t.marginOfSafety && Number(t.marginOfSafety) < 0 ? 'critical' : undefined}><span className="dj-plan-label">Başa başa göre fark</span><span className="dj-plan-value">{t.marginOfSafety ? <Money value={t.marginOfSafety} sign /> : '—'}</span><span className="dj-plan-meta">+ üstünde, − altında</span></div>
-            <div className="dj-plan-cell"><span className="dj-plan-label">Önerilen günlük satış hedefi</span><span className="dj-plan-value">{t.dailyTarget ? <Money value={t.dailyTarget} /> : '—'}</span><span className="dj-plan-meta">Aylık {t.monthlyTarget ? <Money value={t.monthlyTarget} /> : '—'}</span></div>
+            <div className="dj-plan-cell"><span className="dj-plan-label">Önerilen günlük satış hedefi</span><span className="dj-plan-value">{t.dailyTarget ? <Money value={t.dailyTarget} /> : '—'}</span><span className="dj-plan-meta">{t.dailyTarget ? <>{t.workingDays} {t.workingDaysBasis === 'sales_days' ? 'çalışma gününe' : 'takvim gününe'} göre · aylık <Money value={t.monthlyTarget} /></> : 'Hedef önerilemiyor'}</span></div>
           </div>
           <Card title={by === 'branch' ? 'Şubelere göre' : 'Şirketlere göre'}>
             <div className="dj-table-wrap">
