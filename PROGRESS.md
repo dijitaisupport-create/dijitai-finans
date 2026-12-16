@@ -260,3 +260,29 @@ Geliştirme veritabanı: `pnpm --filter @dijitai-finans/api db:reset-dev` (yaln�
 - Eklenenler: PWA (manifest, ikonlar), kasa defterinde elden maaş kısmının transfer değil maaş sayılması (core sınıflandırma), elle girişte/masraf kartında/e-Fatura onayında fatura no ve irsaliye no (migration 20261217030000_journal_document_no), cari ekstresinde numaralar.
 - CSS: kasa defteri üst bantta tutarlar satır kırmıyor, e-Fatura dosya alanı tam satır, tablo düğmeleri tek satır.
 - Test: core 75/75, API 81/81 (24 dosya), API lint, web tsc/eslint/build, e2e 90/90 (masaüstü+mobil), görsel kontrol.
+
+## 2026-12-16 — Paket 03: finansal kontrol ve akıllı otomasyon (f843ff5 üzerine)
+Yayın adayı f843ff5 korunuyor; yeni commit'ler aynı dalda (`claude/project-thread-ju701c`) üstüne eklendi. Canlı sürüm 0e8750f. Canlıya yayın yapılmadı.
+
+### 1 — Finansal doğruluk (5f7da24)
+- Migration `20261217050000_journal_party_document`: `journal.counterpartyId` (bileşik FK) ve aynı işletme + cari + belge no için tekil indeks (ters kayıtlı olanlar hariç). Aynı fatura ikinci kez gider olamaz (409 `DUPLICATE_DOCUMENT`).
+- Peşin ödenen gider/maliyet (EXPENSE_PAID, COST_PAID) cari seçilebilir; masraf kartı kaydı cariyi yazar.
+- `test/dogruluk.test.ts`: mükerrer belge (büyük/küçük harf ve boşluk farkı dahil), eşzamanlı 3 istek → 1 kayıt, kısmi ödeme gider üretmez, ödeme ters kaydı borcu açar, transfer gelir/gider üretmez, eşzamanlı maaş → tek kayıt.
+
+### 2 — Cari hesaplar (1d2ba0a)
+- Para menüsünde "Cari hesaplar". Cari ayrıntısı 8 bölüm: genel bakış, ekstre, alınan ürünler, faturalar, irsaliyeler, ödemeler, fiyat geçmişi, belgeler (belge izni yoksa kapalı).
+- Bakiye ve yürüyen bakiye firma bazında ayrı. Cari ayrıntısından "Ödeme kaydet / Tahsilat kaydet" (firma, tutar ve hesap ön dolu, fazla ödeme uyarısı).
+- `test/cari-hesap.test.ts`, e2e `cariler.spec.ts`.
+
+### 3 — Masraf kartları (fe4f5dc)
+- Migration `20261217070000_expense_card_details`: alt gider kalemi (`parentId`), kart türü (genel/abonelik/sözleşme), sözleşme no ve bitişi, sorumlu, beklenen fatura günü, varsayılan ödeme hesabı.
+- `GET /api/masraf-kartlari/analiz`: bu ay, geçen ay, son 3 ay ortalaması, 12 aylık seri, tahakkuk/ödenen/kalan, firma/şube kırılımı.
+- Web: Bu ayın takvimi / Kartlar / Hareketler görünümü, kart ayrıntısında 12 ay grafiği, gider kalemlerinde "Üst kalem".
+- `test/masraf-analiz.test.ts`, e2e `masraf.spec.ts`.
+
+### 4 — Akıllı fatura analizi (9812434)
+- Migration `20261217090000_control_setting`: müşteri bazında eşikler (varsayılan %15 birim fiyat, %30 toplam, %20 tahmin, 100 ₺ en küçük etki) ve bildirim zamanlaması.
+- Core `analyzeInvoice`: birim dönüşümü (g↔kg, ml↔lt, düzine…), iskonto dahil etkin birim fiyat, aynı tedarikçi + aynı para biriminin son üç faturasının medyanı (önce aynı firma), fiyat etkisi ve miktar etkisi ayrımı (yalnız miktar artışı uyarı değil), geçen yıl ±31 gün, diğer tedarikçilerin son 180 gün fiyatı, geçmiş yoksa uyarı yok.
+- API `GET/PUT /api/kontrol-ayarlari` (değişiklik yalnız merkez yöneticisi, denetim kaydı). Ödenecekler ve günlük özet eşikleri ayardan okur.
+- Web: Ayarlar › Kontrol ve bildirim ayarları; e-Fatura ayrıntısında fiyat analizi tablosu; Ödenecekler'de fiyat ve miktar etkisi.
+- Testler: core 82/82, API 91/91 (28 dosya), API ve web lint/tsc temiz; e2e kontrol-ayarlari, efatura, faturalar, menu 16/16. Görsel kontrol 1440 ve 360 px, taşma yok.
