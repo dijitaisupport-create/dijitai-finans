@@ -29,8 +29,11 @@ test('bildirimler: yönetici kontrolü çalıştırır, zil sayacı ve liste gö
   await expect(first).toBeVisible();
   await expect(first.getByRole('link', { name: 'Aç' })).toBeVisible();
   await shots('bildirimler', page);
+  // Önceki çalıştırmalardan kalan deneme bildirimleri olabilir: okunmamış sayısı bir azalmalı
+  const unread = dialog.getByRole('listitem').filter({ hasText: 'Deneme bildirimi' }).filter({ has: page.getByRole('button', { name: 'Okundu' }) });
+  const before = await unread.count();
   await first.getByRole('button', { name: 'Okundu' }).click();
-  await expect(first.getByRole('button', { name: 'Okundu' })).toHaveCount(0);
+  await expect(unread).toHaveCount(before - 1);
   await dialog.getByRole('button', { name: 'Pencereyi kapat' }).click();
 
   // Patron bildirim ucuna erişemez

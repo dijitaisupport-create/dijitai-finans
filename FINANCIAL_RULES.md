@@ -225,3 +225,12 @@ Bakiye göstergelerinde faaliyet filtresi uygulanmaz (nakit faaliyete bölünmez
 - SGK: karttaki aylık işveren SGK tutarı elle girilir; sistem SGK hesaplamaz (doğrulanmamış mevzuat kuralı etkinleştirilmez). Girilmeyen kart sayısı gösterilir. Toplam maliyet = net maaş + girilen SGK (tahmini).
 - Maaş ödemesi: gider (OPEX "Personel maaşı") brüt tutarın tamamıdır ve tek satırdır; para çıkışı resmi kısım için seçilen hesaptan ("Resmi maaş ödemesi"), elden kısım için seçilen kasadan ("Elden maaş ödemesi") ayrı satırlarla çıkar. Elden tutar net ödenecekten büyük olamaz; iki hesap da personelin işletmesine ait olmalıdır. Gerçek SGK ödemesi "SGK işveren primi" kalemiyle gider olarak girilir.
 - Maaş, SGK ve resmi/elden tutarları yalnız bordro izni olan kullanıcıya döner; patron özetinde kişi bazında bilgi yoktur.
+
+## 4t. Şube operasyonu (Paket 04)
+- **Şube masrafı kaydı:** yalnız onaylanınca (limit içi kendiliğinden ya da merkez onayıyla) deftere yazılır. Kasadan ödenen: `EXPENSE_PAID` (gider + şube kasasından çıkış). Personelin cebinden ödenen: `EXPENSE_ACCRUED` (gider + personele borç). Tarih = masraf tarihi (şube personeli girer, ileri tarih ve 7 günden eski tarih reddedilir). Bekleyen, reddedilen, iptal edilen masraf hiçbir toplamı etkilemez.
+- **Geri ödeme:** `PAYABLE_PAYMENT` (borç kapanır, seçilen hesaptan çıkış); gider üretmez. Toplam geri ödeme masraf tutarını aşamaz.
+- **Kendiliğinden onay:** tutar ≤ tek masraf limiti ve (tanımlıysa) günün kendiliğinden onaylanmış toplamı + tutar ≤ günlük limit ve (tutar > belge sınırı ise) belge var ve ödeme kasadan. Karar şube bazında sıralı (kilitli) verilir; eşzamanlı girişler günlük limiti aşamaz.
+- **Vardiya ve sayım:** vardiya açılış ve devir sayımları defter kaydı üretmez; yalnız fark incelemeye düşer. Gün sonu sayımı kasa sayımıdır (§ gün sonu): fark sayım farkı olarak kaydedilir; aynı gün için sayım daha önce girildiyse ikinci kez yazılmaz.
+- **İş günü:** şubenin çalışma saatine göre; kapanış açılıştan önceyse (gece yarısını geçen) kapanıştan önceki saatler önceki iş gününe sayılır. Geç açılış eşiği 30 dk, geç gün sonu 60 dk. Saat tanımlı değilse geç işaretlenmez.
+- **Performans ekranı:** sayılar ilgili ayın iş günlerine göredir. Zamanında açılış oranı yalnız vardiya varsa üretilir (payda yoksa "—"). Ortalama onay süresi yalnız merkezin karar verdiği masraflardan. Kasa farkı toplamı gün sonu sayım farklarının toplamıdır.
+- **Belge okuma maliyeti:** okunan sayfa × yöneticinin girdiği sayfa başı iç maliyet; finansal sonuca eklenmez, yalnız kullanım izlemesidir.

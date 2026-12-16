@@ -321,3 +321,33 @@ button.dj-info-drill:focus-visible { outline: 2px solid var(--dj-focus, var(--dj
 .dj-check-inline input { width: 18px; height: 18px; accent-color: var(--dj-brand); }
 .dj-small { font-size: var(--dj-text-sm); margin: 0; }
 .dj-fieldset .dj-form-actions { display: flex; gap: var(--dj-space-3); flex-wrap: wrap; }
+
+/* ---- Paket 04: şube paneli (telefon öncelikli) ---- */
+.dj-branch { max-width: 720px; margin: 0 auto; }
+.dj-branch-who { font-size: var(--dj-text-sm); max-width: 40vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dj-branch-head { display: flex; justify-content: space-between; align-items: flex-start; gap: var(--dj-space-3); flex-wrap: wrap; }
+.dj-branch-head h1 { font-size: var(--dj-text-2xl); margin: 0; }
+.dj-branch-head p { margin: var(--dj-space-1) 0 0; }
+.dj-branch-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--dj-space-3); }
+.dj-branch-actions .dj-btn { min-height: 56px; justify-content: center; white-space: normal; text-align: center; }
+@media (min-width: 640px) { .dj-branch-actions { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+.dj-branch-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--dj-space-2); }
+.dj-branch-list li { display: flex; gap: var(--dj-space-2); align-items: center; min-width: 0; }
+.dj-branch-file { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.dj-branch-expenses { list-style: none; margin: 0; padding: 0; }
+.dj-branch-expenses li { display: flex; justify-content: space-between; gap: var(--dj-space-3); padding: var(--dj-space-3) 0; border-top: 1px solid var(--dj-border); }
+.dj-branch-expenses li:first-child { border-top: 0; }
+.dj-branch-exp-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.dj-branch-exp-side { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; text-align: right; flex-shrink: 0; }
+.dj-branch-more summary { cursor: pointer; color: var(--dj-text-secondary); font-size: var(--dj-text-sm); min-height: 44px; display: flex; align-items: center; }
+.dj-form.dj-form-one { grid-template-columns: 1fr; }
+.dj-field-label { font-size: var(--dj-text-sm); color: var(--dj-text-secondary); font-weight: 500; }
+.dj-file-pick { display: flex; gap: var(--dj-space-3); align-items: center; flex-wrap: wrap; min-width: 0; }
+.dj-file-pick input[type='file'] { max-width: 100%; min-height: 44px; }
+.dj-qr { display: flex; gap: var(--dj-space-4); align-items: flex-start; flex-wrap: wrap; }
+.dj-qr img { width: 200px; height: 200px; background: #fff; padding: 8px; border-radius: var(--dj-radius-md); }
+.dj-qr-url { overflow-wrap: anywhere; font-size: var(--dj-text-sm); }
+.dj-hours { display: grid; grid-template-columns: auto auto 1fr 1fr; gap: var(--dj-space-2) var(--dj-space-3); align-items: center; }
+.dj-hours input[type='time'] { min-width: 0; width: 100%; }
+@media (max-width: 480px) { .dj-hours { grid-template-columns: 1fr 1fr; } .dj-hours > .dj-hours-day { grid-column: 1 / -1; margin-top: var(--dj-space-2); } }
+.dj-doc-thumbs { display: flex; flex-wrap: wrap; gap: var(--dj-space-2); }

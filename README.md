@@ -45,6 +45,8 @@ pnpm --filter @dijitai-finans/api db:reset-dev
 | `SESSION_HOURS`, `COOKIE_SECURE` | Oturum süresi; üretimde `COOKIE_SECURE=true` zorunlu |
 | `ALLOW_TEST_LOGIN` | Üretimde `true` ise uygulama başlamaz |
 | `APP_TIMEZONE` | `Europe/Istanbul` |
+| `SECRETS_KEY` | Yönetim ekranından girilen SMTP parolası / VAPID özel anahtarı için 32 baytlık base64 anahtar (`openssl rand -base64 32`); boşsa `JWT_SECRET`'tan türetilir |
+| `NOTIFY_SCHEDULER`, `NOTIFY_TRANSPORT` | Zamanlayıcı (bildirim kuyruğu ve belge okuma) `on`; dışarı gönderim `capture` (kapalı) / `live` |
 | `SEED_PASSWORD` | (isteğe bağlı) sentetik kullanıcıların parolası |
 
 Web: `API_INTERNAL_URL` (varsayılan `http://127.0.0.1:4000`). Tarayıcı yalnız aynı kökene konuşur.
@@ -57,7 +59,7 @@ pnpm --filter @dijitai-finans/web dev      # Web  http://localhost:3000
 ```
 
 Sentetik kullanıcılar (yalnız geliştirme): `yonetici@pilot-sentetik.test`, `finans1@…`, `finans2@…`, `patron@…`,
-`patron3@…` (kapsamsız, giriş reddedilir). Varsayılan parola seed betiğindedir (`SEED_PASSWORD` ile değiştirilebilir);
+`patron3@…` (kapsamsız, giriş reddedilir). Şube personeli (Paket 04) Kullanıcılar ekranından “Şube personeli” rolüyle açılır; giriş şubedeki QR bağlantısıyla `/sube/giris?b=…`. Varsayılan parola seed betiğindedir (`SEED_PASSWORD` ile değiştirilebilir);
 üretimde sentetik veri yüklenmez. İzolasyon testi için ikinci müşteri: `@ikinci-sentetik.test`.
 
 ## Testler

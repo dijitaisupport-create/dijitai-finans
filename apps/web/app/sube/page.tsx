@@ -1,0 +1,341 @@
+'use client';
+import { FormEvent, useRef, useState } from 'react';
+import { Brandmark, ThemeSelect } from '@/components/brand';
+import { api, ApiError, newKey } from '@/lib/api';
+import { useApi, useSubmit, type Me } from '@/lib/hooks';
+import { DOC_TYPE_LABEL, DOC_TYPES, date } from '@/lib/format';
+import { Alert, Button, Card, Dialog, EmptyState, ErrorState, Field, Loading, Money, MoneyInput, normalizeAmount, SearchSelect, Segmented, StatusBadge, type Tone, useConfirm } from '@/components/ui';
+
+interface Expense { id: string; date: string; amount: string; category: string; description: string; paidFrom: 'CASH' | 'EMPLOYEE'; status: 'PENDING' | 'APPROVED' | 'REJECTED' | 'CANCELLED'; statusLabel: string; autoApproved: boolean; reason: string | null; documents: (string | null)[]; reimbursed: string | null }
+interface Durum {
+  branch: { id: string; name: string };
+  business: { id: string; name: string };
+  today: string;
+  hours: { opensAt: string | null; closesAt: string | null; closedDay: boolean; defined: boolean };
+  cash: { id: string; name: string } | null;
+  shift: null | { id: string; mine: boolean; openedBy: string; openedAt: string; businessDate: string; lateOpen: boolean; documents: { id: string; docType: string | null; fileName: string }[] };
+  handoverToMe: null | { id: string; from: string; createdAt: string };
+  handoverFromMe: null | { id: string; to: string; createdAt: string };
+  colleagues: { id: string; name: string }[];
+  categories: { id: string; name: string; parentId: string | null }[];
+  employees: { id: string; name: string }[];
+  limits: { autoApproveLimit: string; documentRequiredAbove: string };
+  expenses: Expense[];
+}
+type Panel = 'open' | 'close' | 'handover' | 'receive' | 'expense' | 'doc' | null;
+const STATUS_TONE: Record<Expense['status'], Tone> = { PENDING: 'warning', APPROVED: 'good', REJECTED: 'critical', CANCELLED: 'neutral' };
+const time = (iso: string) => new Date(iso).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Istanbul' });
+
+/**
+ * Şube paneli: yalnız şube personeli. Telefonda tek elle kullanım için tasarlandı. Kasa sayımları "kör"dür:
+ * sistemin beklediği tutar gösterilmez, fark merkezde incelenir. Bakiye, defter ve başka şube verisi yoktur.
+ */
+export default function BranchPanel() {
+  const me = useApi<Me>('/auth/ben');
+  const d = useApi<Durum>(me.data?.user.role === 'BRANCH_STAFF' ? '/sube/durum' : null);
+  const [panel, setPanel] = useState<Panel>(null);
+  const [done, setDone] = useState<{ tone: Tone; title: string; text?: string } | null>(null);
+  const [confirmEl, confirm] = useConfirm();
+  if (me.data && me.data.user.role !== 'BRANCH_STAFF') {
+    if (typeof window !== 'undefined') window.location.replace(me.data.home);
+    return <Loading label="Yönlendiriliyor…" />;
+  }
+  const logout = async () => { await api('/auth/cikis', { method: 'POST' }); window.location.replace('/sube/giris'); };
+  const finish = async (msg: { tone: Tone; title: string; text?: string }) => { setPanel(null); setDone(msg); await d.reload(); window.scrollTo({ top: 0, behavior: 'smooth' }); };
+  const data = d.data;
+  const s = data?.shift;
+  const myShift = !!s?.mine;
+  const branchRequired = d.error?.code === 'BRANCH_REQUIRED';
+
+  const cancelHandover = async () => {
+    if (!data?.handoverFromMe) return;
+    if (!(await confirm({ title: 'Kasa devri geri alınsın mı?', message: `${data.handoverFromMe.to} henüz teslim almadı. Geri alırsanız vardiyanız yeniden açılır.`, undo: 'Gerekirse kasayı yeniden devredebilirsiniz.', confirmLabel: 'Devri geri al' }))) return;
+    try { await api(`/sube/devir/${data.handoverFromMe.id}/iptal`, { method: 'POST' }); await finish({ tone: 'info', title: 'Kasa devri geri alındı', text: 'Vardiyanız yeniden açık.' }); }
+    catch (e) { setDone({ tone: 'critical', title: 'Geri alınamadı', text: e instanceof ApiError ? e.message : 'Tekrar deneyin' }); }
+  };
+
+  return (
+    <>
+      <header className="apptop">
+        <span className="row" style={{ alignItems: 'center', gap: 10 }}>
+          <Brandmark width={88} />
+          <span className="apptop-sub">{data?.branch.name ?? 'Şube paneli'}</span>
+        </span>
+        <div className="row" style={{ alignItems: 'center' }}>
+          <span className="dj-branch-who">{me.data?.user.name}</span>
+          <button className="dj-btn" data-size="sm" onClick={logout}>Çıkış yap</button>
+        </div>
+      </header>
+      <main className="main dj-branch">
+        <ErrorState error={me.error ?? (branchRequired ? null : d.error)} onRetry={d.reload} />
+        {branchRequired ? <Alert tone="warning" title="Şube seçilemedi">Birden çok şubede yetkiniz var. Çalıştığınız şubedeki QR kodu okutarak yeniden giriş yapın. <button className="dj-linklike" onClick={logout}>Çıkış yap</button></Alert> : null}
+        {(me.loading || (d.loading && !data)) && !d.error ? <Loading /> : null}
+        {data ? (
+          <div className="stack">
+            <section className="dj-branch-head" aria-label="Bugün">
+              <div>
+                <h1>{data.branch.name}</h1>
+                <p className="muted">{data.business.name} · {date(data.today)}{data.hours.defined ? (data.hours.closedDay ? ' · Bugün kapalı gün' : ` · ${data.hours.opensAt}–${data.hours.closesAt}`) : ''}</p>
+              </div>
+              <ShiftBadge d={data} />
+            </section>
+            {done ? <Alert tone={done.tone} title={done.title} action={<button className="dj-linklike" onClick={() => setDone(null)}>Kapat</button>}>{done.text}</Alert> : null}
+            {!data.cash ? <Alert tone="warning" title="Şube kasası tanımlı değil">Vardiya ve kasadan masraf girişi için merkez yöneticisi şubenin kasasını seçmeli. Kendi cebinizden yaptığınız masrafı yine de girebilirsiniz.</Alert> : null}
+
+            {/* Sıradaki iş: duruma göre tek ana eylem */}
+            {data.handoverToMe ? (
+              <Card title="Size kasa devredildi" subtitle={`${data.handoverToMe.from} kasayı ${time(data.handoverToMe.createdAt)} saatinde size devretti. Kasadaki parayı sayın ve girin.`}>
+                <Button variant="primary" onClick={() => setPanel('receive')}>Kasayı sayıp teslim al</Button>
+              </Card>
+            ) : data.handoverFromMe ? (
+              <Card title="Kasa devri onay bekliyor" subtitle={`${data.handoverFromMe.to} kasayı sayıp teslim alınca devir tamamlanır.`}>
+                <Button onClick={cancelHandover}>Devri geri al</Button>
+              </Card>
+            ) : !s && data.cash ? (
+              <Card title="Vardiya kapalı" subtitle="Güne başlamadan önce kasadaki parayı sayıp vardiyayı açın.">
+                <Button variant="primary" onClick={() => setPanel('open')}>Vardiyayı aç</Button>
+              </Card>
+            ) : s && !myShift ? (
+              <Card title="Kasa başka personelde" subtitle={`Açık vardiya ${s.openedBy} üzerinde (${time(s.openedAt)}). Kasayı devralmak için ondan kasa devri isteyin.`}><span /></Card>
+            ) : null}
+
+            <section className="dj-branch-actions" aria-label="İşlemler">
+              <Button variant={myShift ? 'primary' : 'secondary'} onClick={() => setPanel('expense')}>Masraf gir</Button>
+              {myShift ? <Button onClick={() => setPanel('doc')}>Belge ekle</Button> : null}
+              {myShift ? <Button onClick={() => setPanel('handover')} disabled={!data.colleagues.length} title={!data.colleagues.length ? 'Şubede başka personel hesabı yok' : undefined}>Kasayı devret</Button> : null}
+              {myShift ? <Button onClick={() => setPanel('close')}>Gün sonunu yap</Button> : null}
+            </section>
+
+            {myShift && s.documents.length ? (
+              <Card title="Bu vardiyanın belgeleri">
+                <ul className="dj-branch-list">{s.documents.map((x) => <li key={x.id}><StatusBadge tone="info">{DOC_TYPE_LABEL[x.docType ?? 'DIGER']}</StatusBadge> <span className="dj-branch-file">{x.fileName}</span></li>)}</ul>
+              </Card>
+            ) : null}
+
+            <Card title="Masraflarım" subtitle={`${Number(data.limits.autoApproveLimit) > 0 ? `${fmt(data.limits.autoApproveLimit)} ₺'ye kadar kasa masrafları kendiliğinden onaylanır; üstü merkez onayına gider. ` : 'Tüm masraflar merkez onayına gider. '}${Number(data.limits.documentRequiredAbove) > 0 ? `${fmt(data.limits.documentRequiredAbove)} ₺ üstünde belge fotoğrafı gerekir.` : 'Her masrafa belge fotoğrafı ekleyin.'}`}>
+              {data.expenses.length ? <ExpenseList items={data.expenses} onDone={finish} /> : <EmptyState title="Henüz masraf girmediniz" reason="Şube için yaptığınız harcamaları “Masraf gir” ile kaydedin. Fişin fotoğrafını eklemeyi unutmayın." />}
+            </Card>
+
+            <details className="dj-branch-more">
+              <summary>Görünüm</summary>
+              <ThemeSelect />
+            </details>
+          </div>
+        ) : null}
+
+        <Dialog open={panel === 'open'} onClose={() => setPanel(null)} title="Vardiyayı aç">
+          {panel === 'open' ? (
+          <CountForm label="Kasada saydığınız para" hint="Kasadaki tüm nakdi sayın. Sistemdeki tutar size gösterilmez; fark varsa merkez inceler." submit="Vardiyayı aç"
+            onSubmit={async (v) => { const r = await api<{ late: boolean }>('/sube/vardiya-ac', { method: 'POST', json: v }); await finish({ tone: 'good', title: 'Vardiya açıldı', text: r.late ? 'Açılış saatinden geç açıldığı merkeze bildirildi.' : undefined }); }} />
+          ) : null}
+        </Dialog>
+        <Dialog open={panel === 'receive'} onClose={() => setPanel(null)} title="Kasayı teslim al">
+          {panel === 'receive' ? (
+          <CountForm label="Kasada saydığınız para" hint="Devreden kişinin söylediği tutar size gösterilmez. Kendi saydığınızı girin." submit="Teslim al"
+            onSubmit={async (v) => { const r = await api<{ matched: boolean }>(`/sube/devir/${data!.handoverToMe!.id}/teslim-al`, { method: 'POST', json: v }); await finish(r.matched ? { tone: 'good', title: 'Kasa teslim alındı', text: 'Sayımlar tutuyor. Vardiyanız açıldı.' } : { tone: 'warning', title: 'Kasa teslim alındı, sayımlar farklı', text: 'Fark merkeze bildirildi. Vardiyanız açıldı.' }); }} />
+          ) : null}
+        </Dialog>
+        <Dialog open={panel === 'handover'} onClose={() => setPanel(null)} title="Kasayı devret">
+          {panel === 'handover' && data ? <HandoverForm colleagues={data.colleagues} onSubmit={async (v) => { const r = await api<{ to: string }>('/sube/kasa-devret', { method: 'POST', json: v }); await finish({ tone: 'info', title: 'Kasa devredildi', text: `${r.to} kasayı sayıp teslim alınca devir tamamlanır.` }); }} /> : null}
+        </Dialog>
+        <Dialog open={panel === 'close'} onClose={() => setPanel(null)} title="Gün sonu">
+          {panel === 'close' ? (
+          <CloseForm onSubmit={async (v) => { const r = await api<{ hasDifference: boolean }>('/sube/vardiya-kapat', { method: 'POST', json: v }); await finish({ tone: 'good', title: 'Gün sonu kaydedildi', text: r.hasDifference ? 'Kasa sayımında fark var; merkez inceleyecek.' : 'Z raporu ve POS slipini “Belge ekle” ile yüklemeyi unutmayın.' }); }} />
+          ) : null}
+        </Dialog>
+        <Dialog open={panel === 'expense'} onClose={() => setPanel(null)} title="Masraf gir">
+          {panel === 'expense' && data ? <ExpenseForm d={data} onDone={finish} /> : null}
+        </Dialog>
+        <Dialog open={panel === 'doc'} onClose={() => setPanel(null)} title="Belge ekle">
+          {panel === 'doc' ? (
+          <DocForm path="/sube/belge" hint="Z raporu, POS gün sonu slipi, irsaliye gibi vardiya belgeleri." onDone={(m) => finish(m)} />
+          ) : null}
+        </Dialog>
+        {confirmEl}
+      </main>
+    </>
+  );
+}
+
+const fmt = (v: string) => Number(v).toLocaleString('tr-TR', { minimumFractionDigits: 0, maximumFractionDigits: 2 });
+
+function ShiftBadge({ d }: { d: Durum }) {
+  if (d.handoverToMe) return <StatusBadge tone="warning">Teslim almanız bekleniyor</StatusBadge>;
+  if (d.handoverFromMe) return <StatusBadge tone="info">Devir onayı bekleniyor</StatusBadge>;
+  if (!d.shift) return <StatusBadge tone="neutral">Vardiya kapalı</StatusBadge>;
+  if (d.shift.mine) return <StatusBadge tone="good">Vardiya sizde · {time(d.shift.openedAt)}</StatusBadge>;
+  return <StatusBadge tone="info">Vardiya: {d.shift.openedBy}</StatusBadge>;
+}
+
+function CountForm({ label, hint, submit, onSubmit }: { label: string; hint: string; submit: string; onSubmit: (v: { counted: string; note?: string }) => Promise<void> }) {
+  const [counted, setCounted] = useState('');
+  const [note, setNote] = useState('');
+  const save = useSubmit(async () => onSubmit({ counted: normalizeAmount(counted), ...(note.trim() ? { note: note.trim() } : {}) }));
+  return (
+    <form className="dj-form dj-form-one" onSubmit={(e: FormEvent) => { e.preventDefault(); void save.run(); }}>
+      <Field label={label} hint={hint}>{(id) => <MoneyInput id={id} value={counted} onChange={setCounted} required />}</Field>
+      <Field label="Not" optional>{(id) => <input id={id} value={note} onChange={(e) => setNote(e.target.value)} maxLength={500} />}</Field>
+      {save.error ? <Alert tone="critical" title="Kaydedilemedi">{save.error.message}</Alert> : null}
+      <div className="dj-form-actions"><Button variant="primary" type="submit" busy={save.busy} disabled={!counted.trim()}>{submit}</Button></div>
+    </form>
+  );
+}
+
+function HandoverForm({ colleagues, onSubmit }: { colleagues: { id: string; name: string }[]; onSubmit: (v: { toUserId: string; counted: string; note?: string }) => Promise<void> }) {
+  const [to, setTo] = useState(colleagues.length === 1 ? colleagues[0].id : '');
+  const [counted, setCounted] = useState('');
+  const [note, setNote] = useState('');
+  const save = useSubmit(async () => onSubmit({ toUserId: to, counted: normalizeAmount(counted), ...(note.trim() ? { note: note.trim() } : {}) }));
+  return (
+    <form className="dj-form dj-form-one" onSubmit={(e: FormEvent) => { e.preventDefault(); void save.run(); }}>
+      <Field label="Teslim alacak kişi">{(id) => <select id={id} value={to} onChange={(e) => setTo(e.target.value)} required><option value="">Seçin</option>{colleagues.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>}</Field>
+      <Field label="Kasada saydığınız para" hint="Teslim alan kişi de kendisi sayacak. İki sayım farklıysa merkez inceler.">{(id) => <MoneyInput id={id} value={counted} onChange={setCounted} required />}</Field>
+      <Field label="Not" optional>{(id) => <input id={id} value={note} onChange={(e) => setNote(e.target.value)} maxLength={500} />}</Field>
+      {save.error ? <Alert tone="critical" title="Devredilemedi">{save.error.message}</Alert> : null}
+      <div className="dj-form-actions"><Button variant="primary" type="submit" busy={save.busy} disabled={!to || !counted.trim()}>Kasayı devret</Button></div>
+    </form>
+  );
+}
+
+function CloseForm({ onSubmit }: { onSubmit: (v: { counted: string; zReportTotal?: string; cardTotal?: string; note?: string }) => Promise<void> }) {
+  const [counted, setCounted] = useState('');
+  const [z, setZ] = useState('');
+  const [card, setCard] = useState('');
+  const [note, setNote] = useState('');
+  const save = useSubmit(async () => onSubmit({ counted: normalizeAmount(counted), ...(z.trim() ? { zReportTotal: normalizeAmount(z) } : {}), ...(card.trim() ? { cardTotal: normalizeAmount(card) } : {}), ...(note.trim() ? { note: note.trim() } : {}) }));
+  return (
+    <form className="dj-form dj-form-one" onSubmit={(e: FormEvent) => { e.preventDefault(); void save.run(); }}>
+      <Field label="Kasada saydığınız para" hint="Gün sonu kasa sayımı. Sistemdeki tutar gösterilmez.">{(id) => <MoneyInput id={id} value={counted} onChange={setCounted} required />}</Field>
+      <Field label="Z raporu toplamı" optional hint="Yazar kasa Z raporundaki günlük toplam">{(id) => <MoneyInput id={id} value={z} onChange={setZ} />}</Field>
+      <Field label="Kartlı satış toplamı" optional hint="POS gün sonu slipindeki toplam">{(id) => <MoneyInput id={id} value={card} onChange={setCard} />}</Field>
+      <Field label="Not" optional>{(id) => <input id={id} value={note} onChange={(e) => setNote(e.target.value)} maxLength={500} />}</Field>
+      {save.error ? <Alert tone="critical" title="Kaydedilemedi">{save.error.message}</Alert> : null}
+      <div className="dj-form-actions"><Button variant="primary" type="submit" busy={save.busy} disabled={!counted.trim()}>Günü kapat</Button></div>
+    </form>
+  );
+}
+
+function FilePick({ file, setFile, docType, setDocType }: { file: File | null; setFile: (f: File | null) => void; docType: string; setDocType: (v: string) => void }) {
+  const ref = useRef<HTMLInputElement>(null);
+  return (
+    <>
+      <Field label="Belge fotoğrafı" optional hint="Fiş, fatura, dekont. Kamera açılır; dosya da seçebilirsiniz (JPEG, PNG, PDF, en çok 10 MB).">{(id) => (
+        <div className="dj-file-pick">
+          <input ref={ref} id={id} type="file" accept="image/jpeg,image/png,image/webp,application/pdf" capture="environment" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
+          {file ? <button type="button" className="dj-linklike" onClick={() => { setFile(null); if (ref.current) ref.current.value = ''; }}>Kaldır</button> : null}
+        </div>
+      )}</Field>
+      {file ? (
+        <Field label="Belge türü" hint="Boş bırakırsanız sistem belgeyi okuyup türünü önerir">{(id) => (
+          <select id={id} value={docType} onChange={(e) => setDocType(e.target.value)}>
+            <option value="">Otomatik tanı</option>
+            {DOC_TYPES.map((t) => <option key={t} value={t}>{DOC_TYPE_LABEL[t]}</option>)}
+          </select>
+        )}</Field>
+      ) : null}
+    </>
+  );
+}
+
+function ExpenseForm({ d, onDone }: { d: Durum; onDone: (m: { tone: Tone; title: string; text?: string }) => Promise<void> }) {
+  const [key] = useState(newKey);
+  const [amount, setAmount] = useState('');
+  const [categoryId, setCat] = useState('');
+  const [description, setDesc] = useState('');
+  const [paidFrom, setPaidFrom] = useState<'CASH' | 'EMPLOYEE'>(d.cash ? 'CASH' : 'EMPLOYEE');
+  const [employeeId, setEmp] = useState('');
+  const [file, setFile] = useState<File | null>(null);
+  const [docType, setDocType] = useState('');
+  const save = useSubmit(async () => {
+    const f = new FormData();
+    f.set('idempotencyKey', key);
+    f.set('amount', normalizeAmount(amount));
+    f.set('categoryId', categoryId);
+    f.set('description', description.trim());
+    f.set('paidFrom', paidFrom);
+    if (paidFrom === 'EMPLOYEE') f.set('employeeId', employeeId);
+    if (file) { f.set('file', file); if (docType) f.set('docType', docType); }
+    const r = await api<{ status: string; autoApproved: boolean; reasons: string[]; document: null | { docType: string; duplicateOf: unknown } }>('/sube/masraf', { method: 'POST', body: f });
+    const docNote = r.document ? ` Belge: ${DOC_TYPE_LABEL[r.document.docType] ?? 'Diğer'}.` : '';
+    await onDone(r.autoApproved ? { tone: 'good', title: 'Masraf kaydedildi', text: `Limit içinde olduğu için onaylandı.${docNote}` } : { tone: 'info', title: 'Masraf merkez onayına gönderildi', text: `${r.reasons.join(' ')}${docNote}` });
+  });
+  const cats = d.categories.map((c) => ({ id: c.id, name: c.parentId ? `${d.categories.find((p) => p.id === c.parentId)?.name ?? ''} › ${c.name}` : c.name }));
+  const needDoc = Number(normalizeAmount(amount) || 0) > Number(d.limits.documentRequiredAbove) && !file;
+  return (
+    <form className="dj-form dj-form-one" onSubmit={(e: FormEvent) => { e.preventDefault(); void save.run(); }}>
+      <Field label="Tutar">{(id) => <MoneyInput id={id} value={amount} onChange={setAmount} required />}</Field>
+      <Field label="Gider başlığı">{(id) => <SearchSelect id={id} value={categoryId} onChange={setCat} options={cats} placeholder="Başlık seçin" />}</Field>
+      <Field label="Ne için harcandı?">{(id) => <input id={id} value={description} onChange={(e) => setDesc(e.target.value)} required minLength={2} maxLength={300} placeholder="Örn. temizlik malzemesi" />}</Field>
+      <div className="dj-field">
+        <span className="dj-field-label">Kim ödedi?</span>
+        <Segmented label="Kim ödedi" value={paidFrom} onChange={setPaidFrom} options={[...(d.cash ? [{ value: 'CASH' as const, label: 'Şube kasasından' }] : []), { value: 'EMPLOYEE' as const, label: 'Kendi cebinden' }]} />
+      </div>
+      {paidFrom === 'EMPLOYEE' ? (
+        <Field label="Ödeyen personel" hint="Merkez onaylayınca kişiye geri ödenecek tutar olarak izlenir">{(id) => <select id={id} value={employeeId} onChange={(e) => setEmp(e.target.value)} required><option value="">Seçin</option>{d.employees.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select>}</Field>
+      ) : null}
+      <FilePick file={file} setFile={setFile} docType={docType} setDocType={setDocType} />
+      {needDoc ? <Alert tone="warning" title="Belge fotoğrafı eklenmedi">Bu tutarda belge gerekir. Belgesiz gönderirseniz masraf merkez onayına düşer.</Alert> : null}
+      {save.error ? <Alert tone="critical" title="Kaydedilemedi">{save.error.message}</Alert> : null}
+      <div className="dj-form-actions"><Button variant="primary" type="submit" busy={save.busy} disabled={!amount.trim() || !categoryId || description.trim().length < 2 || (paidFrom === 'EMPLOYEE' && !employeeId)}>Masrafı kaydet</Button></div>
+    </form>
+  );
+}
+
+function DocForm({ path, hint, onDone }: { path: string; hint: string; onDone: (m: { tone: Tone; title: string; text?: string }) => Promise<void> }) {
+  const [file, setFile] = useState<File | null>(null);
+  const [docType, setDocType] = useState('');
+  const save = useSubmit(async () => {
+    const f = new FormData();
+    f.set('file', file!);
+    if (docType) f.set('docType', docType);
+    const r = await api<{ docType: string; source: string; duplicateOf: null | { createdAt: string } }>(path, { method: 'POST', body: f });
+    await onDone({ tone: 'good', title: 'Belge eklendi', text: `Tür: ${DOC_TYPE_LABEL[r.docType] ?? 'Diğer'}${r.source === 'AUTO' ? ' (otomatik tanındı, merkez düzeltebilir)' : ''}.` });
+  });
+  return (
+    <form className="dj-form dj-form-one" onSubmit={(e: FormEvent) => { e.preventDefault(); void save.run(); }}>
+      <p className="muted" style={{ margin: 0 }}>{hint}</p>
+      <FilePick file={file} setFile={setFile} docType={docType} setDocType={setDocType} />
+      {save.error ? <Alert tone="critical" title={save.error.code === 'DUPLICATE_DOCUMENT' ? 'Bu belge daha önce yüklenmiş' : 'Yüklenemedi'}>{save.error.message}</Alert> : null}
+      <div className="dj-form-actions"><Button variant="primary" type="submit" busy={save.busy} disabled={!file}>Belgeyi yükle</Button></div>
+    </form>
+  );
+}
+
+function ExpenseList({ items, onDone }: { items: Expense[]; onDone: (m: { tone: Tone; title: string; text?: string }) => Promise<void> }) {
+  const [docFor, setDocFor] = useState<Expense | null>(null);
+  const [confirmEl, confirm] = useConfirm();
+  const cancel = async (e: Expense) => {
+    if (!(await confirm({ title: 'Masraf iptal edilsin mi?', message: `${e.description} (${fmt(e.amount)} ₺) merkez onayına gitmeyecek.`, undo: 'İptal geri alınmaz; gerekirse masrafı yeniden girin.', confirmLabel: 'Masrafı iptal et', danger: true }))) return;
+    try { await api(`/sube/masraf/${e.id}/iptal`, { method: 'POST' }); await onDone({ tone: 'info', title: 'Masraf iptal edildi' }); }
+    catch (err) { await onDone({ tone: 'critical', title: 'İptal edilemedi', text: err instanceof ApiError ? err.message : undefined }); }
+  };
+  return (
+    <>
+      <ul className="dj-branch-expenses">
+        {items.map((e) => (
+          <li key={e.id}>
+            <div className="dj-branch-exp-main">
+              <strong>{e.description}</strong>
+              <span className="muted">{date(e.date)} · {e.category} · {e.paidFrom === 'EMPLOYEE' ? 'Kendi cebinden' : 'Kasadan'}</span>
+              {e.reason && e.status !== 'APPROVED' ? <span className="dj-small">{e.status === 'REJECTED' ? `Red gerekçesi: ${e.reason}` : e.reason}</span> : null}
+              {e.paidFrom === 'EMPLOYEE' && e.status === 'APPROVED' ? <span className="dj-small">Geri ödenen: <Money value={e.reimbursed} /> / <Money value={e.amount} /></span> : null}
+            </div>
+            <div className="dj-branch-exp-side">
+              <span className="num"><Money value={e.amount} /></span>
+              <StatusBadge tone={STATUS_TONE[e.status]}>{e.statusLabel}</StatusBadge>
+              <span className="dj-small muted">{e.documents.length ? `${e.documents.length} belge` : 'Belge yok'}</span>
+              <span className="row" style={{ gap: 8 }}>
+                {e.status === 'PENDING' || e.status === 'APPROVED' ? <button className="dj-linklike" onClick={() => setDocFor(e)}>Belge ekle</button> : null}
+                {e.status === 'PENDING' ? <button className="dj-linklike" onClick={() => void cancel(e)}>İptal et</button> : null}
+              </span>
+            </div>
+          </li>
+        ))}
+      </ul>
+      <Dialog open={!!docFor} onClose={() => setDocFor(null)} title="Masrafa belge ekle">
+        {docFor ? <DocForm path={`/sube/masraf/${docFor.id}/belge`} hint={`${docFor.description} · ${fmt(docFor.amount)} ₺`} onDone={async (m) => { setDocFor(null); await onDone(m); }} /> : null}
+      </Dialog>
+      {confirmEl}
+    </>
+  );
+}

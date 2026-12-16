@@ -51,8 +51,8 @@ async function request<T>(path: string, init?: RequestInit & { json?: unknown })
     const data = await res.json().catch(() => ({}));
     const reason = data.code ? `?neden=${encodeURIComponent(data.code)}` : '';
     // Oturum düşünce tüm istemci durumu bilerek sıfırlanır (eski kapsamdaki veri bellekte kalmasın)
-    // eslint-disable-next-line @next/next/no-location-assign-relative-destination
-    window.location.href = `/giris${reason}`;
+    // Şube personeli şube giriş ekranına döner (cihazdaki şube bağlantısıyla)
+    window.location.href = path.startsWith('/sube/') ? `/sube/giris` : `/giris${reason}`;
     throw new ApiError(401, data.code ?? 'UNAUTHORIZED', data.message ?? 'Oturum gerekli');
   }
   const ct = res.headers.get('content-type') ?? '';

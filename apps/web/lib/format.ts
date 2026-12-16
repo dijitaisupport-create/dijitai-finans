@@ -37,9 +37,14 @@ export const KIND_LABEL: Record<string, string> = {
   CASH: 'Kasa', BANK: 'Banka', POS_PENDING: 'Bekleyen POS', BLOCKED: 'Bloke', RECEIVABLE: 'Alacak', PAYABLE: 'Borç', INTERCO: 'Grup içi cari', LOAN: 'Kredi', ADVANCE: 'Personel avansı',
   OPENING_EQUITY: 'Açılış karşılığı', OWNER: 'Elden nakit hesabı', REVENUE: 'Gelir', CONTRA_REVENUE: 'İade ve indirim', COGS: 'Satılan ürün/hizmet maliyeti', OPEX: 'Faaliyet gideri', VAT: 'KDV (yönetimsel)',
 };
-export const ROLE_LABEL: Record<string, string> = { CENTER_ADMIN: 'Merkez yöneticisi', FINANCE_STAFF: 'Finans çalışanı', OWNER: 'Patron' };
+export const ROLE_LABEL: Record<string, string> = { CENTER_ADMIN: 'Merkez yöneticisi', FINANCE_STAFF: 'Finans çalışanı', OWNER: 'Patron', BRANCH_STAFF: 'Şube personeli' };
 export const REVIEW_LABEL: Record<string, string> = {
   CASH_COUNT_DIFF: 'Kasa sayım farkı', INTERCO_UNVERIFIED: 'Doğrulanmamış grup içi transfer', IMPORT_ERRORS: 'Aktarım hatası', INTERCO_STOCK: 'İşletmeler arası sevk',
   POS_UNSETTLED: 'Bankaya geçmemiş POS', INTERCO_MISMATCH: 'Grup içi fark', SOURCE_STALE: 'Güncel olmayan kaynak',
   RENT_OVERDUE: 'Geciken kira', RENT_NOT_ACCRUED: 'Tahakkuk edilmemiş kira', EXPENSE_OVERDUE: 'Girilmemiş masraf', EINVOICE_PENDING: 'Bekleyen e-Fatura', LOAN_OVERDUE: 'Geciken kredi taksiti',
+  SHIFT_OPEN_DIFF: 'Vardiya açılış farkı', SHIFT_CLOSE_DIFF: 'Kasa devri öncesi fark', SHIFT_LATE_OPEN: 'Geç açılış', SHIFT_LATE_CLOSE: 'Geç gün sonu', CASH_HANDOVER_DIFF: 'Kasa devrinde fark', DUPLICATE_DOCUMENT: 'Benzer belge',
 };
+
+/** Şube belgesi türleri (sunucudaki sınıflandırmayla aynı adlar) */
+export const DOC_TYPE_LABEL: Record<string, string> = { FIS: 'Fiş', FATURA: 'Fatura', IRSALIYE: 'İrsaliye', Z_RAPORU: 'Z raporu', POS_SLIP: 'POS slipi', DEKONT: 'Dekont', DIGER: 'Diğer' };
+export const DOC_TYPES = Object.keys(DOC_TYPE_LABEL);

@@ -1,8 +1,31 @@
 # Devir notu (HANDOVER)
 
-Son güncelleme: 2026-12-16 — Paket 03 kabul edildi; 2bd07df kontrollü yayına hazırlanıyor (kullanıcı yazılı onayı 13:51 TSİ, kritik sorun yoksa).
+Son güncelleme: 2026-12-16 — Paket 03 YAYINDA (2bd07df, ~14:05 TSİ). Paket 04 ayrı dalda geliştirildi, YAYINDA DEĞİL.
 
-## Durum
+## Paket 04 (dal `claude/paket-04-sube-ocr-onay`, f8a9898 üstüne) — onaysız yayın YOK
+- Kullanıcı isteği (13:51 TSİ): Şube Paneli, OCR ve Merkez Onay Sistemi + 10 ek madde, SMTP/VAPID yönetim ekranı. "Paket 04'ü ayrıca onay almadan yayınlama."
+- Yayın bekleyen migration'lar: 20261218010000_integration_setting, 20261218030000_branch_staff_role (enum değeri; tek başına işlemde), 20261218050000_branch_ops. Hepsi ekleyici; `document.doc_one_target` kısıtı gevşetildi (yeni hedefler: şube masrafı, vardiya).
+- Yayında üretim `api.env`'e `SECRETS_KEY` (openssl rand -base64 32) eklenmeli; yoksa JWT_SECRET'tan türetilir (sonra eklenirse ekrandaki SMTP parolası/VAPID yeniden girilir).
+- Belge okuma (tesseract.js, yerel) varsayılan kapalı. Açılmadan önce sunucuda bellek ölçülmeli (işçi ~150–250 MB); zamanlayıcı `NOTIFY_SCHEDULER=on` iken 20 sn'de bir kuyruğa bakar.
+
+| Madde | Durum |
+|---|---|
+| Şube paneli `/sube` + QR giriş `/sube/giris?b=` | Tamam |
+| 1 Vardiya açılış ve kasa devri | Tamam (kör sayım; fark incelemeye) |
+| 2 Personeller arası kasa teslim doğrulaması | Tamam (iki taraflı sayım, kabul/farklı, geri alma) |
+| 3 Ayarlanabilir şube masraf onay limitleri | Tamam (tek, günlük, belge sınırı; merkez onayı) |
+| 4 Otomatik belge sınıflandırma | Tamam (fiş, fatura, irsaliye, Z, POS slipi, dekont; anahtar kelime + okunan metin) |
+| 5 Şube operasyon performans ekranı | Tamam |
+| 6 Şubeye özel güvenli QR giriş | Tamam (özet saklanır, süreli, iptal, QR zorunlu seçeneği) |
+| 7 OCR maliyet ve kullanım takibi | Tamam (aylık sınır, sayfa başı iç maliyet, Şube belgeleri ekranı) |
+| 8 Şube bazlı çalışma/kapanış saatleri | Tamam (gece yarısını geçen kapanış, geç açılış/gün sonu) |
+| 9 Personel cebinden masraf geri ödemesi | Tamam (gider + borç; geri ödeme borç ödemesi, kısmi) |
+| 10 Eksik ve mükerrer belge tespiti | Tamam (aynı dosya reddi, benzer belge incelemesi, eksik listesi) |
+| SMTP/VAPID yönetim ekranı | Tamam (şifreli sır, deneme e-postası yalnız yöneticiye, VAPID üret) |
+
+Ekranlar: Kontrol › Şube operasyonu (Masraf onayları, Şube belgeleri, Şube performansı); Ayarlar › İşletme ve şubeler › Şube ayarları ve QR giriş; Ayarlar › Kontrol ve bildirim ayarları › Bağlantılar; Kullanıcılar'da "Şube personeli" rolü.
+
+## Paket 03 yayın notları (tarihçe)
 - Canlı: 0e8750f (2026-12-16 09:01 TSİ). Yayın adayı f843ff5 korunuyor; Paket 03 commit'leri üstünde, aynı dalda: `claude/project-thread-ju701c` (son 8ce55e2 ve belge commit'i).
 - Canlıya yayın kullanıcının yazılı onayı ("yeni sürümü yayınla") olmadan yapılmaz. Paket 03 isteği yayın yapılmamasını açıkça söylüyor.
 - Yayında olmayan migration'lar (sırayla): 20261217010000_headings_payroll_waybill, 20261217030000_journal_document_no, 20261217050000_journal_party_document, 20261217070000_expense_card_details, 20261217090000_control_setting, 20261217110000_notifications, 20261217130000_payroll_detail, 20261217150000_journal_line_journal_idx, 20261217170000_pos_matching, 20261217190000_goods_receipt, 20261217210000_go_live.

@@ -6,7 +6,7 @@ import { ROLE_LABEL } from '@/lib/format';
 import { Alert, Button, Card, Dialog, EmptyState, ErrorState, Field, Loading, PageHeader, ProcedureNote, StatusBadge, useConfirm } from '@/components/ui';
 import { bizName, branchName, useMeta } from '@/components/shell/meta';
 
-type Role = 'CENTER_ADMIN' | 'FINANCE_STAFF' | 'OWNER';
+type Role = 'CENTER_ADMIN' | 'FINANCE_STAFF' | 'OWNER' | 'BRANCH_STAFF';
 type Perm = 'approve' | 'payroll' | 'import' | 'period_close' | 'manage_users' | 'documents' | 'informal_cash';
 interface User { id: string; name: string; email: string; role: Role; status: 'ACTIVE' | 'DISABLED'; permissions: Perm[]; scopes: { businessId: string | null; branchId: string | null }[] }
 
@@ -50,6 +50,7 @@ export default function UsersPage() {
       <ProcedureNote>
         <ul>
           <li><strong>Merkez yöneticisi</strong> tüm grubu (ya da seçilen işletmeleri) görür, tanım ve onay yapar. <strong>Finans çalışanı</strong> yalnız atandığı işletme/şubelerde giriş ve aktarım yapar. <strong>Patron</strong> yalnız izin verilen işletmelerin toplu özetini görür.</li>
+          <li><strong>Şube personeli</strong> yalnız şube panelini kullanır: vardiya açma, gün sonu, kasa devri, masraf ve belge girişi. Bakiye, defter ve başka şube göremez. Kapsamına yalnız şube seçilir.</li>
           <li>Kapsamı seçilmemiş finans çalışanı ve patron hesabı kapalı kalır. Patrona işlem izni verilemez.</li>
           <li>Rol, kapsam veya izin değişince kişinin açık oturumu kapanır; yeniden giriş yapınca yeni yetkiyle devam eder. Hesap silinmez, kapatılır.</li>
         </ul>
@@ -70,7 +71,7 @@ export default function UsersPage() {
                       <td><strong>{u.name}</strong>{self ? <span className="muted"> (siz)</span> : null} {u.status === 'DISABLED' ? <StatusBadge tone="neutral">Kapalı</StatusBadge> : null}<div className="muted" style={{ fontSize: 12, overflowWrap: 'anywhere' }}>{u.email}</div></td>
                       <td>{ROLE_LABEL[u.role]}</td>
                       <td style={{ maxWidth: 260 }}>{!u.scopes.length && u.role !== 'CENTER_ADMIN' ? <StatusBadge tone="warning">Kapsam yok, hesap kapalı</StatusBadge> : scopeText(u)}</td>
-                      <td>{u.role === 'OWNER' ? <span className="muted">Yalnız özet</span> : u.role === 'CENTER_ADMIN' ? 'Tüm izinler' : ['İçe aktarma', ...u.permissions.filter((p) => p !== 'import' && PERM_LABEL[p]).map((p) => PERM_LABEL[p])].join(', ')}</td>
+                      <td>{u.role === 'OWNER' ? <span className="muted">Yalnız özet</span> : u.role === 'BRANCH_STAFF' ? <span className="muted">Yalnız şube paneli</span> : u.role === 'CENTER_ADMIN' ? 'Tüm izinler' : ['İçe aktarma', ...u.permissions.filter((p) => p !== 'import' && PERM_LABEL[p]).map((p) => PERM_LABEL[p])].join(', ')}</td>
                       <td><div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
                         <Button size="sm" onClick={() => setEditing(u)}>Düzenle</Button>
                         <Button size="sm" variant="ghost" onClick={() => setResetting(u)}>Parola belirle</Button>
@@ -106,9 +107,11 @@ function UserForm({ user, self, onDone }: { user: User | null; self: boolean; on
   const [perms, setPerms] = useState<Perm[]>(user?.permissions ?? []);
   const [biz, setBiz] = useState<string[]>(user ? (user.scopes.map((s) => s.businessId).filter(Boolean) as string[]) : []);
   const branchScopes = user?.scopes.filter((s) => s.branchId) ?? [];
+  const [branches, setBranches] = useState<string[]>(branchScopes.map((s) => s.branchId!));
   const owner = role === 'OWNER';
+  const staff = role === 'BRANCH_STAFF';
   const save = useSubmit(async () => {
-    const scopes = [...biz.map((businessId) => ({ businessId })), ...branchScopes.map((s) => ({ branchId: s.branchId! }))];
+    const scopes = staff ? branches.map((branchId) => ({ branchId })) : [...biz.map((businessId) => ({ businessId })), ...branchScopes.map((s) => ({ branchId: s.branchId! }))];
     const permissions = role === 'FINANCE_STAFF' ? perms.filter((p) => p !== 'manage_users') : [];
     if (user) await api(`/kullanicilar/${user.id}`, { method: 'PUT', json: { name, ...(user.role !== 'OWNER' && role !== user.role ? { role } : {}), permissions, scopes } });
     else await api('/kullanicilar', { method: 'POST', json: { name, email, password, role, permissions, scopes } });
@@ -116,18 +119,29 @@ function UserForm({ user, self, onDone }: { user: User | null; self: boolean; on
   });
   const togglePerm = (p: Perm) => setPerms((x) => (x.includes(p) ? x.filter((y) => y !== p) : [...x, p]));
   const toggleBiz = (id: string) => setBiz((x) => (x.includes(id) ? x.filter((y) => y !== id) : [...x, id]));
+  const toggleBranch = (id: string) => setBranches((x) => (x.includes(id) ? x.filter((y) => y !== id) : [...x, id]));
   return (
     <form className="dj-form" onSubmit={(e: FormEvent) => { e.preventDefault(); void save.run(); }}>
       <Field label="Ad soyad">{(id) => <input id={id} value={name} onChange={(e) => setName(e.target.value)} required minLength={2} maxLength={80} />}</Field>
       {!user ? <Field label="E-posta" hint="Giriş adı olarak kullanılır">{(id) => <input id={id} type="email" value={email} onChange={(e) => setEmail(e.target.value)} required autoComplete="off" />}</Field> : null}
-      <Field label="Rol" hint={user?.role === 'OWNER' ? 'Patron hesabının rolü değiştirilemez' : undefined}>{(id) => (
-        <select id={id} value={role} disabled={user?.role === 'OWNER' || self} onChange={(e) => { const r = e.target.value as Role; setRole(r); if (r === 'OWNER') setPerms([]); }}>
+      <Field label="Rol" hint={user?.role === 'OWNER' ? 'Patron hesabının rolü değiştirilemez' : user?.role === 'BRANCH_STAFF' ? 'Şube personelinin rolü değiştirilemez; gerekirse yeni hesap açın' : undefined}>{(id) => (
+        <select id={id} value={role} disabled={user?.role === 'OWNER' || user?.role === 'BRANCH_STAFF' || self} onChange={(e) => { const r = e.target.value as Role; setRole(r); if (r === 'OWNER' || r === 'BRANCH_STAFF') setPerms([]); }}>
           <option value="FINANCE_STAFF">Finans çalışanı</option>
           <option value="CENTER_ADMIN">Merkez yöneticisi</option>
           {!user || user.role === 'OWNER' ? <option value="OWNER">Patron (yalnız özet)</option> : null}
+          {!user || user.role === 'BRANCH_STAFF' ? <option value="BRANCH_STAFF">Şube personeli (şube paneli)</option> : null}
         </select>
       )}</Field>
       {!user ? <Field label="Geçici parola" hint="En az 10 karakter. Kişiye güvenli yoldan iletin, ilk girişte değiştirsin.">{(id) => <input id={id} type="password" value={password} onChange={(e) => setPassword(e.target.value)} required minLength={10} autoComplete="new-password" />}</Field> : null}
+      {staff ? (
+        <fieldset style={{ gridColumn: '1 / -1', border: 0, padding: 0, margin: 0 }}>
+          <legend style={{ fontWeight: 600, marginBottom: 6 }}>Çalıştığı şubeler</legend>
+          <p className="muted" style={{ margin: '0 0 6px', fontSize: 13 }}>En az birini seçin. Birden çok şube seçilirse girişte QR bağlantısı hangi şubeyi gösteriyorsa orada çalışır.</p>
+          <div className="row" style={{ gap: 12, flexWrap: 'wrap' }}>
+            {meta.branches.map((b) => <label key={b.id} style={{ display: 'flex', gap: 6, alignItems: 'center', minHeight: 44 }}><input type="checkbox" checked={branches.includes(b.id)} onChange={() => toggleBranch(b.id)} /> {b.name}</label>)}
+          </div>
+        </fieldset>
+      ) : (
       <fieldset style={{ gridColumn: '1 / -1', border: 0, padding: 0, margin: 0 }}>
         <legend style={{ fontWeight: 600, marginBottom: 6 }}>Görebileceği işletmeler</legend>
         <p className="muted" style={{ margin: '0 0 6px', fontSize: 13 }}>{role === 'CENTER_ADMIN' ? 'Hiçbiri seçilmezse tüm grubu görür.' : 'En az birini seçin; seçilmezse hesap kapalı kalır.'}</p>
@@ -136,6 +150,7 @@ function UserForm({ user, self, onDone }: { user: User | null; self: boolean; on
         </div>
         {branchScopes.length ? <p className="muted" style={{ margin: '6px 0 0', fontSize: 13 }}>Ayrıca şube kapsamı: {branchScopes.map((s) => branchName(meta, s.branchId)).join(', ')}</p> : null}
       </fieldset>
+      )}
       {role === 'FINANCE_STAFF' ? (
         <fieldset style={{ gridColumn: '1 / -1', border: 0, padding: 0, margin: 0 }}>
           <legend style={{ fontWeight: 600, marginBottom: 6 }}>Ek izinler</legend>
@@ -148,9 +163,9 @@ function UserForm({ user, self, onDone }: { user: User | null; self: boolean; on
             ))}
           </div>
         </fieldset>
-      ) : <p className="muted" style={{ gridColumn: '1 / -1', margin: 0 }}>{owner ? 'Patron yalnız Patron Özeti’ni görür; işlem izni verilemez.' : 'Merkez yöneticisi rol gereği tüm izinlere sahiptir (onay, belgeler, bordro, dönem kapanışı, kullanıcı yönetimi).'}</p>}
+      ) : <p className="muted" style={{ gridColumn: '1 / -1', margin: 0 }}>{owner ? 'Patron yalnız Patron Özeti’ni görür; işlem izni verilemez.' : staff ? 'Şube personeline merkez izni verilmez. Masrafları limit üstündeyse merkez onayına düşer.' : 'Merkez yöneticisi rol gereği tüm izinlere sahiptir (onay, belgeler, bordro, dönem kapanışı, kullanıcı yönetimi).'}</p>}
       {save.error ? <div style={{ gridColumn: '1 / -1' }}><Alert tone="critical" title="Kaydedilemedi">{save.error.message}</Alert></div> : null}
-      <div className="dj-form-actions"><Button variant="primary" type="submit" busy={save.busy} disabled={name.trim().length < 2 || (!user && (!email || password.length < 10))}>{user ? 'Değişiklikleri kaydet' : 'Hesabı aç'}</Button></div>
+      <div className="dj-form-actions"><Button variant="primary" type="submit" busy={save.busy} disabled={name.trim().length < 2 || (!user && (!email || password.length < 10)) || (staff && !branches.length)}>{user ? 'Değişiklikleri kaydet' : 'Hesabı aç'}</Button></div>
     </form>
   );
 }

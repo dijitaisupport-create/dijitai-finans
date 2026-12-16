@@ -62,11 +62,19 @@ const NAV: { group: string; collapsible?: boolean; items: NavItem[] }[] = [
       { href: '/belgeler', label: 'Eksik belgeler' },
       { href: '/kapanis', label: 'Ay kapanışı' },
     ] },
+    { href: '/sube-onaylari', label: 'Şube operasyonu', tabs: [
+      { href: '/sube-onaylari', label: 'Masraf onayları' },
+      { href: '/sube-belgeleri', label: 'Şube belgeleri' },
+      { href: '/sube-performansi', label: 'Şube performansı' },
+    ] },
     { href: '/duzeltmeler', label: 'Düzeltme geçmişi' },
   ] },
   { group: 'Ayarlar', collapsible: true, items: [
     { href: '/kurulum', label: 'Kurulum rehberi' },
-    { href: '/isletmeler', label: 'İşletme ve şubeler' },
+    { href: '/isletmeler', label: 'İşletme ve şubeler', tabs: [
+      { href: '/isletmeler', label: 'İşletme ve şubeler' },
+      { href: '/sube-ayarlari', label: 'Şube ayarları ve QR giriş' },
+    ] },
     { href: '/gider-kalemleri', label: 'Gider kalemleri' },
     { href: '/kontrol-ayarlari', label: 'Kontrol ve bildirim ayarları' },
     { href: '/aktarim', label: 'Veri aktarımı' },
@@ -92,12 +100,14 @@ export default function CenterLayout({ children }: { children: React.ReactNode }
     return next;
   });
   const me = useApi<Me>('/auth/ben');
-  const meta = useApi<Meta>(me.data && me.data.user.role !== 'OWNER' ? '/meta' : null);
+  const center = me.data ? me.data.user.role === 'CENTER_ADMIN' || me.data.user.role === 'FINANCE_STAFF' : false;
+  const meta = useApi<Meta>(center ? '/meta' : null);
   useEffect(() => {
-    if (me.data?.user.role === 'OWNER') window.location.replace('/ozet');
-  }, [me.data]);
+    // Patron özete, şube personeli şube paneline: merkez ekranları yalnız merkez ekibi içindir
+    if (me.data && !center) window.location.replace(me.data.home);
+  }, [me.data, center]);
   if (me.error) return <main className="main"><ErrorState error={me.error} onRetry={me.reload} /></main>;
-  if (!me.data || me.data.user.role === 'OWNER' || (!meta.data && !meta.error)) return <Loading />;
+  if (!me.data || !center || (!meta.data && !meta.error)) return <Loading />;
   if (meta.error) return <main className="main"><ErrorState error={meta.error} onRetry={meta.reload} /></main>;
   const isAdmin = me.data.user.role === 'CENTER_ADMIN';
   const section = NAV.flatMap((g) => g.items).find((n) => n.tabs && n.tabs.some((t) => isActive(path, t.href)));

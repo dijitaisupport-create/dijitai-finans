@@ -49,6 +49,6 @@ export function useSubmit<A extends unknown[], R>(fn: (...a: A) => Promise<R>) {
 }
 
 export interface Me {
-  user: { id: string; name: string; role: 'CENTER_ADMIN' | 'FINANCE_STAFF' | 'OWNER'; permissions: string[] };
+  user: { id: string; name: string; role: 'CENTER_ADMIN' | 'FINANCE_STAFF' | 'OWNER' | 'BRANCH_STAFF'; permissions: string[]; branchId?: string | null };
   home: string;
 }

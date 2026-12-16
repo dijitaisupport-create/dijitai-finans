@@ -199,6 +199,8 @@ export function Segmented<T extends string>({ value, options, onChange, label }:
 /** Erişilebilir modal: native <dialog>, Esc ile kapanır, odak içeride kalır */
 export function Dialog({ open, onClose, title, children }: { open: boolean; onClose: () => void; title: string; children: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null);
+  // Sayfada birden çok pencere olabilir: başlık kimliği her pencereye özgü olmalı (erişilebilir ad doğru pencereye bağlanır)
+  const titleId = useId();
   useEffect(() => {
     const d = ref.current;
     if (!d) return;
@@ -206,10 +208,10 @@ export function Dialog({ open, onClose, title, children }: { open: boolean; onCl
     if (!open && d.open) d.close();
   }, [open]);
   return (
-    <dialog ref={ref} className="dj-dialog" onClose={onClose} aria-labelledby="dj-dialog-title">
+    <dialog ref={ref} className="dj-dialog" onClose={onClose} aria-labelledby={titleId}>
       <div className="dj-dialog-body">
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
-          <h2 id="dj-dialog-title">{title}</h2>
+          <h2 id={titleId}>{title}</h2>
           <Button variant="ghost" size="sm" onClick={onClose} aria-label="Pencereyi kapat">✕</Button>
         </div>
         {children}

@@ -326,3 +326,14 @@ Yayın adayı f843ff5 korunuyor; yeni commit'ler aynı dalda (`claude/project-th
 ### Son test sonuçları (2026-12-16)
 - Core 99/99, API 105/105 (34 dosya, gerçek PostgreSQL, RLS ve ikinci müşteri izolasyonu dahil), e2e 113/113 (masaüstü + mobil), API ve web lint + tsc temiz, web derlemesi başarılı.
 - Gerçek kullanıcı testi yapılmadı (otomasyon yerine geçmez).
+
+## 2026-12-16 — Paket 03 yayını ve Paket 04 (şube paneli, OCR, merkez onayı)
+- Paket 03 (2bd07df) ~14:05 TSİ yayında: önce `deploy/scripts/preflight.sh` (yedek + geri yükleme + 11 migration provası, veri birebir), sonra release.sh. Ayrıntı HANDOVER.md ve DEPLOYMENT.md §9.
+- Paket 04 ayrı dal `claude/paket-04-sube-ocr-onay`; YAYINDA DEĞİL, ayrı yazılı onay bekler.
+  - 04/1 (389ef2d): SMTP/VAPID/belge okuma ayarları; sırlar AES-256-GCM; deneme e-postası yalnız yöneticiye.
+  - 04/2 (519387a): şube personeli rolü, QR giriş, vardiya/kasa devri, şube masrafı + onay + geri ödeme, belge deposu, sınıflandırma, yerel OCR kuyruğu, benzer/mükerrer belge, şube ayarları ve performans API'leri.
+  - 04/3: web — `/sube` (telefon öncelikli şube paneli), `/sube/giris`, merkezde Masraf onayları, Şube belgeleri, Şube performansı, Şube ayarları ve QR giriş (QR kod yazdır/indir), Kullanıcılar'da şube personeli.
+  - Ortak düzeltme: `Dialog` başlık kimliği sabitti (`dj-dialog-title`); aynı sayfada birden çok pencerede erişilebilir ad yanlış pencereye bağlanıyordu. `useId` ile düzeltildi. Bildirim e2e testi önceki çalıştırmalardan kalan bildirimlere dayanıklı hale getirildi.
+- Testler: core 107/107, API 113/113 (36 dosya; yeni `sube.test.ts` 6 senaryo: rol/QR, saatler, vardiya/devir, masraf/onay/iade, eşzamanlılık, OCR/belge/performans; `baglanti-ayarlari.test.ts`), e2e 115 geçti + 1 atlandı (yeni `sube-paneli.spec.ts` masaüstü + mobil), API/web lint + tsc temiz, web derlemesi başarılı.
+- Görsel kontrol: şube paneli ve merkez ekranları 360/390/768/1440'ta yatay taşma yok (masraf onaylarındaki durum seçicisi 360'ta kaydırılır hale getirildi; performans tablosu sütunları birleştirildi).
+- Gerçek kullanıcı testi yapılmadı. Gerçek fiş fotoğraflarıyla OCR doğruluğu ölçülmedi (yalnız sentetik görüntü).
