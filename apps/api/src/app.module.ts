@@ -47,6 +47,7 @@ import { IntegrationService } from './settings/integration.service';
 import { BranchPanelController } from './branchops/branch-panel.controller';
 import { BranchCenterController } from './branchops/branch-center.controller';
 import { BranchExpenseService } from './branchops/branch-expense.service';
+import { BranchCashService } from './branchops/branch-cash.service';
 import { OcrService } from './documents/ocr.service';
 import { DataHealthService } from './reports/data-health.service';
 import { IntegrationsController } from './integrations/integrations.controller';
@@ -69,6 +70,7 @@ export class AppModule {
         NotificationsService,
         IntegrationService,
         BranchExpenseService,
+        BranchCashService,
         OcrService,
         { provide: APP_GUARD, useClass: AuthGuard },
         { provide: APP_FILTER, useClass: AllExceptionsFilter },

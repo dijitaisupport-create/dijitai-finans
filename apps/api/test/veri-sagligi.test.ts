@@ -68,7 +68,7 @@ describe('Finansal veri sağlığı', () => {
     expect(h2.body.gaps.join(' ')).toMatch(/bekleyen onaylar/);
     const p2 = await y.get(`/api/panel?${Q}&businessId=${A}`);
     expect(p2.body.kpis.managementResult).toMatchObject({ status: 'provisional' });
-    expect(p2.body.kpis.managementResult.note).toContain('bekleyen onaylar');
+    expect(p2.body.kpis.managementResult.note).toContain('Eksik veri:');
     // Patron Özeti de geçici gösterir; şube veya personel adı içermez
     const patron = await login(app, `patron@${t.slug}.test`);
     const o = await patron.get('/api/ozet?compare=mtd&today=2026-12-04');

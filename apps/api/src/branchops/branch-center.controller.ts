@@ -11,6 +11,7 @@ import { linkHash } from '../auth/auth.service';
 import { AppConfig, CONFIG } from '../config';
 import { branchHours, branchSetting, businessOfBranch, timeOf } from './common';
 import { BranchExpenseService } from './branch-expense.service';
+import { BranchCashService } from './branch-cash.service';
 
 const money = z
   .union([z.string(), z.number()])
@@ -38,6 +39,13 @@ const LinkDto = z.object({ label: z.string().trim().min(2).max(60), expiresInDay
 const DecideDto = z.object({ note: z.string().trim().max(300).optional(), categoryId: uuid.optional(), counterpartyId: uuid.nullable().optional(), documentNo: z.string().trim().max(40).nullable().optional() }).strict();
 const RejectDto = z.object({ note: z.string().trim().min(5, 'Red gerekçesi en az 5 karakter').max(300) }).strict();
 const SuggestionDto = z.object({ action: z.enum(['accept', 'reject']), docType: z.enum(['FIS', 'FATURA', 'IRSALIYE', 'Z_RAPORU', 'POS_SLIP', 'DEKONT', 'DIGER']).optional() }).strict();
+const DayDto = z
+  .object({ action: z.enum(['post', 'skip']), activityId: uuid.nullable().optional(), zReportTotal: money.optional(), cardTotal: money.optional(), allowExisting: z.boolean().optional(), note: z.string().trim().max(300).optional() })
+  .strict()
+  .superRefine((v, c) => {
+    if (v.action === 'skip' && (!v.note || v.note.length < 5)) c.addIssue({ code: 'custom', path: ['note'], message: 'Satışın nereden girildiğini yazın (en az 5 karakter)' });
+  });
+const ReceiveRemitDto = z.object({ toAccountId: uuid, counted: money, note: z.string().trim().max(300).optional() }).strict();
 const PayDto = z.object({ accountId: uuid, amount: money, date: isoDate, idempotencyKey: z.string().min(8).max(100) }).strict();
 
 /**
@@ -49,6 +57,7 @@ export class BranchCenterController {
   constructor(
     private readonly db: PrismaService,
     private readonly expenses: BranchExpenseService,
+    private readonly cashOps: BranchCashService,
     @Inject(CONFIG) private readonly config: AppConfig,
   ) {}
 
@@ -195,6 +204,40 @@ export class BranchCenterController {
   reimburse(@Auth() ctx: AuthContext, @Param('id') id: string, @Body() body: unknown) {
     uuid.parse(id);
     return this.expenses.reimburse(ctx, id, PayDto.parse(body));
+  }
+
+  // ------------------------------------------------------------ gün sonu satışları ve merkeze nakit teslimi (Paket 05)
+
+  @CenterStaff()
+  @Get('sube-gun-sonlari')
+  dayReports(@Auth() ctx: AuthContext, @Query() q: Record<string, string>) {
+    const f = z.object({ durum: z.enum(['PENDING', 'DONE']).default('PENDING') }).parse(q);
+    return this.db.tx(ctx, async (tx) => {
+      const items = await this.cashOps.listDayReports(tx, ctx, f.durum);
+      const activities = await tx.activity.findMany({ select: { id: true, name: true }, orderBy: { name: 'asc' } });
+      const remittances = await this.cashOps.listForCenter(tx, ctx);
+      const bizIds = [...new Set(remittances.filter((r) => r.status === 'PENDING').map((r) => r.businessId))];
+      const accounts = (await tx.moneyAccount.findMany({ where: { active: true, kind: { in: ['CASH', 'BANK'] }, businessId: { in: bizIds } }, select: { id: true, name: true, kind: true, businessId: true, branchId: true }, orderBy: { name: 'asc' } })).filter((a) => inScope(ctx.scope, a.businessId, a.branchId));
+      return { items, activities, remittances, accounts, canDecide: ctx.permissions.includes('approve') };
+    });
+  }
+
+  @CenterStaff()
+  @RequirePermission('approve')
+  @HttpCode(200)
+  @Post('sube-gun-sonlari/:id/karar')
+  decideDay(@Auth() ctx: AuthContext, @Param('id') id: string, @Body() body: unknown) {
+    uuid.parse(id);
+    return this.cashOps.decideDay(ctx, id, DayDto.parse(body));
+  }
+
+  @CenterStaff()
+  @RequirePermission('approve')
+  @HttpCode(200)
+  @Post('sube-nakit-teslimleri/:id/teslim-al')
+  receiveRemittance(@Auth() ctx: AuthContext, @Param('id') id: string, @Body() body: unknown) {
+    uuid.parse(id);
+    return this.cashOps.receive(ctx, id, ReceiveRemitDto.parse(body));
   }
 
   // ------------------------------------------------------------ şube belgeleri: eksik ve benzer

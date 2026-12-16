@@ -154,14 +154,25 @@ describe('Vardiya, kasa devri ve teslim doğrulaması', () => {
     // Geri alma yalnız teslim alınmadan
     expect((await a.post(`/api/sube/devir/${h.body.id}/iptal`)).status).toBe(409);
 
-    // Gün sonu: Ayşe 90 sayar, kart toplamı 250 → kasa sayımı kaydedilir (beklenen 0 → fark +90, defter farkı)
+    // Gün sonu: Ayşe 90 sayar; Z 340, kart 250 → nakit satış 90. Satış merkez onayına gider; sayım bekletilir.
+    // (Paket 04'te sayım satışsız yapılıyor ve günün 90 TL nakit satışı sahte +90 "sayım farkı" olarak deftere geçiyordu.)
     const c = await b.post('/api/sube/vardiya-kapat').send({ counted: '90', cardTotal: '250', zReportTotal: '340' });
     expect(c.status).toBe(200);
-    expect(c.body).toMatchObject({ closed: true, hasDifference: true });
+    expect(c.body).toMatchObject({ closed: true, hasDifference: false, salesPending: true, countDeferred: true });
     expect(c.body).not.toHaveProperty('expected');
+    expect(await t.db.cashCount.count({ where: { tenantId: t.tenantId, moneyAccountId: cash.id } })).toBe(0);
+    expect(await journals(t)).toBe(j0);
+    const list = await y.get('/api/sube-gun-sonlari');
+    const day = list.body.items.find((x: { id: string }) => x.id === c.body.id);
+    expect(day).toMatchObject({ zReportTotal: '340.00', cardTotal: '250.00', cashSales: '90.00', counted: '90.00', preview: { expectedAfter: '90.00', difference: '0.00' } });
+    const dec = await y.post(`/api/sube-gun-sonlari/${c.body.id}/karar`).send({ action: 'post' });
+    expect(dec.status).toBe(200);
+    expect(dec.body).toMatchObject({ status: 'POSTED', cashSale: '90.00', cardSale: '250.00', count: { difference: '0.00' } });
     const cc = await t.db.cashCount.findFirstOrThrow({ where: { tenantId: t.tenantId, moneyAccountId: cash.id } });
     expect(cc.counted.toFixed(2)).toBe('90.00');
-    expect(await journals(t)).toBe(j0 + 1); // yalnız sayım farkı kaydı
+    expect(cc.difference.toFixed(2)).toBe('0.00');
+    expect(await journals(t)).toBe(j0 + 2); // nakit satış + kartlı satış; sayım farkı yok
+    expect((await y.post(`/api/sube-gun-sonlari/${c.body.id}/karar`).send({ action: 'post' })).status).toBe(409);
     expect((await b.post('/api/sube/vardiya-kapat').send({ counted: '90' })).body.code).toBe('NO_OPEN_SHIFT');
   });
 });

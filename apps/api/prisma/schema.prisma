@@ -1191,6 +1191,13 @@ model Shift {
   cardTotal       Decimal?  @db.Decimal(18, 2)
   cashCountId     String?   @db.Uuid
   note            String?
+  /// Paket 05: gün sonu satış bildirimi. NONE (bildirilmedi), PENDING (merkez onayı bekliyor), POSTED (deftere yazıldı), SKIPPED (satış başka kaynaktan girildi)
+  salesStatus      String    @default("NONE")
+  /// Kasa sayımı satış onayına kadar bekletilir (satışsız sayım sahte fark üretir)
+  countPending     Boolean   @default(false)
+  salesDecidedById String?   @db.Uuid
+  salesDecidedAt   DateTime?
+  salesNote        String?
 
   @@unique([tenantId, id])
   @@map("shift")
@@ -1217,6 +1224,36 @@ model CashHandover {
 
   @@unique([tenantId, id])
   @@map("cash_handover")
+}
+
+/// Şubeden merkeze nakit teslimi (Paket 05). Merkez sayıp onaylayınca aynı işletme içinde transfer yazılır.
+model CashRemittance {
+  id             String    @id @default(uuid()) @db.Uuid
+  tenantId       String    @db.Uuid
+  businessId     String    @db.Uuid
+  branchId       String    @db.Uuid
+  fromAccountId  String    @db.Uuid
+  shiftId        String?   @db.Uuid
+  idempotencyKey String
+  declaredAmount Decimal   @db.Decimal(18, 2)
+  declaredDate   DateTime  @db.Date
+  carrier        String?
+  note           String?
+  createdById    String    @db.Uuid
+  createdAt      DateTime  @default(now())
+  /// PENDING, RECEIVED, DISPUTED (alınan ≠ bildirilen), CANCELLED
+  status         String    @default("PENDING")
+  toAccountId    String?   @db.Uuid
+  receivedAmount Decimal?  @db.Decimal(18, 2)
+  difference     Decimal?  @db.Decimal(18, 2)
+  transferId     String?   @db.Uuid
+  decidedById    String?   @db.Uuid
+  decidedAt      DateTime?
+  responseNote   String?
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, idempotencyKey])
+  @@map("cash_remittance")
 }
 
 /// Şube masrafı (merkez onay sistemi). Onaylanınca deftere yazılır (journalId).

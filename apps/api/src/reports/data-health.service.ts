@@ -122,6 +122,8 @@ export class DataHealthService {
     const cogs = await tx.$queryRaw<{ businessId: string; n: bigint }[]>`SELECT "businessId", COUNT(*) n FROM journal_line WHERE kind = 'COGS' AND "businessId" = ANY(${ids}::uuid[]) AND date BETWEEN ${r.from}::date AND ${r.to}::date GROUP BY 1`;
     const pendingExp = await tx.$queryRaw<{ branchId: string; n: bigint; s: string }[]>`SELECT "branchId", COUNT(*) n, SUM(amount)::text s FROM branch_expense WHERE status = 'PENDING' AND "businessId" = ANY(${ids}::uuid[]) GROUP BY 1`;
     const drafts = await tx.$queryRaw<{ branchId: string; n: bigint }[]>`SELECT "branchId", COUNT(*) n FROM expense_draft WHERE status IN ('READY', 'MANUAL', 'READING') AND "businessId" = ANY(${ids}::uuid[]) GROUP BY 1`;
+    const pendingDays = await tx.$queryRaw<{ branchId: string; n: bigint }[]>`SELECT "branchId", COUNT(*) n FROM shift WHERE "salesStatus" = 'PENDING' AND "businessId" = ANY(${ids}::uuid[]) GROUP BY 1`;
+    const pendingRemit = await tx.$queryRaw<{ branchId: string; n: bigint }[]>`SELECT "branchId", COUNT(*) n FROM cash_remittance WHERE status = 'PENDING' AND "businessId" = ANY(${ids}::uuid[]) GROUP BY 1`;
     const reviews = await tx.$queryRaw<{ businessId: string | null; branchId: string | null; n: bigint }[]>`SELECT "businessId", "branchId", COUNT(*) n FROM review_item WHERE status = 'OPEN' GROUP BY 1, 2`;
 
     // --- şube kontrolleri
@@ -153,8 +155,13 @@ export class DataHealthService {
       const dr = Number(drafts.find((x) => x.branchId === b.id)?.n ?? 0);
       const rv = Number(reviews.find((x) => x.branchId === b.id)?.n ?? 0);
       const pen = Number(pe?.n ?? 0);
-      if (pen) checks.push(ck('APPROVALS', 'missing', `${pen} şube masrafı onay bekliyor (${core.formatTRY(pe!.s)}); onaylanana kadar gidere yazılmaz${dr ? `, ${dr} taslak gönderilmedi` : ''}${rv ? `, ${rv} inceleme açık` : ''}`, pen, true, '/sube-onaylari'));
-      else if (dr || rv) checks.push(ck('APPROVALS', 'warning', [dr ? `${dr} masraf taslağı gönderilmedi` : '', rv ? `${rv} inceleme açık` : ''].filter(Boolean).join(', '), dr + rv, false, '/sube-onaylari'));
+      const pd = Number(pendingDays.find((x) => x.branchId === b.id)?.n ?? 0);
+      const prm = Number(pendingRemit.find((x) => x.branchId === b.id)?.n ?? 0);
+      // Sonucu etkileyen: onay bekleyen masraf (gidere yazılmadı) ve onay bekleyen gün sonu satışı (gelire yazılmadı)
+      const hard = [pen ? `${pen} şube masrafı onay bekliyor (${core.formatTRY(pe!.s)}); onaylanana kadar gidere yazılmaz` : '', pd ? `${pd} gün sonu satışı onay bekliyor; onaylanana kadar gelire yazılmaz` : ''].filter(Boolean);
+      const soft = [dr ? `${dr} masraf taslağı gönderilmedi` : '', prm ? `${prm} merkeze nakit gönderimi teslim alınmadı` : '', rv ? `${rv} inceleme açık` : ''].filter(Boolean);
+      if (hard.length) checks.push(ck('APPROVALS', 'missing', [...hard, ...soft].join(', '), pen + pd, true, '/sube-onaylari'));
+      else if (soft.length) checks.push(ck('APPROVALS', 'warning', soft.join(', '), dr + prm + rv, false, '/sube-onaylari'));
       else checks.push(ck('APPROVALS', 'ok', 'Bekleyen onay yok', 0, true));
       return { id: b.id, name: b.name, businessId: b.businessId, checks, provisional: checks.some((c) => c.affectsResult), issues: checks.filter((c) => c.state === 'missing' || c.state === 'warning').length };
     });

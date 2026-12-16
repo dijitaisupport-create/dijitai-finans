@@ -17,6 +17,7 @@ import { BranchCtx, branchCtx, branchPostingCtx } from './common';
 import { BranchExpenseService } from './branch-expense.service';
 import { OcrService } from '../documents/ocr.service';
 import { DRAFT_STATUS_LABEL, DraftSuggestion } from './expense-draft';
+import { BranchCashService } from './branch-cash.service';
 
 /** Sayım tutarı: 0 olabilir, virgül kabul edilir */
 const count = z
@@ -60,6 +61,7 @@ const DraftSubmitDto = z
   .superRefine((v, c) => {
     if (v.paidFrom === 'EMPLOYEE' && !v.employeeId) c.addIssue({ code: 'custom', path: ['employeeId'], message: 'Masrafı cebinden ödeyen personeli seçin' });
   });
+const RemitDto = z.object({ idempotencyKey: z.string().min(8).max(100), amount, carrier: z.string().trim().max(80).optional(), note }).strict();
 const DocDto = z.object({ docType: z.enum(DOC_TYPES).optional(), note: z.string().trim().max(200).optional() }).strict();
 
 const tl = (v: string | number) => core.money(String(v)).toFixed(2);
@@ -78,6 +80,7 @@ export class BranchPanelController {
     private readonly ledger: LedgerService,
     private readonly expenses: BranchExpenseService,
     private readonly ocr: OcrService,
+    private readonly cashOps: BranchCashService,
     @Inject(CONFIG) private readonly config: AppConfig,
   ) {}
 
@@ -115,6 +118,7 @@ export class BranchPanelController {
         employees: employees.map((e) => ({ id: e.id, name: e.fullName })),
         limits: { autoApproveLimit: b.setting.autoApproveLimit, documentRequiredAbove: b.setting.documentRequiredAbove },
         expenses: mine,
+        remittances: await this.cashOps.listForStaff(tx, ctx.userId, b.branchId),
       };
     });
   }
@@ -153,15 +157,22 @@ export class BranchPanelController {
       const bDate = fmtDate(s.businessDate)!;
       const expected = await accountBalance(tx, cash.id, bDate);
       const timing = core.closeTiming(b.hours, bDate, b.local);
-      // Günün kasa sayımı: aynı gün için sayım girilmişse (merkez girdi) ikinci kez yazılmaz, vardiyada kalır
+      // Z raporu girildiyse satış merkez onayına gider. Kasa sayımı, satış kararı ve o güne ait teslim alınmamış
+      // nakit gönderimi kalmayana kadar bekletilir (yoksa günün satışı/teslimi sahte sayım farkı olur).
+      const hasZ = d.zReportTotal !== undefined;
+      if (hasZ && core.money(d.cardTotal ?? '0').gt(core.money(d.zReportTotal!))) throw new DomainError('Kartlı satış toplamı Z raporu toplamından büyük olamaz', 'CARD_GT_Z');
+      const salesStatus = hasZ ? 'PENDING' : 'NONE';
       const existing = await tx.cashCount.findFirst({ where: { moneyAccountId: cash.id, date: s.businessDate } });
+      const blockers = await this.cashOps.countBlockers(tx, { moneyAccountId: cash.id, businessDate: s.businessDate, salesStatus });
+      const defer = !existing && (blockers.salesPending || blockers.pendingRemit > 0);
       let cashCountId = existing?.id ?? null;
-      if (!existing) cashCountId = (await recordCashCount(tx, branchPostingCtx(ctx, b), this.ledger, cash.id, bDate, tl(d.counted))).id;
-      await tx.shift.update({ where: { id: s.id }, data: { status: 'CLOSED', closedById: ctx.userId, closedAt: new Date(), closingCount: tl(d.counted), closingExpected: expected, closingKind: 'DAY_END', lateClose: timing.late, zReportTotal: d.zReportTotal ? tl(d.zReportTotal) : null, cardTotal: d.cardTotal ? tl(d.cardTotal) : null, cashCountId, note: d.note ?? s.note } });
+      if (!existing && !defer) cashCountId = (await recordCashCount(tx, branchPostingCtx(ctx, b), this.ledger, cash.id, bDate, tl(d.counted))).id;
+      await tx.shift.update({ where: { id: s.id }, data: { status: 'CLOSED', closedById: ctx.userId, closedAt: new Date(), closingCount: tl(d.counted), closingExpected: expected, closingKind: 'DAY_END', lateClose: timing.late, zReportTotal: d.zReportTotal ? tl(d.zReportTotal) : null, cardTotal: d.cardTotal ? tl(d.cardTotal) : null, cashCountId, note: d.note ?? s.note, salesStatus, countPending: defer } });
       if (timing.late) await this.review(tx, ctx, b, 'SHIFT_LATE_CLOSE', `${b.branchName}: gün sonu ${timing.minutes} dk geç kapatıldı`, null, 'shift', s.id);
-      const diff = diffOf(d.counted, expected);
-      await this.audit(tx, ctx, 'shift.close', s.id, { late: timing.late, hasDifference: !core.money(diff).isZero() });
-      return { id: s.id, closed: true, hasDifference: !core.money(diff).isZero(), countRecordedBefore: !!existing };
+      // Fark yalnız sayım kaydedildiyse bilinir; bekletilen sayımın farkı merkez onayından sonra hesaplanır
+      const diff = defer ? '0' : diffOf(d.counted, expected);
+      await this.audit(tx, ctx, 'shift.close', s.id, { late: timing.late, hasDifference: !core.money(diff).isZero(), salesReported: hasZ, countDeferred: defer });
+      return { id: s.id, closed: true, hasDifference: !core.money(diff).isZero(), countRecordedBefore: !!existing, salesPending: hasZ, countDeferred: defer };
     });
   }
 
@@ -227,6 +238,26 @@ export class BranchPanelController {
       await this.audit(tx, ctx, 'handover.cancel', id, {});
       return { ok: true };
     });
+  }
+
+  /** Merkeze nakit gönderimi: açık vardiyadaki kasadan. Para hareketi merkez sayıp teslim alınca yazılır. */
+  @HttpCode(201)
+  @Post('merkeze-nakit')
+  remit(@Auth() ctx: AuthContext, @Body() body: unknown) {
+    const d = RemitDto.parse(body);
+    return this.db.tx(ctx, async (tx) => {
+      const b = await this.bctx(tx, ctx);
+      const cash = this.needCash(b);
+      const s = await this.myOpenShift(tx, ctx, cash.id);
+      return this.cashOps.declare(tx, ctx, b, s, d);
+    });
+  }
+
+  @HttpCode(200)
+  @Post('merkeze-nakit/:id/iptal')
+  cancelRemit(@Auth() ctx: AuthContext, @Param('id') id: string) {
+    uuid.parse(id);
+    return this.db.tx(ctx, async (tx) => this.cashOps.cancelDeclared(tx, ctx, await this.bctx(tx, ctx), id));
   }
 
   /** Masraf girişi (isteğe bağlı belge fotoğrafıyla). Limit içindeyse kendiliğinden deftere yazılır, değilse merkez onayı bekler. */

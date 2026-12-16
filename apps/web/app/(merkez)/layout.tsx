@@ -64,6 +64,7 @@ const NAV: { group: string; collapsible?: boolean; items: NavItem[] }[] = [
     ] },
     { href: '/sube-onaylari', label: 'Şube operasyonu', tabs: [
       { href: '/sube-onaylari', label: 'Masraf onayları' },
+      { href: '/sube-gun-sonlari', label: 'Gün sonu ve nakit' },
       { href: '/sube-belgeleri', label: 'Şube belgeleri' },
       { href: '/sube-performansi', label: 'Şube performansı' },
     ] },

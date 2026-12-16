@@ -22,8 +22,9 @@ interface Durum {
   employees: { id: string; name: string }[];
   limits: { autoApproveLimit: string; documentRequiredAbove: string };
   expenses: Expense[];
+  remittances: { id: string; amount: string; createdAt: string; carrier: string | null; status: string; statusLabel: string; canCancel: boolean }[];
 }
-type Panel = 'open' | 'close' | 'handover' | 'receive' | 'expense' | 'doc' | 'photo' | null;
+type Panel = 'open' | 'close' | 'handover' | 'receive' | 'expense' | 'doc' | 'photo' | 'remit' | null;
 const STATUS_TONE: Record<Expense['status'], Tone> = { PENDING: 'warning', APPROVED: 'good', REJECTED: 'critical', CANCELLED: 'neutral' };
 const time = (iso: string) => new Date(iso).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Istanbul' });
 
@@ -56,6 +57,12 @@ export default function BranchPanel() {
     if (!data?.handoverFromMe) return;
     if (!(await confirm({ title: 'Kasa devri geri alınsın mı?', message: `${data.handoverFromMe.to} henüz teslim almadı. Geri alırsanız vardiyanız yeniden açılır.`, undo: 'Gerekirse kasayı yeniden devredebilirsiniz.', confirmLabel: 'Devri geri al' }))) return;
     try { await api(`/sube/devir/${data.handoverFromMe.id}/iptal`, { method: 'POST' }); await finish({ tone: 'info', title: 'Kasa devri geri alındı', text: 'Vardiyanız yeniden açık.' }); }
+    catch (e) { setDone({ tone: 'critical', title: 'Geri alınamadı', text: e instanceof ApiError ? e.message : 'Tekrar deneyin' }); }
+  };
+
+  const cancelRemit = async (id: string) => {
+    if (!(await confirm({ title: 'Nakit gönderimi geri alınsın mı?', message: 'Merkez henüz teslim almadı. Para kasada kalıyorsa geri alın.', undo: 'Gerekirse yeniden bildirebilirsiniz.', confirmLabel: 'Gönderimi geri al' }))) return;
+    try { await api(`/sube/merkeze-nakit/${id}/iptal`, { method: 'POST' }); await finish({ tone: 'info', title: 'Nakit gönderimi geri alındı' }); }
     catch (e) { setDone({ tone: 'critical', title: 'Geri alınamadı', text: e instanceof ApiError ? e.message : 'Tekrar deneyin' }); }
   };
 
@@ -109,6 +116,7 @@ export default function BranchPanel() {
               <Button onClick={() => setPanel('expense')}>Fişsiz masraf gir</Button>
               {myShift ? <Button onClick={() => setPanel('doc')}>Belge ekle</Button> : null}
               {myShift ? <Button onClick={() => setPanel('handover')} disabled={!data.colleagues.length} title={!data.colleagues.length ? 'Şubede başka personel hesabı yok' : undefined}>Kasayı devret</Button> : null}
+              {myShift ? <Button onClick={() => setPanel('remit')}>Merkeze nakit gönder</Button> : null}
               {myShift ? <Button onClick={() => setPanel('close')}>Gün sonunu yap</Button> : null}
             </section>
 
@@ -125,6 +133,19 @@ export default function BranchPanel() {
                     <li key={x.id}>
                       <span>{x.read?.vendorName.value ?? x.suggestion?.description ?? 'Belge'}{x.suggestion?.amount ? <> · <Money value={x.suggestion.amount} /></> : null} <StatusBadge tone={x.status === 'READING' ? 'info' : 'warning'}>{x.statusLabel}</StatusBadge></span>
                       <Button size="sm" onClick={() => openDraft(x.id)}>Kontrol et ve gönder</Button>
+                    </li>
+                  ))}
+                </ul>
+              </Card>
+            ) : null}
+
+            {data.remittances.length ? (
+              <Card title="Merkeze gönderdiğim nakit" subtitle="Son 7 gün. Merkez sayıp teslim alınca tamamlanır.">
+                <ul className="dj-draft-list">
+                  {data.remittances.map((r) => (
+                    <li key={r.id}>
+                      <span><Money value={r.amount} /> · {time(r.createdAt)}{r.carrier ? ` · ${r.carrier}` : ''} <StatusBadge tone={r.status === 'PENDING' ? 'warning' : r.status === 'RECEIVED' ? 'good' : r.status === 'DISPUTED' ? 'critical' : 'neutral'}>{r.statusLabel}</StatusBadge></span>
+                      {r.canCancel && myShift ? <Button size="sm" onClick={() => cancelRemit(r.id)}>Geri al</Button> : null}
                     </li>
                   ))}
                 </ul>
@@ -159,8 +180,11 @@ export default function BranchPanel() {
         </Dialog>
         <Dialog open={panel === 'close'} onClose={() => setPanel(null)} title="Gün sonu">
           {panel === 'close' ? (
-          <CloseForm onSubmit={async (v) => { const r = await api<{ hasDifference: boolean }>('/sube/vardiya-kapat', { method: 'POST', json: v }); await finish({ tone: 'good', title: 'Gün sonu kaydedildi', text: r.hasDifference ? 'Kasa sayımında fark var; merkez inceleyecek.' : 'Z raporu ve POS slipini “Belge ekle” ile yüklemeyi unutmayın.' }); }} />
+          <CloseForm onSubmit={async (v) => { const r = await api<{ hasDifference: boolean; salesPending: boolean }>('/sube/vardiya-kapat', { method: 'POST', json: v }); await finish({ tone: 'good', title: 'Gün sonu kaydedildi', text: r.salesPending ? 'Satışlar merkez onayına gönderildi; kasa sayımı onaydan sonra kontrol edilir. Z raporu ve POS slipini “Belge ekle” ile yüklemeyi unutmayın.' : r.hasDifference ? 'Kasa sayımında fark var; merkez inceleyecek.' : 'Z raporu ve POS slipini “Belge ekle” ile yüklemeyi unutmayın.' }); }} />
           ) : null}
+        </Dialog>
+        <Dialog open={panel === 'remit'} onClose={() => setPanel(null)} title="Merkeze nakit gönder">
+          {panel === 'remit' ? <RemitForm onSubmit={async (v) => { await api('/sube/merkeze-nakit', { method: 'POST', json: v }); await finish({ tone: 'info', title: 'Nakit gönderimi bildirildi', text: 'Merkez sayıp teslim alınca tamamlanır. Gün sonunda kasada kalan parayı sayın.' }); }} /> : null}
         </Dialog>
         <Dialog open={panel === 'photo'} onClose={closePhoto} title={draftId ? 'Masrafı kontrol et' : 'Fişle masraf gir'}>
           {panel === 'photo' && data ? (draftId ? <DraftReview id={draftId} ctx={data} onDone={finish} onDiscard={finish} /> : <PhotoStart onCreated={(x) => { setDraftId(x.id); void drafts.reload(); }} />) : null}
@@ -224,15 +248,35 @@ function CloseForm({ onSubmit }: { onSubmit: (v: { counted: string; zReportTotal
   const [z, setZ] = useState('');
   const [card, setCard] = useState('');
   const [note, setNote] = useState('');
-  const save = useSubmit(async () => onSubmit({ counted: normalizeAmount(counted), ...(z.trim() ? { zReportTotal: normalizeAmount(z) } : {}), ...(card.trim() ? { cardTotal: normalizeAmount(card) } : {}), ...(note.trim() ? { note: note.trim() } : {}) }));
+  const zN = Number(normalizeAmount(z) || 0);
+  const cN = Number(normalizeAmount(card) || 0);
+  const save = useSubmit(async () => onSubmit({ counted: normalizeAmount(counted), zReportTotal: normalizeAmount(z), cardTotal: card.trim() ? normalizeAmount(card) : '0', ...(note.trim() ? { note: note.trim() } : {}) }));
   return (
     <form className="dj-form dj-form-one" onSubmit={(e: FormEvent) => { e.preventDefault(); void save.run(); }}>
+      <Field label="Z raporu toplamı" hint="Yazar kasa Z raporundaki günün satış toplamı. Satış yoksa 0 yazın.">{(id) => <MoneyInput id={id} value={z} onChange={setZ} required />}</Field>
+      <Field label="Kartlı satış toplamı" optional hint="POS gün sonu slipindeki toplam. Kartlı satış yoksa boş bırakın.">{(id) => <MoneyInput id={id} value={card} onChange={setCard} />}</Field>
+      {cN > zN ? <Alert tone="warning" title="Kartlı satış Z raporundan büyük olamaz">Tutarları belgelerle karşılaştırın.</Alert> : null}
       <Field label="Kasada saydığınız para" hint="Gün sonu kasa sayımı. Sistemdeki tutar gösterilmez.">{(id) => <MoneyInput id={id} value={counted} onChange={setCounted} required />}</Field>
-      <Field label="Z raporu toplamı" optional hint="Yazar kasa Z raporundaki günlük toplam">{(id) => <MoneyInput id={id} value={z} onChange={setZ} />}</Field>
-      <Field label="Kartlı satış toplamı" optional hint="POS gün sonu slipindeki toplam">{(id) => <MoneyInput id={id} value={card} onChange={setCard} />}</Field>
       <Field label="Not" optional>{(id) => <input id={id} value={note} onChange={(e) => setNote(e.target.value)} maxLength={500} />}</Field>
       {save.error ? <Alert tone="critical" title="Kaydedilemedi">{save.error.message}</Alert> : null}
-      <div className="dj-form-actions"><Button variant="primary" type="submit" busy={save.busy} disabled={!counted.trim()}>Günü kapat</Button></div>
+      <div className="dj-form-actions"><Button variant="primary" type="submit" busy={save.busy} disabled={!counted.trim() || !z.trim() || cN > zN}>Günü kapat</Button></div>
+    </form>
+  );
+}
+
+function RemitForm({ onSubmit }: { onSubmit: (v: { idempotencyKey: string; amount: string; carrier?: string; note?: string }) => Promise<void> }) {
+  const [key] = useState(newKey);
+  const [amount, setAmount] = useState('');
+  const [carrier, setCarrier] = useState('');
+  const [note, setNote] = useState('');
+  const save = useSubmit(async () => onSubmit({ idempotencyKey: key, amount: normalizeAmount(amount), ...(carrier.trim() ? { carrier: carrier.trim() } : {}), ...(note.trim() ? { note: note.trim() } : {}) }));
+  return (
+    <form className="dj-form dj-form-one" onSubmit={(e: FormEvent) => { e.preventDefault(); void save.run(); }}>
+      <Field label="Gönderdiğiniz tutar" hint="Kasadan çıkarıp merkeze gönderdiğiniz nakit. Merkez ayrıca sayar.">{(id) => <MoneyInput id={id} value={amount} onChange={setAmount} required />}</Field>
+      <Field label="Parayı götüren kişi" optional>{(id) => <input id={id} value={carrier} onChange={(e) => setCarrier(e.target.value)} maxLength={80} autoComplete="off" />}</Field>
+      <Field label="Not" optional>{(id) => <input id={id} value={note} onChange={(e) => setNote(e.target.value)} maxLength={500} />}</Field>
+      {save.error ? <Alert tone="critical" title="Kaydedilemedi">{save.error.message}</Alert> : null}
+      <div className="dj-form-actions"><Button variant="primary" type="submit" busy={save.busy} disabled={!amount.trim() || !Number(normalizeAmount(amount))}>Gönderimi bildir</Button></div>
     </form>
   );
 }
