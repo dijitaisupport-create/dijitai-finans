@@ -1435,3 +1435,168 @@ model UatStepResult {
   @@unique([tenantId, runId, stepKey], map: "uat_step_result_run_step_key")
   @@map("uat_step_result")
 }
+
+/// Paket 06: Dijitai AI ayarları (harici çağrı varsayılan kapalı; anahtar SECRETS_KEY ile şifreli)
+model AiSetting {
+  tenantId              String    @id @db.Uuid
+  /// NONE, TEST, ANTHROPIC, OPENAI, GOOGLE, AZURE_OPENAI
+  provider              String    @default("NONE")
+  model                 String?
+  apiKeySealed          String?
+  apiKeyHint            String?
+  externalEnabled       Boolean   @default(false)
+  testMode              Boolean   @default(true)
+  killSwitch            Boolean   @default(false)
+  killedAt              DateTime?
+  killedById            String?   @db.Uuid
+  inputPricePer1M       Decimal?  @db.Decimal(12, 4)
+  outputPricePer1M      Decimal?  @db.Decimal(12, 4)
+  dailyBudget           Decimal?  @db.Decimal(12, 4)
+  monthlyBudget         Decimal?  @db.Decimal(12, 4)
+  userDailyLimit        Int?
+  businessMonthlyBudget Json      @default("{}")
+  cacheHours            Int       @default(24)
+  lastTestAt            DateTime?
+  lastTestOk            Boolean?
+  lastTestMessage       String?
+  updatedById           String?   @db.Uuid
+  updatedAt             DateTime  @default(now())
+
+  @@map("ai_setting")
+}
+
+/// Paket 06: ajan bulgusu; (müşteri, parmak izi) tekil
+model AiFinding {
+  id            String    @id @default(uuid()) @db.Uuid
+  tenantId      String    @db.Uuid
+  fingerprint   String
+  agent         String
+  rule          String
+  title         String
+  severity      String
+  businessId    String?   @db.Uuid
+  branchId      String?   @db.Uuid
+  periodFrom    DateTime? @db.Date
+  periodTo      DateTime? @db.Date
+  reason        String
+  impact        Decimal?  @db.Decimal(18, 2)
+  impactLabel   String?
+  method        String
+  sources       Json      @default("[]")
+  details       Json?
+  action        String
+  audience      String    @default("ALL")
+  status        String    @default("NEW")
+  assignedToId  String?   @db.Uuid
+  deferredUntil DateTime? @db.Date
+  active        Boolean   @default(true)
+  firstSeenAt   DateTime  @default(now())
+  lastSeenAt    DateTime  @default(now())
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @default(now())
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, fingerprint], map: "ai_finding_fingerprint_key")
+  @@index([tenantId, status, active], map: "ai_finding_tenant_status_idx")
+  @@map("ai_finding")
+}
+
+model AiFindingEvent {
+  id         String   @id @default(uuid()) @db.Uuid
+  tenantId   String   @db.Uuid
+  findingId  String   @db.Uuid
+  at         DateTime @default(now())
+  userId     String?  @db.Uuid
+  action     String
+  fromStatus String?
+  toStatus   String?
+  note       String?
+
+  @@index([tenantId, findingId, at], map: "ai_finding_event_finding_idx")
+  @@map("ai_finding_event")
+}
+
+model AiAnalysisRun {
+  id         String    @id @default(uuid()) @db.Uuid
+  tenantId   String    @db.Uuid
+  agent      String
+  trigger    String
+  status     String
+  startedAt  DateTime  @default(now())
+  finishedAt DateTime?
+  durationMs Int?
+  detected   Int       @default(0)
+  created    Int       @default(0)
+  cleared    Int       @default(0)
+  notes      Json      @default("[]")
+  error      String?
+  userId     String?   @db.Uuid
+
+  @@index([tenantId, startedAt], map: "ai_analysis_run_tenant_idx")
+  @@map("ai_analysis_run")
+}
+
+model AiQuestion {
+  id           String   @id @default(uuid()) @db.Uuid
+  tenantId     String   @db.Uuid
+  userId       String   @db.Uuid
+  question     String
+  intent       String
+  answered     Boolean
+  usedExternal Boolean  @default(false)
+  durationMs   Int?
+  createdAt    DateTime @default(now())
+
+  @@index([tenantId, createdAt], map: "ai_question_tenant_idx")
+  @@map("ai_question")
+}
+
+model AiUsage {
+  id            String   @id @default(uuid()) @db.Uuid
+  tenantId      String   @db.Uuid
+  userId        String?  @db.Uuid
+  businessId    String?  @db.Uuid
+  agent         String
+  purpose       String
+  provider      String
+  model         String?
+  external      Boolean  @default(false)
+  cached        Boolean  @default(false)
+  inputTokens   Int      @default(0)
+  outputTokens  Int      @default(0)
+  estimatedCost Decimal  @default(0) @db.Decimal(14, 6)
+  actualCost    Decimal? @db.Decimal(14, 6)
+  savedCost     Decimal  @default(0) @db.Decimal(14, 6)
+  outcome       String
+  createdAt     DateTime @default(now())
+
+  @@index([tenantId, createdAt], map: "ai_usage_tenant_idx")
+  @@map("ai_usage")
+}
+
+model AiError {
+  id        String   @id @default(uuid()) @db.Uuid
+  tenantId  String   @db.Uuid
+  provider  String
+  agent     String?
+  code      String
+  message   String
+  userId    String?  @db.Uuid
+  createdAt DateTime @default(now())
+
+  @@index([tenantId, createdAt], map: "ai_error_tenant_idx")
+  @@map("ai_error")
+}
+
+model AiCache {
+  tenantId      String   @db.Uuid
+  key           String
+  response      String
+  estimatedCost Decimal  @default(0) @db.Decimal(14, 6)
+  hits          Int      @default(0)
+  createdAt     DateTime @default(now())
+  expiresAt     DateTime
+
+  @@id([tenantId, key])
+  @@map("ai_cache")
+}

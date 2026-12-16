@@ -38,6 +38,8 @@ const schema = z.object({
   SECRETS_KEY: z.string().optional(),
   /** Paket 06: yedek, geri yükleme ve kaynak durum dosyalarının dizini (sunucuda /var/lib/dijitai-finans/ops). Boşsa izleme kurulmadı sayılır. */
   OPS_STATUS_DIR: z.string().optional(),
+  /** Dijitai AI: günlük özet saatinde kurala dayalı denetçileri çalıştır (harici çağrı yapmaz) */
+  AI_SCHEDULE: z.enum(['on', 'off']).default('on'),
   /** Sistem uyarılarının gideceği müşteriler (virgülle kimlik). Boşsa ve tek müşteri varsa o müşterinin yöneticileri. */
   OPS_ALERT_TENANT_IDS: z.string().optional(),
   BACKUP_MAX_AGE_HOURS: z.coerce.number().min(1).max(240).default(26),

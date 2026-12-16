@@ -201,3 +201,9 @@ Migration içeren her sürümden önce sunucuda root ile çalıştırılır; can
 - Kurulum (yayın sırasında, kullanıcı onayıyla): `sudo deploy/scripts/install-app.sh izleme`. `/var/lib/dijitai-finans/ops` (sahip dijitai-finans-backup, grup dijitai-finans, 2750) oluşturur, backup.env ve api.env'e yoksa `OPS_STATUS_DIR` ekler, birimleri kurar, kaynak zamanlayıcısını açar. Şifreleme alıcıları, `restore-test.key`, R2 ayarı ve SECRETS_KEY değişmez.
 - İlk deneme 501 hatası incelemesi: `docs/YEDEKLEME-INCELEME.md`.
 - Migration: `20261220010000_ops_uat` (ekleyici: bildirim türü SYSTEM, `uat_run`, `uat_step_result`).
+
+### 9.6 Paket 06 — Dijitai AI (yayında değil)
+- Migration `20261220030000_dijitai_ai` (ekleyici: ai_setting, ai_finding, ai_finding_event, ai_analysis_run, ai_question, ai_usage, ai_error, ai_cache; RLS ve finans_backup okuma izni).
+- `AI_SCHEDULE` (varsayılan `on`): günlük özet saatinde denetçiler bir kez çalışır. Kapatmak için `AI_SCHEDULE=off`.
+- Harici yapay zekâ çağrısı varsayılan kapalıdır ve bu sürümde gerçek sağlayıcı istemcisi yoktur; sunucudan dışarı istek çıkmaz. Anahtar girilirse SECRETS_KEY ile şifrelenir (SECRETS_KEY değiştirilmez).
+- Geri dönüş: şema ekleyici; 766a816 bu tabloları kullanmaz.

@@ -33,6 +33,12 @@ export class ForecastController {
   @CenterStaff()
   @Get()
   forecast(@Auth() ctx: AuthContext, @Query() q: Record<string, string>) {
+    return this.compute(ctx, q, HORIZONS).then(({ allItems: _all, ...rest }) => rest);
+  }
+
+  /** Aynı hesap; Dijitai AI nakit ajanı 7/15/30/60/90 gün ve tüm kalemlerle kullanır (ikinci hesap motoru yok) */
+  compute(ctx: AuthContext, q: Record<string, string>, horizons: number[]) {
+    const HORIZONS = horizons;
     const f = z.object({ businessId: uuid.optional() }).parse(q);
     const today = core.todayInTz();
     const max = Math.max(...HORIZONS);
@@ -143,6 +149,7 @@ export class ForecastController {
           .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0))
           .slice(0, 200)
           .map((i) => ({ date: i.date, amount: core.money(i.amount).toFixed(2), certainty: i.certainty, source: i.source, label: i.label, businessId: i.businessId })),
+        allItems: items.filter((i) => i.date >= today && i.date <= last).map((i) => ({ date: i.date, amount: core.money(i.amount).toFixed(2), certainty: i.certainty, source: i.source, label: i.label, businessId: i.businessId })),
         overdueItems: items.filter((i) => i.date < today).sort((a, b) => (a.date < b.date ? -1 : 1)).slice(0, 100)
           .map((i) => ({ date: i.date, amount: core.money(i.amount).toFixed(2), source: i.source, label: i.label, businessId: i.businessId })),
       };

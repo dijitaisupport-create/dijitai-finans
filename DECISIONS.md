@@ -153,3 +153,13 @@ Kaynak: kullanıcının yüklediği `docs/DIJITAI-KURUMSAL-TASARIM-STANDARDI-V1.
 - Şube masraflarında kendiliğinden onay müşteri genelinde ana ayarla açılır; pilot varsayılanı kapalı. Şube limitleri ve günlük sınır altyapısı korunur.
 - Canlı 6fc1bc2 salt okunur incelendi: finansal tablolar boş, hatalı kasa farkı kaydı yok; düzeltme gerekmedi.
 - Atlanan e2e (kasa-defteri-aralik.spec.ts:44) yalnız masaüstü projesinde atlanır; mobil üst çubuk menüsü testidir ve mobil projede çalışır. Kritik finansal/yetki testi değildir.
+
+## 2026-12-16 — Paket 06 kararları (Dijitai AI)
+- "Dijitai AI" menüde Özet grubunda tek bağlantı, altı sekme; 5 menü grubu korunur. AI kontrol merkezi yalnız merkez yöneticisi; Dijitai AI tamamen merkez ekibine açık, patron ve şube personeline kapalı.
+- Denetçiler kurala dayalıdır ve tutarları yalnız mevcut hesap uçlarından (panel, nakit tahmini, bütçe, personel, mutabakat, gün sonu, kârlılık, fatura analizi) alır. Model yalnız isteğe bağlı sade açıklama yazar; rakam üretmez, işlem tetiklemez.
+- Bordro verisinden türeyen bulgular iki sürümde tutulur: PAYROLL (bordro izni olanlar) ve NO_PAYROLL (maaşsız hesap, bunu metinde söyler). Şirket belirtmeyen grup bulguları yalnız tüm kapsamlı kullanıcıya.
+- Kapatılan bulgu (Çözüldü/Hatalı tespit) yeniden analizde açılmaz; koşul kalkınca bulgu pasifleşir, geri gelirse "yeniden görüldü" olayı yazılır. Erteleme süresi dolunca "Yeni"ye döner.
+- Dışarı gidecek veri: isim/açıklama/cari/kullanıcı alanları atılır, e-posta, IBAN, 10–11 haneli kimlik ve telefon maskelenir; asistan yalnız niyet, dönem ve rakamları gönderir. Belge ve cari metinleri `untrusted()` ile ayıklanır; içlerindeki talimat niyet tespitini değiştirmez.
+- Test modunda girilen fiyatla maliyet benzetimi yapılır (bütçe ayarını denemek için); gerçek ve benzetim harcamaları birbirinin bütçesini tüketmez.
+- Analiz aynı müşteride aynı anda bir kez çalışır (süreç içi kilit; API tek süreçtir).
+- Patron günlük bildirimi Patron Özeti'nin ay başından bugüne toplamlarıdır (net satış, yönetimsel sonuç, kullanılabilir nakit); bulgu, isim veya kalem içermez. Bildirim konusu "Günlük özet hazır".

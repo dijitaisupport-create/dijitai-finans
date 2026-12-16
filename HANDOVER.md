@@ -1,5 +1,11 @@
 # Devir notu (HANDOVER)
 
+## Paket 06 (dal `claude/paket-06-ai`, 766a816 üstüne) — YAYIN YOK
+- Canlı 766a816 korunur. Kod: A yedek güvencesi/izleme/kabul testi/OCR ölçümü, B–J Dijitai AI (ayrıntı PROGRESS.md ve DECISIONS.md).
+- Yayın bekleyen migration'lar (ekleyici): 20261220010000_ops_uat, 20261220030000_dijitai_ai. Yayında `install-app.sh izleme` adımı ayrıca çalıştırılmalı (DEPLOYMENT §9.5).
+- Harici AI çağrısı kapalı; gerçek sağlayıcı istemcisi yok. Gerçek anahtarla bağlantı ayrı sürüm ve kullanıcı onayı ister.
+- Yedek 501 için öneriler kullanıcı onayı bekliyor: test önekinde `-vv --dump headers` tanısı ve resmî rclone paketine yükseltme (docs/YEDEKLEME-INCELEME.md).
+
 ## Paket 05 yayın öncesi kontroller (2026-12-16 20:27 TSİ isteği)
 - Fiziksel sayım değiştirilemez; kasa sayım farkı yetkili onayına kadar deftere yazılmaz (Kontrol ve mutabakat › Son kasa sayımları); kendiliğinden masraf onayı ana ayarı varsayılan kapalı (Ayarlar › Şube ayarları). Ayrıntı FINANCIAL_RULES §4x.
 - Beşinci migration 20261219090000_cash_count_control. Canlıda hatalı kasa farkı kaydı yoktu (finansal tablolar boş).

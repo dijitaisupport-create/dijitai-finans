@@ -9,6 +9,8 @@ import { BillsController } from '../bills/bills.controller';
 import { controlSettings, ControlSettings } from '../settings/control-settings.controller';
 import { ChannelConfig, IntegrationService } from '../settings/integration.service';
 import { OpsStatusService } from '../ops/ops-status.service';
+import { AiFindingsService } from '../ai/findings.service';
+import { AiDataService } from '../ai/ai-data.service';
 
 export type NotificationKind = 'DUE_REMINDER' | 'OVERDUE' | 'ESCALATION' | 'EXPECTED_INVOICE' | 'DIGEST' | 'TEST' | 'SYSTEM';
 type Channel = 'EMAIL' | 'PUSH';
@@ -30,6 +32,7 @@ interface Recipient {
   email: string;
   role: 'CENTER_ADMIN' | 'FINANCE_STAFF';
   scope: Scope;
+  permissions: Permission[];
 }
 /** Dışarı giden mesaj: tutar, cari veya kişi adı içermez; ayrıntı uygulamada görülür */
 export interface OutboundMessage {
@@ -57,7 +60,7 @@ const GENERIC: Record<NotificationKind, string> = {
   OVERDUE: 'Vadesi geçmiş ödemeler var',
   ESCALATION: 'Gecikmiş ödeme yöneticiye bildirildi',
   EXPECTED_INVOICE: 'Beklenen fatura henüz kaydedilmedi',
-  DIGEST: 'Günlük yönetici özeti hazır',
+  DIGEST: 'Günlük özet hazır',
   TEST: 'Deneme bildirimi',
   SYSTEM: 'Sistem uyarısı: yedek veya sunucu kontrol edilmeli',
 };
@@ -85,6 +88,8 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
     @Inject(CONFIG) private readonly config: AppConfig,
     private readonly integrations: IntegrationService,
     private readonly ops: OpsStatusService,
+    private readonly ai: AiFindingsService,
+    private readonly aiData: AiDataService,
   ) {
     this.bills = new BillsController(db, ledger);
   }
@@ -141,7 +146,9 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
         return r === 1;
       });
       if (fresh || opts.forceDigest) {
-        drafts.push(...this.digest(due, recipients, today));
+        const aiOpen = await this.aiDigestCounts(tenantId, recipients);
+        drafts.push(...this.digest(due, recipients, today, aiOpen));
+        drafts.push(...(await this.ownerDigest(tenantId, today)));
         digest = true;
       }
     }
@@ -150,7 +157,8 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
     await this.db.tx({ tenantId }, (tx) => tx.$executeRaw`
       INSERT INTO notification_run ("tenantId", job, "runDate", "finishedAt", created) VALUES (${tenantId}::uuid, 'DAILY', ${today}::date, now(), ${created})
       ON CONFLICT ("tenantId", job, "runDate") DO UPDATE SET "finishedAt" = now(), created = notification_run.created + EXCLUDED.created`);
-    const dispatched = await this.dispatch(tenantId, now);
+    // Bu çalıştırmada oluşan teslimler de gönderilsin: zaman, kayıtlar yazıldıktan sonra alınır
+    const dispatched = await this.dispatch(tenantId, opts.now ?? new Date());
     return { created, resolved, digest, dispatched };
   }
 
@@ -182,7 +190,8 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
         const businessIds = u.scopes.filter((s) => s.businessId && !s.branchId).map((s) => s.businessId!);
         const branchIds = u.scopes.filter((s) => s.branchId).map((s) => s.branchId!);
         const all = u.role === 'CENTER_ADMIN' && u.scopes.length === 0;
-        return { id: u.id, email: u.email, role: u.role as Recipient['role'], scope: { all, businessIds, branchIds } };
+        const permissions = Array.from(new Set([...ROLE_DEFAULT_PERMISSIONS[u.role as Recipient['role']], ...(u.permissions as Permission[])]));
+        return { id: u.id, email: u.email, role: u.role as Recipient['role'], scope: { all, businessIds, branchIds }, permissions };
       })
       .filter((r) => r.scope.all || r.scope.businessIds.length || r.scope.branchIds.length);
   }
@@ -261,7 +270,50 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
     return { drafts, openRefs };
   }
 
-  private digest(due: Awaited<ReturnType<BillsController['due']>>, rcp: Recipient[], today: string): Draft[] {
+  /**
+   * Dijitai AI (Paket 06/F): özet saatinde kurala dayalı denetçiler çalışır (harici çağrı yok); her alıcıya yalnız
+   * kendi kapsamında ve izniyle görebildiği açık öncelikli bulgu sayısı yazılır.
+   */
+  private async aiDigestCounts(tenantId: string, rcp: Recipient[]): Promise<Map<string, number>> {
+    const out = new Map<string, number>();
+    if (this.config.AI_SCHEDULE === 'off') return out;
+    try {
+      await this.ai.run(tenantId, { trigger: 'SCHEDULE' });
+      for (const r of rcp) {
+        const ctx: AuthContext = { userId: r.id, tenantId, role: r.role, name: '', permissions: r.permissions, scope: r.scope };
+        const l = await this.ai.list(ctx, { status: 'open' });
+        out.set(r.id, l.items.filter((i) => i.severity !== 'info').length);
+      }
+    } catch (e) {
+      this.log.warn(`Dijitai AI günlük analizi çalışmadı: ${e instanceof Error ? e.message : String(e)}`);
+    }
+    return out;
+  }
+
+  /**
+   * Patron günlük özeti: yalnız izinli toplu değerler (dünkü ve ay başından bugüne net satış, kullanılabilir nakit).
+   * Satır, isim, kategori veya bulgu içermez. Kapsamı belirlenmemiş patron hesabına gönderilmez.
+   */
+  private async ownerDigest(tenantId: string, today: string): Promise<Draft[]> {
+    const owners = await this.db.tx({ tenantId }, (tx) => tx.user.findMany({ where: { status: 'ACTIVE', role: 'OWNER' }, include: { scopes: true } }));
+    const out: Draft[] = [];
+    for (const o of owners) {
+      const scope = { all: false, businessIds: o.scopes.filter((s) => s.businessId && !s.branchId).map((s) => s.businessId!), branchIds: o.scopes.filter((s) => s.branchId).map((s) => s.branchId!) };
+      if (!scope.businessIds.length && !scope.branchIds.length) continue;
+      const ctx: AuthContext = { userId: o.id, tenantId, role: 'OWNER', name: '', permissions: [], scope };
+      try {
+        const sm = await this.aiData.ownerSummary(ctx);
+        const v = (k: { value: string | null }) => (k.value === null ? 'veri yok' : tl(k.value));
+        const body = `Ay başından bugüne net satış ${v(sm.headline.netRevenue)}, yönetimsel sonuç ${v(sm.headline.managementResult)}, kullanılabilir nakit ${v(sm.headline.availableCash)}.${sm.missingSources.length ? ' Bazı kaynaklar eksik; sonuç geçicidir.' : ''}`;
+        out.push({ userId: o.id, kind: 'DIGEST', dedupKey: `digest:${today}`, refKey: null, severity: 'info', title: `Günlük özet (${trDate(today)})`, body, href: '/ozet', businessId: null, amount: null });
+      } catch (e) {
+        this.log.warn(`Patron özeti hazırlanamadı: ${e instanceof Error ? e.message : String(e)}`);
+      }
+    }
+    return out;
+  }
+
+  private digest(due: Awaited<ReturnType<BillsController['due']>>, rcp: Recipient[], today: string, aiOpen: Map<string, number> = new Map()): Draft[] {
     const out: Draft[] = [];
     for (const r of rcp.filter((x) => x.role === 'CENTER_ADMIN')) {
       const pay = due.payables.filter((p) => inScope(r.scope, p.businessId, p.branchId));
@@ -276,6 +328,7 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
         cards.length ? `${cards.length} masraf kartının faturası gelmedi` : null,
         alerts ? `${alerts} fiyat uyarısı` : null,
         due.summary.pendingInvoices.count ? `${due.summary.pendingInvoices.count} e-Fatura onay bekliyor` : null,
+        aiOpen.get(r.id) ? `Dijitai AI'de ${aiOpen.get(r.id)} öncelikli bulgu` : null,
       ].filter(Boolean);
       out.push({ userId: r.id, kind: 'DIGEST', dedupKey: `digest:${today}`, refKey: null, severity: over.length ? 'warning' : 'info', title: `Günlük yönetici özeti (${trDate(today)})`, body: `${parts.join('. ')}.`, href: '/gunluk-ozet', businessId: null, amount: null });
     }

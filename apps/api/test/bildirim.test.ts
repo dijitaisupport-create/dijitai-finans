@@ -167,11 +167,13 @@ describe('Bildirim merkezi', () => {
     // Özet uygulama içinde var; e-posta kanal tercihiyle, telefon tür tercihiyle gönderilmedi
     expect(digest!.deliveries.find((d) => d.channel === 'EMAIL')).toMatchObject({ status: 'SKIPPED', lastError: 'Kullanıcı tercihi: e-posta kapalı' });
     expect(digest!.deliveries.find((d) => d.channel === 'PUSH')).toMatchObject({ status: 'SKIPPED', lastError: 'Kullanıcı tercihi: bu bildirim türü dış kanallarda kapalı' });
-    expect(svc.captured.slice(before).length).toBe(0);
+    // Yöneticiye dış kanaldan hiçbir şey gitmedi (patronların toplu özeti kendi tercihleriyle ayrıca gider)
+    expect(svc.captured.slice(before).filter((m) => !m.to.startsWith('patron')).length).toBe(0);
     // Deneme bildirimi tercihten etkilenmez ve yalnız çağırana gider
+    const beforeTest = svc.captured.length;
     const d = await y.post('/api/bildirimler/deneme');
     expect(d.body.sent).toBe(2);
-    const sent = svc.captured.slice(before);
+    const sent = svc.captured.slice(beforeTest);
     expect(sent.every((m) => m.to.includes('push.example.test') || m.to === `yonetici@${t.slug}.test`)).toBe(true);
     const log = (await y.get('/api/bildirimler/teslimler?durum=SKIPPED')).body;
     expect(log.items.every((x: { status: string }) => x.status === 'SKIPPED')).toBe(true);

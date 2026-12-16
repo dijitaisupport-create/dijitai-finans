@@ -20,6 +20,14 @@ type NavItem = Tab & { tabs?: Tab[] };
 const NAV: { group: string; collapsible?: boolean; items: NavItem[] }[] = [
   { group: 'Özet', items: [
     { href: '/gunluk-ozet', label: 'Günlük özet' },
+    { href: '/ai', label: 'Dijitai AI', tabs: [
+      { href: '/ai', label: 'Günlük yönetici özeti' },
+      { href: '/ai/asistan', label: 'Finans asistanı' },
+      { href: '/ai/bulgular', label: 'Finansal bulgular' },
+      { href: '/ai/ajanlar', label: 'Akıllı ajanlar' },
+      { href: '/ai/gecmis', label: 'Analiz geçmişi' },
+      { href: '/ai/kontrol', label: 'AI kontrol merkezi', adminOnly: true },
+    ] },
     { href: '/panel', label: 'Grup Finans Paneli' },
     { href: '/karsilastirma', label: 'Raporlar', tabs: [
       { href: '/karsilastirma', label: 'Aylık karşılaştırma' },

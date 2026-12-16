@@ -417,3 +417,7 @@ button.dj-info-drill:focus-visible { outline: 2px solid var(--dj-focus, var(--dj
 .dj-uat-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(140px, 100%), 1fr)); gap: var(--dj-space-2); align-items: end; }
 .dj-uat-form .dj-check { align-self: end; }
 .dj-uat-save { display: flex; align-items: flex-end; padding-bottom: 4px; }
+
+/* Dijitai AI kontrol merkezi: kullanım kırılımları */
+.dj-ai-usage { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: var(--dj-space-4); margin-top: var(--dj-space-4); }
+.dj-ai-usage .dj-doc-list li { padding: 4px 0; }

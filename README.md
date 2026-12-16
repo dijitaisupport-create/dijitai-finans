@@ -47,6 +47,8 @@ pnpm --filter @dijitai-finans/api db:reset-dev
 | `APP_TIMEZONE` | `Europe/Istanbul` |
 | `SECRETS_KEY` | Yönetim ekranından girilen SMTP parolası / VAPID özel anahtarı için 32 baytlık base64 anahtar (`openssl rand -base64 32`); boşsa `JWT_SECRET`'tan türetilir |
 | `NOTIFY_SCHEDULER`, `NOTIFY_TRANSPORT` | Zamanlayıcı (bildirim kuyruğu ve belge okuma) `on`; dışarı gönderim `capture` (kapalı) / `live` |
+| `AI_SCHEDULE` | Dijitai AI denetçilerinin günlük özet saatinde çalışması (`on`/`off`, varsayılan `on`). Harici yapay zekâ çağrısı ekrandan açılır ve varsayılan kapalıdır |
+| `OPS_STATUS_DIR` | (isteğe bağlı) yedek/geri yükleme/kaynak durum dosyalarının dizini; Sistem durumu ekranı buradan okur |
 | `SEED_PASSWORD` | (isteğe bağlı) sentetik kullanıcıların parolası |
 
 Web: `API_INTERNAL_URL` (varsayılan `http://127.0.0.1:4000`). Tarayıcı yalnız aynı kökene konuşur.
@@ -70,6 +72,8 @@ pnpm --filter @dijitai-finans/api test     # gerçek PostgreSQL: §7 kabul + gü
 pnpm typecheck && pnpm lint && pnpm build
 # Uçtan uca (API ve web üretim derlemesi çalışırken; masaüstü 1440×900 + mobil 375×812)
 CHROME_PATH=/usr/bin/google-chrome pnpm test:e2e
+# OCR performans ölçümü (yerel, sentetik görüntülerle; canlıda OCR kapalı)
+pnpm --filter @dijitai-finans/api ocr:bench
 ```
 
 Ekran görüntüleri `artifacts/ekran/` altına yazılır (depoya alınmaz).

@@ -22,7 +22,7 @@ test('yan menü: işe göre gruplar, ilgili sayfalar sekmede, ayarlar katlanır 
   const ayarlar = menu.getByRole('button', { name: /Ayarlar/ });
   await expect(ayarlar).toHaveAttribute('aria-expanded', 'false');
   const visible = await menu.getByRole('link').evaluateAll((els) => els.filter((e) => (e as HTMLElement).offsetParent !== null).length);
-  expect(visible).toBeLessThanOrEqual(16);
+  expect(visible).toBeLessThanOrEqual(17); // Paket 06: Özet grubuna Dijitai AI eklendi
   await shots('menu', page);
   await ayarlar.click();
   await expect(ayarlar).toHaveAttribute('aria-expanded', 'true');
