@@ -72,6 +72,8 @@ export function MoneyInput({ id, value, onChange, required, name, label }: { id:
 export function normalizeAmount(v: string): string {
   const s = v.trim().replace(/\s|₺/g, '');
   if (s.includes(',')) return s.replace(/\./g, '').replace(',', '.');
+  // tr-TR binlik ayırıcı: "25.000" ve "1.250.000" yirmi beş bin / bir milyon iki yüz elli bindir (25,00 değil)
+  if (/^\d{1,3}(\.\d{3})+$/.test(s)) return s.replace(/\./g, '');
   return s;
 }
 

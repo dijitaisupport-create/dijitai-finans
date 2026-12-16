@@ -125,12 +125,17 @@ export class BranchPanelController {
         remittances: await this.cashOps.listForStaff(tx, ctx.userId, b.branchId),
         dayEnds: await this.dayEnd.listForStaff(tx, b.branchId),
         terminalCount: (await this.dayEnd.terminalsOn(tx, b.branchId, open ? fmtDate(open.businessDate)! : b.today)).length,
+        ocrOn: this.config.OCR_ENABLED === 'on',
         todayClose: await (async () => {
           if (open || !b.cash) return null;
           const c = await tx.shift.findFirst({ where: { moneyAccountId: b.cash.id, businessDate: dateOf(b.today), status: 'CLOSED', closingKind: 'DAY_END' }, orderBy: { closedAt: 'desc' } });
           if (!c?.closedAt) return null;
           const by = c.closedById ? (await tx.user.findUnique({ where: { id: c.closedById }, select: { name: true } }))?.name : null;
-          return { closedAt: c.closedAt.toISOString(), by: by ?? '—', salesStatus: c.salesStatus, salesLabel: SALES_STATUS_LABEL[c.salesStatus] };
+          // Günün satışları gün sonu bildirimindedir; sonradan sayımla kapanan vardiya "bildirilmedi" göstermesin
+          const rep = await tx.dayEndReport.findFirst({ where: { branchId: b.branchId, businessDate: dateOf(b.today) }, select: { shiftId: true } });
+          const salesShift = rep && rep.shiftId !== c.id ? await tx.shift.findUnique({ where: { id: rep.shiftId }, select: { salesStatus: true } }) : null;
+          const st = salesShift?.salesStatus ?? c.salesStatus;
+          return { closedAt: c.closedAt.toISOString(), by: by ?? '—', salesStatus: st, salesLabel: SALES_STATUS_LABEL[st] };
         })(),
       };
     });
@@ -175,6 +180,8 @@ export class BranchPanelController {
       // nakit gönderimi kalmayana kadar bekletilir (yoksa günün satışı/teslimi sahte sayım farkı olur).
       const hasZ = d.zReportTotal !== undefined;
       if (hasZ && core.money(d.cardTotal ?? '0').gt(core.money(d.zReportTotal!))) throw new DomainError('Kartlı satış toplamı Z raporu toplamından büyük olamaz', 'CARD_GT_Z');
+      // Bu gün için gün sonu bildirimi gönderildiyse satış ikinci kez bildirilemez; vardiya yalnız sayımla kapanır
+      if (hasZ && (await tx.dayEndReport.findFirst({ where: { branchId: b.branchId, businessDate: s.businessDate }, select: { id: true } }))) throw new DomainError('Bu günün gün sonu satışları zaten gönderildi; vardiyayı yalnız kasa sayımıyla kapatın', 'DAY_END_EXISTS', 409);
       const salesStatus = hasZ ? 'PENDING' : 'NONE';
       const existing = await tx.cashCount.findFirst({ where: { moneyAccountId: cash.id, date: s.businessDate } });
       const blockers = await this.cashOps.countBlockers(tx, { moneyAccountId: cash.id, businessDate: s.businessDate, salesStatus });

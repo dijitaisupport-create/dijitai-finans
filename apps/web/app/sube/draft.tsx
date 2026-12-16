@@ -1,9 +1,10 @@
 'use client';
-import { FormEvent, useEffect, useRef, useState } from 'react';
+import { FormEvent, useEffect, useState } from 'react';
 import { api, ApiError, newKey } from '@/lib/api';
 import { useSubmit } from '@/lib/hooks';
 import { shrinkImage } from '@/lib/image';
 import { date } from '@/lib/format';
+import { DocPicker } from '@/components/doc-picker';
 import { Alert, Button, Field, Loading, Money, MoneyInput, normalizeAmount, SearchSelect, Segmented, type Tone, useConfirm } from '@/components/ui';
 import { ConfidenceTag, ReadDetails, type ReceiptRead } from '@/components/receipt-read';
 
@@ -28,8 +29,7 @@ const trAmount = (v: string | null) => (v ? Number(v).toLocaleString('tr-TR', { 
 const addDays = (d: string, n: number) => new Date(Date.parse(`${d}T12:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
 
 /** 1. adım: fotoğraf. Seçilir seçilmez küçültülüp yüklenir; ek alan sorulmaz. */
-export function PhotoStart({ onCreated }: { onCreated: (d: Draft) => void }) {
-  const ref = useRef<HTMLInputElement>(null);
+export function PhotoStart({ onCreated, ocrOn }: { onCreated: (d: Draft) => void; ocrOn?: boolean }) {
   const up = useSubmit(async (file: File) => {
     const f = new FormData();
     f.set('file', await shrinkImage(file));
@@ -37,11 +37,13 @@ export function PhotoStart({ onCreated }: { onCreated: (d: Draft) => void }) {
   });
   return (
     <div className="dj-form dj-form-one">
-      <p className="muted" style={{ margin: 0 }}>Fişin veya faturanın tamamı görünecek şekilde, düz ve aydınlık bir yerde fotoğrafını çekin. Tutar, tarih ve firma okunup forma yazılır; siz yalnızca kontrol edersiniz.</p>
-      <input ref={ref} className="sr-only" id="dj-photo" type="file" accept="image/jpeg,image/png,image/webp,application/pdf" capture="environment" onChange={(e) => { const f = e.target.files?.[0]; if (f) void up.run(f); }} />
-      <Button variant="primary" busy={up.busy} onClick={() => ref.current?.click()}>{up.busy ? 'Yükleniyor…' : 'Fotoğrafı çek'}</Button>
-      <p className="dj-small muted" style={{ margin: 0 }}>Kamera açılmazsa aynı düğmeyle galeriden seçebilirsiniz. Belge yalnız bu sunucuda saklanır ve okunur.</p>
-      {up.error ? <Alert tone="critical" title={up.error.code === 'DUPLICATE_DOCUMENT' ? 'Bu belge daha önce yüklenmiş' : 'Yüklenemedi'}>{up.error.message}</Alert> : null}
+      <p className="muted" style={{ margin: 0 }}>
+        Fişin veya faturanın tamamı görünecek şekilde, düz ve aydınlık bir yerde fotoğrafını çekin.{' '}
+        {ocrOn ? 'Tutar, tarih ve firma okunmaya çalışılır; okunan bilgiler yalnız öneridir, siz kontrol edersiniz.' : 'Otomatik okuma şu an kapalı: belgeyi ekledikten sonra tutarı ve gider başlığını siz girersiniz.'}
+      </p>
+      <DocPicker busy={up.busy} cameraLabel={up.busy ? 'Yükleniyor…' : 'Fotoğrafı çek'} onPick={(f) => { if (!up.busy) void up.run(f); }} />
+      <p className="dj-small muted" style={{ margin: 0 }}>Belge yalnız bu sunucuda saklanır; telefonda kopyası tutulmaz.</p>
+      {up.error ? <Alert tone="critical" title={up.error.code === 'DUPLICATE_DOCUMENT' ? 'Bu belge daha önce yüklenmiş' : 'Yüklenemedi'}>{up.error.message}{up.error.code === 'DUPLICATE_DOCUMENT' ? null : ' Tekrar deneyebilirsiniz; aynı belge ikinci kez kaydedilmez.'}</Alert> : null}
     </div>
   );
 }

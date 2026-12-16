@@ -54,6 +54,37 @@ async function logout(page: Page) {
   await page.waitForURL(/\/sube\/giris/);
 }
 
+
+/**
+ * Paket 08 gün sonu: sihirbaz (nakit + her POS cihazı, belgeler, kör sayım, kontrol). Aynı gün için gün sonu daha önce
+ * gönderildiyse (diğer ekran boyutu çalıştırması) satış ikinci kez istenmez; vardiya yalnız sayımla kapanır.
+ */
+async function closeDay(page: Page, counted: string, cash = '0', pos = '0') {
+  const dialog = page.getByRole('dialog');
+  await page.getByRole('button', { name: 'Gün sonu gir' }).first().click();
+  await expect(dialog.getByRole('button', { name: /^(Devam et|Vardiyayı kapat)$/ })).toBeVisible();
+  if (await dialog.getByRole('button', { name: 'Vardiyayı kapat' }).isVisible()) {
+    await dialog.getByLabel('Kasada saydığınız para').fill(counted);
+    await dialog.getByRole('button', { name: 'Vardiyayı kapat' }).click();
+    await expect(page.getByText('Vardiya kapatıldı')).toBeVisible();
+    return false;
+  }
+  await expect(dialog.getByText('Sistemdeki tutar', { exact: false })).toHaveCount(0);
+  await dialog.getByLabel('Nakit satış').fill(cash);
+  const posInputs = dialog.getByRole('textbox', { name: / tutarı/ });
+  for (let i = 0; i < (await posInputs.count()); i++) await posInputs.nth(i).fill(i === 0 ? pos : '0');
+  await dialog.getByRole('button', { name: 'Devam et' }).click();
+  const reasons = dialog.getByLabel('Ekleyemiyorsanız nedeni');
+  for (let i = 0; i < (await reasons.count()); i++) await reasons.nth(i).fill('E2E: rapor çıktısı alınamadı');
+  await dialog.getByRole('button', { name: 'Devam et' }).click();
+  await dialog.getByLabel('Kasada saydığınız para').fill(counted);
+  await dialog.getByRole('button', { name: 'Devam et' }).click();
+  await expect(dialog.getByText('Toplam satış').first()).toBeVisible();
+  await dialog.getByRole('button', { name: 'Günü kapat ve gönder' }).click();
+  await expect(page.getByText('Gün sonu merkeze gönderildi')).toBeVisible();
+  return true;
+}
+
 /** Önceki yarım kalmış çalıştırmadan açık vardiya/devir kaldıysa kapat */
 async function settle(page: Page) {
   const dialog = page.getByRole('dialog');
@@ -68,12 +99,7 @@ async function settle(page: Page) {
     await page.getByRole('dialog').getByRole('button', { name: 'Devri geri al' }).click();
     await expect(page.getByText('Kasa devri geri alındı')).toBeVisible();
   }
-  if (await page.getByRole('button', { name: 'Gün sonunu yap' }).isVisible()) {
-    await page.getByRole('button', { name: 'Gün sonunu yap' }).click();
-    await dialog.getByLabel('Kasada saydığınız para').fill('0');
-    await dialog.getByRole('button', { name: 'Günü kapat' }).click();
-    await expect(page.getByText('Gün sonu kaydedildi')).toBeVisible();
-  }
+  if (await page.getByRole('button', { name: 'Gün sonu gir' }).first().isVisible()) await closeDay(page, '0');
 }
 
 test('şube paneli: QR giriş, vardiya, masraf, kasa devri, gün sonu ve merkez onayı', async ({ page }) => {
@@ -106,7 +132,7 @@ test('şube paneli: QR giriş, vardiya, masraf, kasa devri, gün sonu ve merkez 
   await dialog.getByLabel('Kasada saydığınız para').fill('1.000,00');
   await dialog.getByRole('button', { name: 'Vardiyayı aç' }).click();
   await expect(page.getByText('Vardiya açıldı')).toBeVisible();
-  await expect(page.getByText(/Vardiya sizde/)).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Vardiya sizde' })).toBeVisible();
 
   for (const [amount, desc] of [['120', `Deterjan ${tag}`], ['450', `Cam tamiri ${tag}`]]) {
     await page.getByRole('button', { name: 'Fişsiz masraf gir' }).click();
@@ -116,11 +142,12 @@ test('şube paneli: QR giriş, vardiya, masraf, kasa devri, gün sonu ve merkez 
     await dialog.getByRole('button', { name: 'Masrafı kaydet' }).click();
     await expect(page.getByText(amount === '120' ? 'Masraf kaydedildi' : 'Masraf merkez onayına gönderildi')).toBeVisible();
   }
+  await page.getByRole('group', { name: 'Gönderi türü' }).getByRole('button', { name: /^Masraf/ }).click();
   await expect(page.locator('li', { hasText: `Deterjan ${tag}` }).getByText('Onaylandı')).toBeVisible();
   await expect(page.locator('li', { hasText: `Cam tamiri ${tag}` }).getByText('Onay bekliyor')).toBeVisible();
   await shots('sube-paneli', page);
 
-  await page.getByRole('button', { name: 'Kasayı devret' }).click();
+  await page.getByRole('button', { name: 'Vardiyayı devret' }).click();
   await dialog.getByLabel('Teslim alacak kişi').selectOption({ label: 'Ece Vardiya' });
   await dialog.getByLabel('Kasada saydığınız para').fill('880');
   await dialog.getByRole('button', { name: 'Kasayı devret' }).click();
@@ -139,12 +166,10 @@ test('şube paneli: QR giriş, vardiya, masraf, kasa devri, gün sonu ve merkez 
   await dialog.getByLabel('Kasada saydığınız para').fill('870');
   await dialog.getByRole('button', { name: 'Teslim al' }).click();
   await expect(page.getByText('Kasa teslim alındı, sayımlar farklı')).toBeVisible();
-  await page.getByRole('button', { name: 'Gün sonunu yap' }).click();
-  await dialog.getByLabel('Kasada saydığınız para').fill('870');
-  await dialog.getByLabel(/Z raporu toplamı/).fill('500');
-  await dialog.getByRole('button', { name: 'Günü kapat' }).click();
-  await expect(page.getByText('Gün sonu kaydedildi')).toBeVisible();
+  await closeDay(page, '870', '500', '0');
   await expect(page.getByRole('button', { name: 'Vardiyayı aç' })).toBeVisible();
+  await page.getByRole('group', { name: 'Gönderi türü' }).getByRole('button', { name: /^Gün sonu/ }).click();
+  await expect(page.getByText(/Merkez kontrolünde|Sonuçlandı|Düzeltme istendi|Satış/).first()).toBeVisible();
   await logout(page);
 
   // Merkez: limit üstü masrafı onayla
@@ -161,32 +186,41 @@ test('şube paneli: QR giriş, vardiya, masraf, kasa devri, gün sonu ve merkez 
   await expect(page.locator('li', { hasText: `Cam tamiri ${tag}` }).getByRole('link', { name: 'Defter kaydını aç' })).toBeVisible();
   await shots('sube-onaylari', page);
 
-  // Merkez: gün sonu satışını yaz (Z 500, kart yok → nakit 500); sayım ancak bundan sonra kaydedilir
+  // Merkez: Şube operasyonu › Gün sonu ve nakit. Bu çalıştırma bildirdiyse satışları yaz (nakit 500, cihaz 0)
   await page.goto('/sube-gun-sonlari');
-  const day = page.locator('li', { hasText: BRANCH }).filter({ has: page.getByRole('button', { name: 'Gün sonunu incele' }) }).first();
-  await expect(day.getByText('Nakit satış')).toBeVisible();
+  await page.getByRole('button', { name: 'Son 31 gün' }).click();
+  const row = page.locator('tr', { hasText: BRANCH }).first();
+  await expect(row).toBeVisible();
   await noHorizontalOverflow(page);
-  await day.getByRole('button', { name: 'Gün sonunu incele' }).click();
-  // Aynı gün için başka projeden (diğer ekran boyutu çalıştırması) satış yazıldıysa ekran ikinci kez yazmayı önermez
-  if (await dialog.getByRole('button', { name: 'Satışları yaz' }).count()) {
-    await dialog.getByRole('button', { name: 'Satışları yaz' }).click();
-    await expect(page.getByText('Satışlar deftere yazıldı')).toBeVisible();
-  } else {
-    await dialog.getByLabel('Satış nereden girildi?').fill('Aynı gün önceki e2e çalıştırması');
-    await dialog.getByRole('button', { name: 'Sayımı kaydet' }).click();
-    await expect(page.getByText('Sayım kaydedildi, satış yazılmadı')).toBeVisible();
+  await row.getByRole('button', { name: /^(İncele|Ayrıntı)$/ }).click();
+  await expect(dialog.getByRole('heading', { name: 'Satışlar' })).toBeVisible();
+  await expect(dialog.getByText('Kaynak karşılaştırması', { exact: false })).toBeVisible();
+  if (await dialog.getByRole('button', { name: 'Satış kararı ver' }).count()) {
+    await dialog.getByRole('button', { name: 'Satış kararı ver' }).click();
+    const post = dialog.getByLabel(/Satışları deftere yaz/);
+    if (await post.isEnabled()) {
+      await post.check();
+      await dialog.getByRole('button', { name: 'Satışları yaz' }).click();
+      await expect(page.getByText('Satışlar deftere yazıldı')).toBeVisible();
+    } else {
+      await dialog.getByRole('button', { name: 'Karşılaştır ve kapat' }).click();
+      await expect(page.getByText(/Satış (başka kaynakla aynı|farkı incelemeye)/)).toBeVisible();
+    }
   }
+  await shots('sube-gun-sonlari', page);
+  await page.keyboard.press('Escape');
 
   await page.goto('/sube-performansi');
   await expect(page.locator('tr', { hasText: BRANCH })).toBeVisible();
   await noHorizontalOverflow(page);
   await page.goto('/sube-belgeleri');
   await expect(page.getByText('Eksik belgeler')).toBeVisible();
-  await expect(page.locator('tr', { hasText: BRANCH }).getByText('Z raporu').first()).toBeVisible();
+  await expect(page.locator('tr', { hasText: BRANCH }).first()).toBeVisible();
   await page.goto('/sube-ayarlari');
   await expect(page.getByRole('heading', { name: BRANCH })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Şube masraflarında kendiliğinden onay' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Kendiliğinden onayı kapat' })).toBeVisible();
+  await expect(page.getByRole('region', { name: `${BRANCH} POS cihazları` })).toBeVisible();
   await noHorizontalOverflow(page);
   await shots('sube-ayarlari', page);
 });

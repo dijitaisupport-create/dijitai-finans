@@ -4,6 +4,7 @@ import { FormEvent, useState } from 'react';
 import { api } from '@/lib/api';
 import { useApi, useSubmit } from '@/lib/hooks';
 import { date, dateTime } from '@/lib/format';
+import { DayEndReports } from './reports';
 import { Alert, Button, Card, Dialog, EmptyState, ErrorState, Field, Loading, Money, MoneyInput, normalizeAmount, PageHeader, ProcedureNote, Segmented, SelectOptions, StatusBadge, type Tone } from '@/components/ui';
 
 interface Day {
@@ -34,10 +35,12 @@ export default function BranchDayEndPage() {
 
   return (
     <>
-      <PageHeader title="Gün sonu ve nakit teslimleri" description="Şubelerin bildirdiği günlük satışlar ve merkeze gönderilen nakit. Onaylanana kadar deftere yazılmaz." />
+      <PageHeader title="Gün sonu ve nakit teslimleri" description="Şubelerin telefondan bildirdiği gün sonları (nakit ve cihaz bazında POS), merkeze gönderilen nakit. Satış onaylanana kadar deftere yazılmaz." />
       <ProcedureNote>
         <ul>
-          <li>Şube gün sonunda Z raporu toplamını ve kartlı satışı girer. Nakit satış = Z raporu − kartlı satış. Onayınızla nakit satış şube kasasına, kartlı satış bekleyen POS hesabına gelir olarak bir kez yazılır.</li>
+          <li>Şube gün sonunda nakit satışı ve her POS cihazının tutarını ayrı girer, Z ve POS raporlarını ekler, kasayı beklenen tutarı görmeden sayar. Satışı yazdığınızda nakit şube kasasına, her cihazın tutarı kendi bekleyen POS hesabına bir kez yazılır; satış Genresman veya merkezden zaten girildiyse yalnız karşılaştırılır.</li>
+          <li>Kasa sayım farkı sayım anına göre hesaplanır: sayımdan sonra yapılan nakit teslimi veya masraf sahte fark üretmez. Fark Kontrol ve mutabakat sayfasında onaylanana kadar deftere yazılmaz.</li>
+          <li><strong>Eski usul (Z toplamı ile):</strong> Şube Z raporu toplamını ve kartlı satışı girer. Nakit satış = Z raporu − kartlı satış. Onayınızla nakit satış şube kasasına, kartlı satış bekleyen POS hesabına gelir olarak bir kez yazılır.</li>
           <li><strong>Tahmini sayım farkı</strong> = kasa sayımı − (defterdeki kasa + nakit satış − merkeze gönderilen nakit). Karar vermenize yardım eder; kayıt değildir.</li>
           <li>Şubenin kasa sayımı satışlar yazıldıktan ve o güne ait nakit teslim alındıktan sonra kaydedilir. Böylece günün satışı sahte sayım farkı olarak görünmez.</li>
           <li>Satışlar Genresman aktarımı veya elle zaten girildiyse <strong>Satışı yazmadan sayımı kaydet</strong> seçin; satış ikinci kez gelir olmaz.</li>
@@ -48,8 +51,9 @@ export default function BranchDayEndPage() {
       {loading && !data ? <Loading /> : error ? <ErrorState error={error} onRetry={reload} /> : data ? (
         <div className="stack">
           {!data.canDecide && (data.items.length || pendingRemit.length) ? <Alert tone="info" title="Onay izniniz yok">Listeyi görebilirsiniz; onay “Onay” izni gerektirir.</Alert> : null}
+          <DayEndReports onMessage={setMsg} />
           <Card title="Merkeze gönderilen nakit" subtitle={pendingRemit.length ? `${pendingRemit.length} gönderim teslim alınmayı bekliyor` : 'Teslim alınmayı bekleyen nakit yok'}>
-            {!pendingRemit.length && !doneRemit.length ? <EmptyState title="Nakit gönderimi yok" reason="Şube personeli “Merkeze nakit gönder” ile bildirdikçe burada görünür." /> : (
+            {!pendingRemit.length && !doneRemit.length ? <EmptyState title="Nakit gönderimi yok" reason="Şube personeli “Nakit teslim et” ile bildirdikçe burada görünür." /> : (
               <ul className="dj-interco-list">
                 {[...pendingRemit, ...doneRemit].map((r) => (
                   <li key={r.id}>
@@ -65,8 +69,8 @@ export default function BranchDayEndPage() {
               </ul>
             )}
           </Card>
-          <Card title={status === 'PENDING' ? 'Onay bekleyen gün sonu satışları' : 'Sonuçlanan gün sonları'} actions={<Segmented label="Gün sonu durumu" value={status} onChange={setStatus} options={[{ value: 'PENDING', label: 'Onay bekleyen' }, { value: 'DONE', label: 'Son 14 gün' }]} />}>
-            {!data.items.length ? <EmptyState title={status === 'PENDING' ? 'Onay bekleyen gün sonu yok' : 'Son 14 günde sonuçlanan gün sonu yok'} reason="Şube personeli gün sonunda Z raporu toplamını girdikçe burada görünür." /> : (
+          <Card title={status === 'PENDING' ? 'Eski usul gün sonları (Z toplamıyla): onay bekleyen' : 'Eski usul gün sonları: sonuçlanan'} actions={<Segmented label="Gün sonu durumu" value={status} onChange={setStatus} options={[{ value: 'PENDING', label: 'Onay bekleyen' }, { value: 'DONE', label: 'Son 14 gün' }]} />}>
+            {!data.items.length ? <EmptyState title={status === 'PENDING' ? 'Eski usulle bekleyen gün sonu yok' : 'Son 14 günde eski usulle sonuçlanan gün sonu yok'} reason="Yeni gün sonları yukarıdaki listede görünür. Bu liste önceki sürümle (yalnız Z toplamı) kapatılan vardiyalar içindir." /> : (
               <ul className="dj-interco-list">
                 {data.items.map((d) => (
                   <li key={d.id}>
@@ -119,7 +123,7 @@ function DayForm({ d, activities, onDone }: { d: Day; activities: { id: string; 
       method: 'POST',
       json: { action, ...(action === 'post' ? { activityId: activityId || null, ...(zv !== d.zReportTotal ? { zReportTotal: zv } : {}), ...(cv !== d.cardTotal ? { cardTotal: cv } : {}), ...(d.existingSales ? { allowExisting } : {}) } : {}), ...(note.trim() ? { note: note.trim() } : {}) },
     });
-    const countText = r.count ? (Number(r.count.difference) === 0 ? 'Kasa sayımı kaydedildi, fark yok.' : `Kasa sayımı kaydedildi, fark ${r.count.difference} TL. Fark Kontrol ve mutabakat sayfasında onaylanana kadar deftere yazılmaz.`) : r.countWaiting ? 'Kasa sayımı, merkeze gönderilen nakit teslim alınınca kaydedilecek.' : undefined;
+    const countText = r.count ? (Number(r.count.difference) === 0 ? 'Kasa sayımı kaydedildi, fark yok.' : `Kasa sayımı kaydedildi, fark ${Number(r.count.difference).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ₺. Fark Kontrol ve mutabakat sayfasında onaylanana kadar deftere yazılmaz.`) : r.countWaiting ? 'Kasa sayımı, merkeze gönderilen nakit teslim alınınca kaydedilecek.' : undefined;
     await onDone({ tone: 'good', title: action === 'post' ? 'Satışlar deftere yazıldı' : 'Sayım kaydedildi, satış yazılmadı', text: countText });
   });
   return (
@@ -154,7 +158,7 @@ function ReceiveForm({ r, accounts, onDone }: { r: Remit; accounts: View['accoun
   const [note, setNote] = useState('');
   const save = useSubmit(async () => {
     const x = await api<{ difference: string }>(`/sube-nakit-teslimleri/${r.id}/teslim-al`, { method: 'POST', json: { toAccountId: to, counted: normalizeAmount(counted), ...(note.trim() ? { note: note.trim() } : {}) } });
-    await onDone(Number(x.difference) === 0 ? { tone: 'good', title: 'Nakit teslim alındı', text: 'Bildirilen tutarla aynı.' } : { tone: 'warning', title: 'Nakit teslim alındı, tutar farklı', text: `Fark ${x.difference} TL incelemeye düştü.` });
+    await onDone(Number(x.difference) === 0 ? { tone: 'good', title: 'Nakit teslim alındı', text: 'Bildirilen tutarla aynı.' } : { tone: 'warning', title: 'Nakit teslim alındı, tutar farklı', text: `Fark ${Number(x.difference).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ₺ incelemeye düştü.` });
   });
   return (
     <form className="dj-form dj-form-one" onSubmit={(e: FormEvent) => { e.preventDefault(); void save.run(); }}>

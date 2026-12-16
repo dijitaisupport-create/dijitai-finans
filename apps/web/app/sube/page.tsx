@@ -1,5 +1,5 @@
 'use client';
-import { FormEvent, useRef, useState } from 'react';
+import { FormEvent, useState } from 'react';
 import { Brandmark, ThemeSelect } from '@/components/brand';
 import { api, ApiError, newKey } from '@/lib/api';
 import { useApi, useSubmit, type Me } from '@/lib/hooks';
@@ -7,6 +7,8 @@ import { DOC_TYPE_LABEL, DOC_TYPES, date } from '@/lib/format';
 import { Alert, Button, Card, Dialog, EmptyState, ErrorState, Field, Loading, Money, MoneyInput, normalizeAmount, SearchSelect, Segmented, StatusBadge, type Tone, useConfirm } from '@/components/ui';
 import { DraftReview, PhotoStart, type Draft } from './draft';
 import { InstallHint } from '@/components/install-hint';
+import { DocPicker } from '@/components/doc-picker';
+import { DayEndWizard } from './day-end';
 
 interface Expense { id: string; date: string; amount: string; category: string; description: string; paidFrom: 'CASH' | 'EMPLOYEE'; status: 'PENDING' | 'APPROVED' | 'REJECTED' | 'CANCELLED'; statusLabel: string; autoApproved: boolean; reason: string | null; documents: (string | null)[]; reimbursed: string | null }
 interface Durum {
@@ -25,8 +27,13 @@ interface Durum {
   expenses: Expense[];
   todayClose: null | { closedAt: string; by: string; salesStatus: string; salesLabel: string };
   remittances: { id: string; amount: string; createdAt: string; carrier: string | null; status: string; statusLabel: string; canCancel: boolean }[];
+  dayEnds: DayEndItem[];
+  terminalCount: number;
+  ocrOn?: boolean;
 }
-type Panel = 'open' | 'close' | 'handover' | 'receive' | 'expense' | 'doc' | 'photo' | 'remit' | null;
+interface DayEndItem { id: string; date: string; status: 'SUBMITTED' | 'CORRECTION' | 'DONE'; statusLabel: string; correctionReason: string | null; version: number; totals: { cash: string; pos: string; other: string; total: string } }
+type Panel = 'open' | 'close' | 'dayend' | 'fix' | 'handover' | 'receive' | 'expense' | 'doc' | 'photo' | 'remit' | null;
+type Tab = 'dayend' | 'expense' | 'remit';
 const STATUS_TONE: Record<Expense['status'], Tone> = { PENDING: 'warning', APPROVED: 'good', REJECTED: 'critical', CANCELLED: 'neutral' };
 const time = (iso: string) => new Date(iso).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Istanbul' });
 
@@ -40,6 +47,8 @@ export default function BranchPanel() {
   const drafts = useApi<Draft[]>(me.data?.user.role === 'BRANCH_STAFF' ? '/sube/taslaklar' : null);
   const [panel, setPanel] = useState<Panel>(null);
   const [draftId, setDraftId] = useState<string | null>(null);
+  const [fixId, setFixId] = useState<string | null>(null);
+  const [tab, setTab] = useState<Tab>('dayend');
   const [done, setDone] = useState<{ tone: Tone; title: string; text?: string } | null>(null);
   const [confirmEl, confirm] = useConfirm();
   if (me.data && me.data.user.role !== 'BRANCH_STAFF') {
@@ -47,13 +56,15 @@ export default function BranchPanel() {
     return <Loading label="Yönlendiriliyor…" />;
   }
   const logout = async () => { await api('/auth/cikis', { method: 'POST' }); window.location.replace('/sube/giris'); };
-  const finish = async (msg: { tone: Tone; title: string; text?: string }) => { setPanel(null); setDraftId(null); setDone(msg); await Promise.all([d.reload(), drafts.reload()]); window.scrollTo({ top: 0, behavior: 'smooth' }); };
+  const finish = async (msg: { tone: Tone; title: string; text?: string }) => { setPanel(null); setDraftId(null); setFixId(null); setDone(msg); await Promise.all([d.reload(), drafts.reload()]); window.scrollTo({ top: 0, behavior: 'smooth' }); };
   const openDraft = (id: string) => { setDraftId(id); setPanel('photo'); };
   const closePhoto = () => { setPanel(null); setDraftId(null); void drafts.reload(); };
   const data = d.data;
   const s = data?.shift;
   const myShift = !!s?.mine;
   const branchRequired = d.error?.code === 'BRANCH_REQUIRED';
+  const fixes = data?.dayEnds.filter((x) => x.status === 'CORRECTION') ?? [];
+  const pendingCount = { dayend: data?.dayEnds.filter((x) => x.status !== 'DONE').length ?? 0, expense: data?.expenses.filter((x) => x.status === 'PENDING').length ?? 0, remit: data?.remittances.filter((x) => x.status === 'PENDING').length ?? 0 };
 
   const cancelHandover = async () => {
     if (!data?.handoverFromMe) return;
@@ -98,33 +109,28 @@ export default function BranchPanel() {
             {!data.cash ? <Alert tone="warning" title="Şube kasası tanımlı değil">Vardiya ve kasadan masraf girişi için merkez yöneticisi şubenin kasasını seçmeli. Kendi cebinizden yaptığınız masrafı yine de girebilirsiniz.</Alert> : null}
 
             {/* Sıradaki iş: duruma göre tek ana eylem */}
-            {data.handoverToMe ? (
-              <Card title="Size kasa devredildi" subtitle={`${data.handoverToMe.from} kasayı ${time(data.handoverToMe.createdAt)} saatinde size devretti. Kasadaki parayı sayın ve girin.`}>
-                <Button variant="primary" onClick={() => setPanel('receive')}>Kasayı sayıp teslim al</Button>
+            <NextAction d={data} myShift={myShift} onPanel={(p) => { if (p === 'photo') setDraftId(null); setPanel(p); }} onCancelHandover={cancelHandover} />
+
+            {fixes.length ? (
+              <Card title="Düzeltme istenen gönderiler">
+                <ul className="dj-draft-list">
+                  {fixes.map((x) => (
+                    <li key={x.id}>
+                      <span><strong>Gün sonu {date(x.date)}</strong><br /><span className="dj-small">Merkez: {x.correctionReason}</span></span>
+                      <Button size="sm" variant="primary" onClick={() => { setFixId(x.id); setPanel('fix'); }}>Gün sonunu düzelt</Button>
+                    </li>
+                  ))}
+                </ul>
               </Card>
-            ) : data.handoverFromMe ? (
-              <Card title="Kasa devri onay bekliyor" subtitle={`${data.handoverFromMe.to} kasayı sayıp teslim alınca devir tamamlanır.`}>
-                <Button onClick={cancelHandover}>Devri geri al</Button>
-              </Card>
-            ) : !s && data.cash && data.todayClose ? (
-              <Card title="Bugünün gün sonu yapıldı" subtitle={`${data.todayClose.by} ${time(data.todayClose.closedAt)} saatinde günü kapattı. Satışlar: ${data.todayClose.salesLabel.toLocaleLowerCase('tr')}.`}>
-                <Button variant="primary" onClick={() => setPanel('open')}>Vardiyayı aç</Button>
-              </Card>
-            ) : !s && data.cash ? (
-              <Card title="Vardiya kapalı" subtitle="Güne başlamadan önce kasadaki parayı sayıp vardiyayı açın.">
-                <Button variant="primary" onClick={() => setPanel('open')}>Vardiyayı aç</Button>
-              </Card>
-            ) : s && !myShift ? (
-              <Card title="Kasa başka personelde" subtitle={`Açık vardiya ${s.openedBy} üzerinde (${time(s.openedAt)}). Kasayı devralmak için ondan kasa devri isteyin.`}><span /></Card>
             ) : null}
 
             <section className="dj-branch-actions" aria-label="İşlemler">
-              <Button variant={myShift ? 'primary' : 'secondary'} onClick={() => { setDraftId(null); setPanel('photo'); }}>Fişle masraf gir</Button>
+              <Button variant={myShift && !closingTime(data) ? 'primary' : 'secondary'} onClick={() => { setDraftId(null); setPanel('photo'); }}>Fiş çek</Button>
               <Button onClick={() => setPanel('expense')}>Fişsiz masraf gir</Button>
+              {myShift ? <Button onClick={() => setPanel('remit')}>Nakit teslim et</Button> : null}
+              {myShift ? <Button onClick={() => setPanel('handover')} disabled={!data.colleagues.length} title={!data.colleagues.length ? 'Şubede başka personel hesabı yok' : undefined}>Vardiyayı devret</Button> : null}
               {myShift ? <Button onClick={() => setPanel('doc')}>Belge ekle</Button> : null}
-              {myShift ? <Button onClick={() => setPanel('handover')} disabled={!data.colleagues.length} title={!data.colleagues.length ? 'Şubede başka personel hesabı yok' : undefined}>Kasayı devret</Button> : null}
-              {myShift ? <Button onClick={() => setPanel('remit')}>Merkeze nakit gönder</Button> : null}
-              {myShift ? <Button onClick={() => setPanel('close')}>Gün sonunu yap</Button> : null}
+              {myShift ? <Button variant={closingTime(data) ? 'primary' : 'secondary'} onClick={() => setPanel('dayend')}>Gün sonu gir</Button> : null}
             </section>
 
             {myShift && s.documents.length ? (
@@ -134,7 +140,7 @@ export default function BranchPanel() {
             ) : null}
 
             {drafts.data?.length ? (
-              <Card title="Tamamlanmamış taslaklar" subtitle="Fotoğrafı çekilmiş ama henüz gönderilmemiş masraflar">
+              <Card title="Tamamlanmamış masraflar" subtitle="Fotoğrafı çekilmiş ama henüz gönderilmemiş">
                 <ul className="dj-draft-list">
                   {drafts.data.map((x) => (
                     <li key={x.id}>
@@ -146,21 +152,38 @@ export default function BranchPanel() {
               </Card>
             ) : null}
 
-            {data.remittances.length ? (
-              <Card title="Merkeze gönderdiğim nakit" subtitle="Son 7 gün. Merkez sayıp teslim alınca tamamlanır.">
-                <ul className="dj-draft-list">
-                  {data.remittances.map((r) => (
-                    <li key={r.id}>
-                      <span><Money value={r.amount} /> · {time(r.createdAt)}{r.carrier ? ` · ${r.carrier}` : ''} <StatusBadge tone={r.status === 'PENDING' ? 'warning' : r.status === 'RECEIVED' ? 'good' : r.status === 'DISPUTED' ? 'critical' : 'neutral'}>{r.statusLabel}</StatusBadge></span>
-                      {r.canCancel && myShift ? <Button size="sm" onClick={() => cancelRemit(r.id)}>Geri al</Button> : null}
-                    </li>
-                  ))}
-                </ul>
-              </Card>
-            ) : null}
-
-            <Card title="Masraflarım" subtitle={`${Number(data.limits.autoApproveLimit) > 0 ? `${fmt(data.limits.autoApproveLimit)} ₺'ye kadar kasa masrafları kendiliğinden onaylanır; üstü merkez onayına gider. ` : 'Tüm masraflar merkez onayına gider. '}${Number(data.limits.documentRequiredAbove) > 0 ? `${fmt(data.limits.documentRequiredAbove)} ₺ üstünde belge fotoğrafı gerekir.` : 'Her masrafa belge fotoğrafı ekleyin.'}`}>
-              {data.expenses.length ? <ExpenseList items={data.expenses} onDone={finish} /> : <EmptyState title="Henüz masraf girmediniz" reason="Şube için yaptığınız harcamada “Fişle masraf gir” ile fişin fotoğrafını çekin; bilgiler okunup forma yazılır." />}
+            <Card title="Gönderilerim" subtitle="Merkeze gönderdiğiniz gün sonu, masraf ve nakit teslimleri. Bekleyenler merkez kararıyla sonuçlanır.">
+              <Segmented label="Gönderi türü" value={tab} onChange={setTab} options={[
+                { value: 'dayend', label: `Gün sonu${pendingCount.dayend ? ` (${pendingCount.dayend})` : ''}` },
+                { value: 'expense', label: `Masraf${pendingCount.expense ? ` (${pendingCount.expense})` : ''}` },
+                { value: 'remit', label: `Nakit${pendingCount.remit ? ` (${pendingCount.remit})` : ''}` },
+              ]} />
+              {tab === 'dayend' ? (
+                data.dayEnds.length ? (
+                  <ul className="dj-draft-list">
+                    {data.dayEnds.map((x) => (
+                      <li key={x.id}>
+                        <span>{date(x.date)} · <Money value={x.totals.total} /> <StatusBadge tone={x.status === 'CORRECTION' ? 'critical' : x.status === 'SUBMITTED' ? 'warning' : 'good'}>{x.statusLabel}</StatusBadge>{x.correctionReason ? <><br /><span className="dj-small">Merkez: {x.correctionReason}</span></> : null}</span>
+                        {x.status === 'CORRECTION' ? <Button size="sm" onClick={() => { setFixId(x.id); setPanel('fix'); }}>Düzelt</Button> : null}
+                      </li>
+                    ))}
+                  </ul>
+                ) : <EmptyState title="Henüz gün sonu göndermediniz" reason="Vardiya sonunda “Gün sonu gir” ile nakit ve POS tutarlarını girip kasayı sayın." />
+              ) : null}
+              {tab === 'expense' ? (data.expenses.length ? <ExpenseList items={data.expenses} onDone={finish} /> : <EmptyState title="Henüz masraf girmediniz" reason="Şube için yaptığınız harcamada “Fiş çek” ile fişin fotoğrafını çekin veya “Fişsiz masraf gir” ile tutarı yazın." />) : null}
+              {tab === 'remit' ? (
+                data.remittances.length ? (
+                  <ul className="dj-draft-list">
+                    {data.remittances.map((r) => (
+                      <li key={r.id}>
+                        <span><Money value={r.amount} /> · {time(r.createdAt)}{r.carrier ? ` · ${r.carrier}` : ''} <StatusBadge tone={r.status === 'PENDING' ? 'warning' : r.status === 'RECEIVED' ? 'good' : r.status === 'DISPUTED' ? 'critical' : 'neutral'}>{r.statusLabel}</StatusBadge></span>
+                        {r.canCancel && myShift ? <Button size="sm" onClick={() => cancelRemit(r.id)}>Geri al</Button> : null}
+                      </li>
+                    ))}
+                  </ul>
+                ) : <EmptyState title="Nakit teslimi yok" reason="Kasadan merkeze para gönderdiğinizde “Nakit teslim et” ile bildirin; merkez sayıp teslim alır." />
+              ) : null}
+              <p className="dj-small muted" style={{ margin: 0 }}>{Number(data.limits.autoApproveLimit) > 0 ? `${fmt(data.limits.autoApproveLimit)} ₺'ye kadar kasa masrafları kendiliğinden onaylanır; üstü merkez onayına gider.` : 'Tüm masraflar merkez onayına gider.'}</p>
             </Card>
 
             <details className="dj-branch-more">
@@ -185,16 +208,17 @@ export default function BranchPanel() {
         <Dialog open={panel === 'handover'} onClose={() => setPanel(null)} title="Kasayı devret">
           {panel === 'handover' && data ? <HandoverForm colleagues={data.colleagues} onSubmit={async (v) => { const r = await api<{ to: string }>('/sube/kasa-devret', { method: 'POST', json: v }); await finish({ tone: 'info', title: 'Kasa devredildi', text: `${r.to} kasayı sayıp teslim alınca devir tamamlanır.` }); }} /> : null}
         </Dialog>
-        <Dialog open={panel === 'close'} onClose={() => setPanel(null)} title="Gün sonu">
-          {panel === 'close' ? (
-          <CloseForm onSubmit={async (v) => { const r = await api<{ hasDifference: boolean; salesPending: boolean }>('/sube/vardiya-kapat', { method: 'POST', json: v }); await finish({ tone: 'good', title: 'Gün sonu kaydedildi', text: r.salesPending ? 'Satışlar merkez onayına gönderildi; kasa sayımı onaydan sonra kontrol edilir. Z raporu ve POS slipini “Belge ekle” ile yüklemeyi unutmayın.' : r.hasDifference ? 'Kasa sayımında fark var; merkez inceleyecek.' : 'Z raporu ve POS slipini “Belge ekle” ile yüklemeyi unutmayın.' }); }} />
-          ) : null}
+        <Dialog open={panel === 'dayend'} onClose={() => setPanel(null)} title="Gün sonu">
+          {panel === 'dayend' ? <DayEndWizard onDone={finish} /> : null}
         </Dialog>
-        <Dialog open={panel === 'remit'} onClose={() => setPanel(null)} title="Merkeze nakit gönder">
+        <Dialog open={panel === 'fix'} onClose={() => { setPanel(null); setFixId(null); }} title="Gün sonunu düzelt">
+          {panel === 'fix' && fixId ? <DayEndWizard correctionId={fixId} onDone={finish} /> : null}
+        </Dialog>
+        <Dialog open={panel === 'remit'} onClose={() => setPanel(null)} title="Nakit teslim et">
           {panel === 'remit' ? <RemitForm onSubmit={async (v) => { await api('/sube/merkeze-nakit', { method: 'POST', json: v }); await finish({ tone: 'info', title: 'Nakit gönderimi bildirildi', text: 'Merkez sayıp teslim alınca tamamlanır. Gün sonunda kasada kalan parayı sayın.' }); }} /> : null}
         </Dialog>
-        <Dialog open={panel === 'photo'} onClose={closePhoto} title={draftId ? 'Masrafı kontrol et' : 'Fişle masraf gir'}>
-          {panel === 'photo' && data ? (draftId ? <DraftReview id={draftId} ctx={data} onDone={finish} onDiscard={finish} /> : <PhotoStart onCreated={(x) => { setDraftId(x.id); void drafts.reload(); }} />) : null}
+        <Dialog open={panel === 'photo'} onClose={closePhoto} title={draftId ? 'Masrafı kontrol et' : 'Fiş çek'}>
+          {panel === 'photo' && data ? (draftId ? <DraftReview id={draftId} ctx={data} onDone={finish} onDiscard={finish} /> : <PhotoStart ocrOn={!!data.ocrOn} onCreated={(x) => { setDraftId(x.id); void drafts.reload(); }} />) : null}
         </Dialog>
         <Dialog open={panel === 'expense'} onClose={() => setPanel(null)} title="Fişsiz masraf gir">
           {panel === 'expense' && data ? <ExpenseForm d={data} onDone={finish} /> : null}
@@ -218,6 +242,31 @@ function ShiftBadge({ d }: { d: Durum }) {
   if (!d.shift) return <StatusBadge tone="neutral">Vardiya kapalı</StatusBadge>;
   if (d.shift.mine) return <StatusBadge tone="good">Vardiya sizde · {time(d.shift.openedAt)}</StatusBadge>;
   return <StatusBadge tone="info">Vardiya: {d.shift.openedBy}</StatusBadge>;
+}
+
+/** Kapanışa 30 dakika kala (veya kapanış saati tanımlı değilse 20:00'den sonra) "Gün sonu gir" öne çıkar */
+function closingTime(d: Durum): boolean {
+  if (!d.shift?.mine) return false;
+  const now = new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Istanbul', hour12: false });
+  const m = (x: string) => Number(x.slice(0, 2)) * 60 + Number(x.slice(3, 5));
+  const close = d.hours.defined && d.hours.closesAt ? m(d.hours.closesAt) : 20 * 60;
+  const nowM = m(now);
+  // Gece yarısını geçen kapanış (ör. 02:00): kapanış öncesi gece saatleri de kapanış zamanı sayılır
+  if (d.shift.businessDate !== d.today) return true;
+  return close < 6 * 60 ? nowM >= 20 * 60 || nowM < close : nowM >= close - 30;
+}
+
+/** Sıradaki iş: duruma göre tek ana eylem (vardiya yoksa aç, açıkken fiş çek, kapanışta gün sonu) */
+function NextAction({ d, myShift, onPanel, onCancelHandover }: { d: Durum; myShift: boolean; onPanel: (p: Panel) => void; onCancelHandover: () => void }) {
+  const s = d.shift;
+  if (d.handoverToMe) return <Card title="Size kasa devredildi" subtitle={`${d.handoverToMe.from} kasayı ${time(d.handoverToMe.createdAt)} saatinde size devretti. Kasadaki parayı sayın ve girin.`}><Button variant="primary" onClick={() => onPanel('receive')}>Kasayı sayıp teslim al</Button></Card>;
+  if (d.handoverFromMe) return <Card title="Kasa devri onay bekliyor" subtitle={`${d.handoverFromMe.to} kasayı sayıp teslim alınca devir tamamlanır.`}><Button onClick={onCancelHandover}>Devri geri al</Button></Card>;
+  if (!d.cash) return null;
+  if (!s && d.todayClose) return <Card title="Bugünün gün sonu yapıldı" subtitle={`${d.todayClose.by} ${time(d.todayClose.closedAt)} saatinde günü kapattı. Satışlar: ${d.todayClose.salesLabel.toLocaleLowerCase('tr')}.`}><Button variant="primary" onClick={() => onPanel('open')}>Vardiyayı aç</Button></Card>;
+  if (!s) return <Card title="Sıradaki iş: vardiyayı açın" subtitle="Güne başlamadan önce kasadaki parayı sayıp vardiyayı açın."><Button variant="primary" onClick={() => onPanel('open')}>Vardiyayı aç</Button></Card>;
+  if (!myShift) return <Card title="Kasa başka personelde" subtitle={`Açık vardiya ${s.openedBy} üzerinde (${time(s.openedAt)}). Kasayı devralmak için ondan kasa devri isteyin.`}><span /></Card>;
+  if (closingTime(d)) return <Card title="Sıradaki iş: gün sonu" subtitle={`Nakit ve ${d.terminalCount ? `${d.terminalCount} POS cihazının` : 'kartlı'} tutarlarını girin, belgeleri ekleyin, kasayı sayın.`}><Button variant="primary" onClick={() => onPanel('dayend')}>Gün sonu gir</Button></Card>;
+  return <Card title="Vardiya sizde" subtitle="Harcama yaptığınızda fişin fotoğrafını çekin. Gün bitince “Gün sonu gir” ile kapatın."><Button variant="primary" onClick={() => onPanel('photo')}>Fiş çek</Button></Card>;
 }
 
 function CountForm({ label, hint, submit, onSubmit }: { label: string; hint: string; submit: string; onSubmit: (v: { counted: string; note?: string }) => Promise<void> }) {
@@ -250,27 +299,6 @@ function HandoverForm({ colleagues, onSubmit }: { colleagues: { id: string; name
   );
 }
 
-function CloseForm({ onSubmit }: { onSubmit: (v: { counted: string; zReportTotal?: string; cardTotal?: string; note?: string }) => Promise<void> }) {
-  const [counted, setCounted] = useState('');
-  const [z, setZ] = useState('');
-  const [card, setCard] = useState('');
-  const [note, setNote] = useState('');
-  const zN = Number(normalizeAmount(z) || 0);
-  const cN = Number(normalizeAmount(card) || 0);
-  const save = useSubmit(async () => onSubmit({ counted: normalizeAmount(counted), zReportTotal: normalizeAmount(z), cardTotal: card.trim() ? normalizeAmount(card) : '0', ...(note.trim() ? { note: note.trim() } : {}) }));
-  return (
-    <form className="dj-form dj-form-one" onSubmit={(e: FormEvent) => { e.preventDefault(); void save.run(); }}>
-      <Field label="Z raporu toplamı" hint="Yazar kasa Z raporundaki günün satış toplamı. Satış yoksa 0 yazın.">{(id) => <MoneyInput id={id} value={z} onChange={setZ} required />}</Field>
-      <Field label="Kartlı satış toplamı" optional hint="POS gün sonu slipindeki toplam. Kartlı satış yoksa boş bırakın.">{(id) => <MoneyInput id={id} value={card} onChange={setCard} />}</Field>
-      {cN > zN ? <Alert tone="warning" title="Kartlı satış Z raporundan büyük olamaz">Tutarları belgelerle karşılaştırın.</Alert> : null}
-      <Field label="Kasada saydığınız para" hint="Gün sonu kasa sayımı. Sistemdeki tutar gösterilmez.">{(id) => <MoneyInput id={id} value={counted} onChange={setCounted} required />}</Field>
-      <Field label="Not" optional>{(id) => <input id={id} value={note} onChange={(e) => setNote(e.target.value)} maxLength={500} />}</Field>
-      {save.error ? <Alert tone="critical" title="Kaydedilemedi">{save.error.message}</Alert> : null}
-      <div className="dj-form-actions"><Button variant="primary" type="submit" busy={save.busy} disabled={!counted.trim() || !z.trim() || cN > zN}>Günü kapat</Button></div>
-    </form>
-  );
-}
-
 function RemitForm({ onSubmit }: { onSubmit: (v: { idempotencyKey: string; amount: string; carrier?: string; note?: string }) => Promise<void> }) {
   const [key] = useState(newKey);
   const [amount, setAmount] = useState('');
@@ -289,17 +317,17 @@ function RemitForm({ onSubmit }: { onSubmit: (v: { idempotencyKey: string; amoun
 }
 
 function FilePick({ file, setFile, docType, setDocType }: { file: File | null; setFile: (f: File | null) => void; docType: string; setDocType: (v: string) => void }) {
-  const ref = useRef<HTMLInputElement>(null);
   return (
     <>
-      <Field label="Belge fotoğrafı" optional hint="Fiş, fatura, dekont. Kamera açılır; dosya da seçebilirsiniz (JPEG, PNG, PDF, en çok 10 MB).">{(id) => (
-        <div className="dj-file-pick">
-          <input ref={ref} id={id} type="file" accept="image/jpeg,image/png,image/webp,application/pdf" capture="environment" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
-          {file ? <button type="button" className="dj-linklike" onClick={() => { setFile(null); if (ref.current) ref.current.value = ''; }}>Kaldır</button> : null}
-        </div>
-      )}</Field>
+      <div className="dj-field">
+        <span className="dj-field-label">Belge fotoğrafı <span className="muted">(isteğe bağlı)</span></span>
+        {file ? (
+          <div className="dj-file-pick"><span className="dj-branch-file">{file.name}</span><button type="button" className="dj-linklike" onClick={() => setFile(null)}>Kaldır</button></div>
+        ) : <DocPicker compact onPick={setFile} />}
+        <span className="dj-field-hint">Fiş, fatura, dekont. Kamera izni yoksa galeriden veya PDF seçin (en çok 10 MB).</span>
+      </div>
       {file ? (
-        <Field label="Belge türü" hint="Boş bırakırsanız sistem belgeyi okuyup türünü önerir">{(id) => (
+        <Field label="Belge türü" hint="Boş bırakırsanız sistem türünü önerir">{(id) => (
           <select id={id} value={docType} onChange={(e) => setDocType(e.target.value)}>
             <option value="">Otomatik tanı</option>
             {DOC_TYPES.map((t) => <option key={t} value={t}>{DOC_TYPE_LABEL[t]}</option>)}

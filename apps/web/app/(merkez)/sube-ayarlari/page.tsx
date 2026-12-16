@@ -4,6 +4,7 @@ import QRCode from 'qrcode';
 import { api } from '@/lib/api';
 import { useApi, useSubmit } from '@/lib/hooks';
 import { dateTime } from '@/lib/format';
+import { PosTerminals } from './pos';
 import { Alert, Button, Card, Dialog, EmptyState, ErrorState, Field, Loading, MoneyInput, normalizeAmount, PageHeader, ProcedureNote, StatusBadge, useConfirm } from '@/components/ui';
 
 interface Hours { weekday: number; closed: boolean; opensAt: string | null; closesAt: string | null }
@@ -49,6 +50,7 @@ export default function BranchSettingsPage() {
           <li><strong>Günlük toplam sınırı</strong>: bir günde kendiliğinden onaylanan masrafların toplamı bu tutarı geçince sonrakiler onaya gider.</li>
           <li><strong>Belge sınırı</strong>: bu tutarın üstündeki belgesiz masraf onaya gider ve eksik belge listesine düşer.</li>
           <li><strong>Çalışma saatleri</strong>: geç açılış (30 dk) ve geç gün sonu (60 dk) bu saatlere göre işaretlenir. Gece yarısını geçen kapanışta iş günü açılış günüdür.</li>
+          <li><strong>POS cihazları</strong>: şube gün sonunda her etkin cihazın tutarı ayrı girilir ve cihazın bekleyen POS hesabına yazılır. Cihaz silinmez; kullanımdan kaldırılınca geçmiş günler eski tanımla kalır.</li>
           <li><strong>QR giriş</strong>: bağlantı yalnız şubeyi belirler; personel kendi e-posta ve parolasıyla girer. “QR zorunlu” açıksa şube personeli yalnız bu bağlantıyla girebilir. Bağlantı yalnız oluşturulduğunda gösterilir.</li>
         </ul>
       </ProcedureNote>
@@ -76,6 +78,7 @@ export default function BranchSettingsPage() {
                     <dt>Çalışma saatleri</dt><dd>{b.hours.length ? hoursText(b.hours) : <span className="muted">Tanımlı değil (geç açılış izlenmez)</span>}</dd>
                     <dt>Giriş</dt><dd>{b.setting.requireQr ? 'Yalnız QR bağlantısıyla' : 'QR veya genel giriş'}</dd>
                   </dl>
+                  <PosTerminals branchId={b.id} branchName={b.name} />
                   {b.links.length ? (
                     <ul className="dj-branch-list" aria-label="Giriş bağlantıları">
                       {b.links.map((l) => (

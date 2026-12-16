@@ -122,6 +122,7 @@ export class DayEndService {
     return {
       businessDate: date,
       canSubmit: !!s && s.openedById === ctx.userId && !report,
+      hasOwnShift: !!s && s.openedById === ctx.userId,
       alreadyReported: report ? { id: report.id, status: report.status, statusLabel: REPORT_STATUS_LABEL[report.status] } : null,
       terminals: terminals.map((t) => ({ id: t.id, name: t.name, bank: t.bankName, last4: last4(t.terminalNo) })),
       channels: (Object.keys(core.OTHER_CHANNEL_LABEL) as core.OtherChannel[]).map((c) => ({ value: c, label: core.OTHER_CHANNEL_LABEL[c] })),
