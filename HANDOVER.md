@@ -7,7 +7,7 @@
 - **Önemli bulgu (Paket 04 canlıda):** şube gün sonunda kasa sayımı satışlar deftere yazılmadan kaydediliyor; günün nakit satışı sahte "kasa sayım farkı" kaydı oluyordu. Canlıda henüz şube kullanımı yok (journal 0). Paket 05'te düzeltildi: Z raporu girilen gün sonunda satış merkez onayına gider, sayım satış kararı ve o güne ait nakit teslimi tamamlanınca kaydedilir. Pilot şube Paket 05 yayınlanmadan gün sonu yapmamalı veya gün sonundan önce merkez satışları girmeli.
 - Yeni ekranlar: Kontrol › Şube operasyonu › Gün sonu ve nakit (/sube-gun-sonlari); Ayarlar › Kontrol ve bildirim ayarları › Bildirim merkezi (/bildirimler); Ayarlar › Entegrasyonlar (/entegrasyonlar); Panel › Veri tamlığı ve güvenilirlik; şube panelinde Fişle masraf gir, Merkeze nakit gönder, ana ekrana ekleme önerisi.
 - Sunucu: kullanılabilir RAM ~2,4 GB; ~6,3 GB VMware balonu KANITLI (docs/SUNUCU-BELLEK-ANALIZI.md). Sağlayıcıdan bellek rezervasyonu istenmeli. Sunucuda holycup-master-web/worker ve postgresql@16-master da çalışıyor (dokunulmadı; kullanıcı kararı).
-- Testler (2026-12-16): core 117/117, API 129/129 (41 dosya), e2e 113 geçti + 1 atlandı (masaüstü + mobil), lint/tsc temiz. Gerçek kullanıcı ve gerçek fiş testi yapılmadı.
+- Testler (2026-12-16): core 117/117, API 129/129 (41 dosya), e2e 115 geçti + 1 atlandı (masaüstü + mobil), lint/tsc temiz. Gerçek kullanıcı ve gerçek fiş testi yapılmadı.
 
 Son güncelleme: 2026-12-16 — Paket 04 YAYINDA (6fc1bc2, ~15:46 TSİ, kontrollü pilot; kullanıcı yazılı onayı 15:28). OCR_ENABLED=off.
 

@@ -347,5 +347,5 @@ Yayın adayı f843ff5 korunuyor; yeni commit'ler aynı dalda (`claude/project-th
 - 6 Gün sonu satışı merkez onayı, merkeze nakit teslimi, bekletilen kasa sayımı (Paket 04'teki sahte sayım farkı hatası düzeltildi) ve uçtan uca senaryo testi `gercek-senaryo.test.ts` (kurulum → QR → vardiya → 4 masraf → nakit teslimi → gün sonu → onaylar → kasa 580, merkez 600, POS 800, gelir 2.000, gider 520, sonuç 1.480 geçici; Patron Özeti aynı rakamlar, isim yok). Kendiliğinden onay koşulları FINANCIAL_RULES §4w.
 - 8 Bildirim merkezi (/bildirimler): kullanıcı tercihleri (kanal ve tür), geçmiş (kanal teslim durumlarıyla), teslim durumu filtresi ve sayıları, başarısızı yeniden deneme, deneme yalnız kullanıcıya.
 - 9 Rol bazlı UX: şube gün sonu tek formda (Z + kart + sayım), "bugünün gün sonu yapıldı" durumu, merkeze nakit gönder, ana ekrana ekleme önerisi (şube paneli ve Patron Özeti), panelde uzun eksik listeleri kısaltıldı.
-- Testler: core 117/117, API 129/129, e2e 113 geçti + 1 atlandı, lint + tsc temiz. 360/390/1440 görsel kontrol yapıldı (yatay taşma yok).
+- Testler: core 117/117, API 129/129, e2e 115 geçti + 1 atlandı, lint + tsc temiz. 360/390/1440 görsel kontrol yapıldı (yatay taşma yok).
 - Gerçek kullanıcı testi ve gerçek fiş fotoğrafı doğruluk testi yapılmadı.
