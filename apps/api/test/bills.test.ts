@@ -29,7 +29,13 @@ const ELEC = readFileSync(join(__dirname, '../../../docs/ornek-dosyalar/e-fatura
 const ELEC2 = ELEC.replace('ORN2026000000123', 'ORN2026000000456')
   .replace('7D1A2B3C-4E5F-4A6B-8C9D-0E1F2A3B4C5D', randomUUID().toUpperCase())
   .replace('<cbc:IssueDate>2026-11-12</cbc:IssueDate>', '<cbc:IssueDate>2026-12-05</cbc:IssueDate><cac:DespatchDocumentReference><cbc:ID>IRS-2026-77</cbc:ID><cbc:IssueDate>2026-12-04</cbc:IssueDate></cac:DespatchDocumentReference>')
-  .replace('<cbc:PriceAmount currencyID="TRY">2.50</cbc:PriceAmount>', '<cbc:PriceAmount currencyID="TRY">3.10</cbc:PriceAmount>');
+  .replace('<cbc:PriceAmount currencyID="TRY">2.50</cbc:PriceAmount>', '<cbc:PriceAmount currencyID="TRY">3.10</cbc:PriceAmount>')
+  // Tutarlı bir fatura: 2400 kWh × 3,10 = 7.440; toplam 7.940 + %20 KDV
+  .replace('<cbc:LineExtensionAmount currencyID="TRY">6000.00</cbc:LineExtensionAmount>', '<cbc:LineExtensionAmount currencyID="TRY">7440.00</cbc:LineExtensionAmount>')
+  .replace(/6500\.00/g, '7940.00')
+  .replace(/1300\.00/g, '1588.00')
+  .replace(/7800\.00/g, '9528.00')
+  .replace('<cbc:TaxAmount currencyID="TRY">1200.00</cbc:TaxAmount><cac:TaxSubtotal><cbc:TaxAmount currencyID="TRY">1200.00</cbc:TaxAmount>', '<cbc:TaxAmount currencyID="TRY">1488.00</cbc:TaxAmount><cac:TaxSubtotal><cbc:TaxAmount currencyID="TRY">1488.00</cbc:TaxAmount>');
 
 const upload = (a: Agent, businessId: string, xml: string, name: string) => a.post('/api/e-fatura/yukle').field('businessId', businessId).field('direction', 'IN').attach('files', Buffer.from(xml), name);
 const catId = async (a: Agent, name: string) => ((await a.get('/api/gider-kalemleri')).body.items as { id: string; name: string }[]).find((c) => c.name === name)!.id;
@@ -133,7 +139,7 @@ describe('Faturalar ve masraflar', () => {
     expect(d2).toMatchObject({ waybillNo: 'IRS-2026-77', waybillDate: '2026-12-04' });
     expect(d2.price.previous.number).toBe('ORN2026000000123');
     expect(d2.price.alert).toBe(true);
-    expect(d2.price.changes).toEqual([expect.objectContaining({ previousPrice: '2.50', currentPrice: '3.10', unit: 'KWH', changePct: '24.0' })]);
+    expect(d2.price.changes).toEqual([expect.objectContaining({ previousPrice: '2.50', currentPrice: '3.10', unit: 'kWh', changePct: '24.0' })]);
     expect(d2.warnings.some((w: string) => /birim fiyat|%24/i.test(w))).toBe(true);
     const list = (await f.get('/api/e-fatura')).body.items as { id: string; priceAlert: boolean }[];
     expect(list.find((x) => x.id === id2)!.priceAlert).toBe(true);

@@ -10,12 +10,12 @@ type DueStatus = 'OVERDUE' | 'DUE_SOON' | 'LATER';
 interface Payable { source: 'PAYABLE'; journalId: string; businessId: string; branchId: string | null; counterpartyId: string | null; counterparty: string | null; memo: string | null; date: string; dueDate: string; amount: string; open: string; daysOverdue: number; status: DueStatus }
 interface CardDue { source: 'CARD'; cardId: string; name: string; businessId: string; branchId: string | null; category: string; counterparty: string | null; period: string; dueDate: string; expected: string | null; expectedBasis: string; daysOverdue: number; status: DueStatus }
 interface PriceChange { name: string; unit: string | null; previousPrice: string; currentPrice: string; changePct: string }
-interface InvoiceAlert { id: string; businessId: string; number: string; partyName: string; issueDate: string; status: string; taxExclusive: string; previous: { id: string; number: string; issueDate: string; taxExclusive: string } | null; totalChangePct: string | null; changes: PriceChange[] }
+interface InvoiceAlert { id: string; businessId: string; number: string; partyName: string; issueDate: string; status: string; taxExclusive: string; previous: { id: string; number: string; issueDate: string; taxExclusive: string } | null; totalChangePct: string | null; changes: PriceChange[]; effect: { price: string; quantity: string; driver: 'PRICE' | 'QUANTITY' | 'MIXED' | null; baseline: string | null } | null; reasons: string[] }
 interface CardAlert { cardId: string; name: string; businessId: string; branchId: string | null; period: string; expected: string | null; recorded: string; journalId: string; variancePct: string }
 interface Due {
   today: string;
   soonDays: number;
-  thresholds: { cardVariancePct: number };
+  thresholds: { cardVariancePct: number; unitPricePct: number; totalPct: number; minEffect: number };
   summary: {
     overdue: { count: number; amount: string; unknown: number };
     dueSoon: { count: number; amount: string; unknown: number };
@@ -60,7 +60,7 @@ export default function DuePage() {
         <ul>
           <li><strong>Fatura veya borç:</strong> vadeli girilen gider, onaylanan e-Fatura veya masraf kartında “sonra ödenecek” denen fatura. Ödeme girilince listeden kalkar (en eski açık kalem önce kapanır).</li>
           <li><strong>Girilmemiş düzenli gider:</strong> masraf kartının bu ay (veya son iki ayda) vadesi gelmiş, faturası hiç girilmemiş. Tutar tahmindir; gerçek tutarla kaydedince gider oluşur.</li>
-          <li><strong>Fiyat uyarısı:</strong> aynı tedarikçinin bir önceki faturasına göre bir kalemin birim fiyatı %15, fatura toplamı %30 veya üzerinde değiştiyse; masraf kartında gerçekleşen tutar tahminden %{d.data?.thresholds.cardVariancePct ?? 20} veya üzerinde saptıysa.</li>
+          <li><strong>Fiyat uyarısı:</strong> aynı tedarikçinin son üç faturasının medyanına göre bir kalemin birim fiyatı %{d.data?.thresholds.unitPricePct ?? 15}, fatura toplamı %{d.data?.thresholds.totalPct ?? 30} veya üzerinde değiştiyse (yalnız miktar artışı sayılmaz, fiyat farkının etkisi {d.data?.thresholds.minEffect ?? 100} ₺ altındaysa uyarı yok; eşikler Ayarlar › Kontrol ve bildirim ayarlarından değişir); masraf kartında gerçekleşen tutar tahminden %{d.data?.thresholds.cardVariancePct ?? 20} veya üzerinde saptıysa.</li>
           <li>Hatırlatmalar uygulama içindedir: bu ekran, Günlük özet ve Masraf kartları. Sistem dışarıya e-posta veya SMS göndermez.</li>
         </ul>
       </ProcedureNote>
@@ -147,7 +147,7 @@ export default function DuePage() {
             )}
           </Card>
 
-          <Card id="fiyat-uyarilari" title="Fiyat uyarıları" subtitle="Son 60 günün gelen faturaları (aynı tedarikçinin önceki faturasıyla) ve son iki ayın masraf kartları (tahminle). Bilgi amaçlıdır; kayıt değiştirmez.">
+          <Card id="fiyat-uyarilari" title="Fiyat uyarıları" subtitle={`Son 60 günün gelen faturaları (aynı tedarikçinin son faturalarının medyanıyla; eşikler birim fiyat %${d.data.thresholds.unitPricePct}, toplam %${d.data.thresholds.totalPct}) ve son iki ayın masraf kartları (tahminden %${d.data.thresholds.cardVariancePct} sapma). Bilgi amaçlıdır; kayıt değiştirmez.`}>
             {!d.data.alerts.invoices.length && !d.data.alerts.cards.length ? (
               <p className="muted" style={{ margin: 0 }}>Aşırı fiyat farkı yok.</p>
             ) : (
@@ -162,8 +162,11 @@ export default function DuePage() {
                       {a.changes.map((c) => (
                         <div key={c.name}><dt>{c.name}{c.unit ? ` (${c.unit})` : ''}</dt><dd className="num"><Money value={c.previousPrice} /> → <Money value={c.currentPrice} /> <strong>{signedPct(c.changePct)}</strong></dd></div>
                       ))}
-                      {a.previous && a.totalChangePct !== null ? (
-                        <div><dt>Fatura toplamı (KDV hariç), önceki {a.previous.number}</dt><dd className="num"><Money value={a.previous.taxExclusive} /> → <Money value={a.taxExclusive} /> <strong>{signedPct(a.totalChangePct)}</strong></dd></div>
+                      {a.effect?.baseline && a.totalChangePct !== null ? (
+                        <div><dt>Fatura toplamı (KDV hariç), son faturaların medyanına göre</dt><dd className="num"><Money value={a.effect.baseline} /> → <Money value={a.taxExclusive} /> <strong>{signedPct(a.totalChangePct)}</strong></dd></div>
+                      ) : null}
+                      {a.effect && Number(a.effect.price) ? (
+                        <div><dt>Fiyat farkının bu faturadaki etkisi</dt><dd className="num"><Money value={a.effect.price} sign />{Number(a.effect.quantity) ? <span className="muted"> · miktar etkisi <Money value={a.effect.quantity} sign /></span> : null}</dd></div>
                       ) : null}
                     </dl>
                   </li>

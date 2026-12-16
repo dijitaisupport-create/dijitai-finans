@@ -857,3 +857,21 @@ model IntercoDismissal {
   @@unique([tenantId, outJournalId, inJournalId], map: "interco_dismissal_key")
   @@map("interco_dismissal")
 }
+
+/// Müşteri bazında kontrol ayarları (fiyat analizi eşikleri, bildirim zamanlaması)
+model ControlSetting {
+  tenantId     String   @id @db.Uuid
+  unitPricePct Decimal  @default(15) @db.Decimal(6, 2)
+  totalPct     Decimal  @default(30) @db.Decimal(6, 2)
+  estimatePct  Decimal  @default(20) @db.Decimal(6, 2)
+  minEffect    Decimal  @default(100) @db.Decimal(18, 2)
+  digestHour   Int      @default(9)
+  reminderDays String   @default("7,3,1,0")
+  escalateDays Int      @default(3)
+  emailEnabled Boolean  @default(false)
+  pushEnabled  Boolean  @default(false)
+  updatedById  String?  @db.Uuid
+  updatedAt    DateTime @default(now())
+
+  @@map("control_setting")
+}

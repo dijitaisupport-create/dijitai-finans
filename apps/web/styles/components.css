@@ -272,3 +272,6 @@ html[data-saving] button[type='submit'], html[data-saving] .dj-btn[data-variant=
 /* Alan içindeki önceki/sonraki ay düğmeleri tek satırda kalır */
 .dj-field .row { flex-wrap: nowrap; align-items: center; }
 .dj-field .row > input, .dj-field .row > select { flex: 1 1 auto; min-width: 0; }
+/* Alan içindeki onay kutuları metin kutusu boyutunu almasın */
+.dj-field input[type='checkbox'], .dj-field input[type='radio'] { width: 20px; height: 20px; min-height: 0; padding: 0; flex: none; accent-color: var(--dj-brand); }
+.dj-card > .dj-form + .dj-form, .dj-card > .dj-form + .dj-field, .dj-card > .dj-field + .dj-form { margin-top: var(--dj-space-3); }

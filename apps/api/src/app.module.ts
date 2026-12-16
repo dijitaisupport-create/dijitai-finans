@@ -1,3 +1,4 @@
+import { ControlSettingsController } from './settings/control-settings.controller';
 import { DynamicModule, Module } from '@nestjs/common';
 import { APP_FILTER, APP_GUARD } from '@nestjs/core';
 import { AppConfig, CONFIG } from './config';
@@ -43,7 +44,7 @@ export class AppModule {
   static forRoot(config: AppConfig): DynamicModule {
     return {
       module: AppModule,
-      controllers: [HealthController, AuthController, OrgController, AccountsController, TransactionsController, TransfersController, ReconciliationController, PeriodsController, StockController, UsersController, ReportsController, SummaryController, ImportsController, SetupController, CounterpartiesController, ExpensesController, EInvoicesController, LeasesController, EmployeesController, DocumentsController, ForecastController, LoansController, BudgetController, ProfitabilityController, DayEndController, IntercoController, CorrectionsController, BriefController, CashBookController, BillsController],
+      controllers: [HealthController, AuthController, OrgController, AccountsController, TransactionsController, TransfersController, ReconciliationController, PeriodsController, StockController, UsersController, ReportsController, SummaryController, ImportsController, SetupController, CounterpartiesController, ExpensesController, EInvoicesController, LeasesController, EmployeesController, DocumentsController, ForecastController, LoansController, BudgetController, ProfitabilityController, DayEndController, IntercoController, CorrectionsController, BriefController, CashBookController, BillsController, ControlSettingsController],
       providers: [
         { provide: CONFIG, useValue: config },
         PrismaService,

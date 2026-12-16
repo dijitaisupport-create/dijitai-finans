@@ -1,5 +1,5 @@
 import { XMLParser } from 'fast-xml-parser';
-import { money } from './money';
+import { Decimal, money } from './money';
 import { isValidDate } from './period';
 
 /**
@@ -200,4 +200,215 @@ export function priceChanges(current: Pick<UblLine, 'name' | 'unit' | 'unitPrice
     if (pct.abs().gte(thresholdPct)) out.push({ name: l.name, unit: l.unit, previousPrice: money(p).toFixed(2), currentPrice: money(l.unitPrice).toFixed(2), changePct: pct.toDecimalPlaces(1).toFixed(1) });
   }
   return out;
+}
+
+// ---------------------------------------------------------------------------
+// Akıllı fatura analizi: birim dönüşümü, son üç uygun faturanın medyanı, miktar ve fiyat etkisinin ayrımı,
+// geçen yıl aynı dönem ve diğer tedarikçilerin fiyatı. Eksik veride uyarı üretmez.
+// ---------------------------------------------------------------------------
+
+export interface PriceSettings {
+  /** Kalem birim fiyatı bu oranda değişirse uyarı (%) */
+  unitPricePct: number;
+  /** Fatura toplamı (fiyat kaynaklı) bu oranda değişirse uyarı (%) */
+  totalPct: number;
+  /** Masraf kartında tahminden sapma (%) */
+  estimatePct: number;
+  /** Fiyat farkının parasal etkisi bunun altındaysa uyarı üretilmez (TL) */
+  minEffect: number;
+}
+export const DEFAULT_PRICE_SETTINGS: PriceSettings = { unitPricePct: 15, totalPct: 30, estimatePct: 20, minEffect: 100 };
+
+/** UBL birim kodları → temel birim ve çarpan. Bilinmeyen kod kendi başına temel birim sayılır. */
+const UNIT_BASE: Record<string, { base: string; f: number; label: string }> = {
+  KGM: { base: 'KGM', f: 1, label: 'kg' }, GRM: { base: 'KGM', f: 0.001, label: 'kg' }, TNE: { base: 'KGM', f: 1000, label: 'kg' },
+  LTR: { base: 'LTR', f: 1, label: 'lt' }, MLT: { base: 'LTR', f: 0.001, label: 'lt' }, CLT: { base: 'LTR', f: 0.01, label: 'lt' },
+  C62: { base: 'C62', f: 1, label: 'adet' }, NIU: { base: 'C62', f: 1, label: 'adet' }, H87: { base: 'C62', f: 1, label: 'adet' }, DZN: { base: 'C62', f: 12, label: 'adet' },
+  MTR: { base: 'MTR', f: 1, label: 'm' }, CMT: { base: 'MTR', f: 0.01, label: 'm' }, MTK: { base: 'MTK', f: 1, label: 'm²' }, MTQ: { base: 'MTQ', f: 1, label: 'm³' },
+  KWH: { base: 'KWH', f: 1, label: 'kWh' }, MWH: { base: 'KWH', f: 1000, label: 'kWh' },
+};
+export function baseUnitOf(unit: string | null): { base: string; factor: number; label: string } {
+  const u = (unit ?? '').trim().toUpperCase();
+  const hit = UNIT_BASE[u];
+  return hit ? { base: hit.base, factor: hit.f, label: hit.label } : { base: u, factor: 1, label: unit ?? '' };
+}
+/** Ürün anahtarı: ad (sadeleştirilmiş) + temel birim; gram ve kilogram aynı ürün sayılır */
+export const productKey = (name: string, unit: string | null) => `${name.toLocaleLowerCase('tr-TR').replace(/[^\p{L}\p{N}]+/gu, ' ').trim()}|${baseUnitOf(unit).base}`;
+
+export interface InvoiceForAnalysis {
+  id: string;
+  number: string;
+  date: string;
+  currency: string;
+  businessId: string;
+  supplierKey: string;
+  supplierName: string;
+  total: string;
+  lines: Pick<UblLine, 'name' | 'quantity' | 'unit' | 'amount' | 'unitPrice'>[];
+}
+interface NormLine { key: string; name: string; unitLabel: string; qty: Decimal | null; price: Decimal | null; amount: Decimal }
+/** Etkin birim fiyat: (iskonto sonrası) tutar ÷ temel birim miktarı; miktar yoksa fatura birim fiyatı */
+function normLines(inv: InvoiceForAnalysis): NormLine[] {
+  const m = new Map<string, NormLine>();
+  for (const l of inv.lines) {
+    if (!l.name) continue;
+    const b = baseUnitOf(l.unit);
+    const key = productKey(l.name, l.unit);
+    const amount = money(l.amount || '0');
+    const qty = l.quantity && Number(l.quantity) > 0 ? money(l.quantity).times(b.factor) : null;
+    const prev = m.get(key);
+    if (prev) {
+      // Aynı faturada aynı ürün birden çok satırdaysa toplanır
+      prev.amount = prev.amount.plus(amount);
+      prev.qty = prev.qty && qty ? prev.qty.plus(qty) : null;
+      prev.price = prev.qty && !prev.qty.isZero() ? prev.amount.div(prev.qty) : prev.price;
+      continue;
+    }
+    const price = qty && !qty.isZero() ? amount.div(qty) : l.unitPrice ? money(l.unitPrice).div(b.factor) : null;
+    m.set(key, { key, name: l.name, unitLabel: b.label, qty, price, amount });
+  }
+  return [...m.values()];
+}
+const median = (xs: Decimal[]): Decimal | null => {
+  if (!xs.length) return null;
+  const s = [...xs].sort((a, b) => a.comparedTo(b));
+  const mid = Math.floor(s.length / 2);
+  return s.length % 2 ? s[mid] : s[mid - 1].plus(s[mid]).div(2);
+};
+const pctOf = (cur: Decimal, base: Decimal) => (base.isZero() ? null : cur.minus(base).div(base).times(100));
+const before = (a: InvoiceForAnalysis, b: InvoiceForAnalysis) => a.date < b.date || (a.date === b.date && a.number < b.number);
+const daysBetween = (a: string, b: string) => Math.abs((Date.parse(`${a}T00:00:00Z`) - Date.parse(`${b}T00:00:00Z`)) / 86400000);
+const shiftYear = (d: string, y: number) => `${Number(d.slice(0, 4)) + y}${d.slice(4)}`;
+
+export type LineStatus = 'ALERT' | 'OK' | 'NO_HISTORY' | 'INSUFFICIENT';
+export interface LineAnalysis {
+  name: string;
+  unit: string;
+  quantity: string | null;
+  unitPrice: string | null;
+  baseline: { price: string; quantity: string | null; invoices: { id: string; number: string; date: string }[]; otherBusiness: boolean } | null;
+  changePct: string | null;
+  quantityChangePct: string | null;
+  /** Fiyat değişiminin bu faturadaki parasal etkisi: (fiyat − medyan fiyat) × bu miktar */
+  priceEffect: string | null;
+  /** Miktar değişiminin etkisi: (miktar − medyan miktar) × medyan fiyat */
+  quantityEffect: string | null;
+  lastYear: { price: string; date: string; number: string; changePct: string | null } | null;
+  others: { supplier: string; price: string; date: string }[];
+  status: LineStatus;
+  note: string | null;
+}
+export interface InvoiceAnalysis {
+  lines: LineAnalysis[];
+  total: { current: string; baseline: string | null; changePct: string | null; priceEffect: string; quantityEffect: string; driver: 'PRICE' | 'QUANTITY' | 'MIXED' | null };
+  alert: boolean;
+  reasons: string[];
+  /** Karşılaştırılabilir önceki fatura yok veya veri eksik */
+  insufficient: boolean;
+}
+
+/**
+ * Bir gelen faturayı aynı tedarikçinin (aynı para birimi, önce aynı işletme) son üç uygun faturasının medyanıyla karşılaştırır.
+ * Uyarı: kalem birim fiyatı eşik kadar değişmiş ve parasal etkisi en az minEffect ise; ya da toplam eşik kadar değişmiş
+ * ve değişim miktar artışından kaynaklanmıyorsa. Miktar artışı tek başına fiyat uyarısı değildir.
+ */
+export function analyzeInvoice(cur: InvoiceForAnalysis, pool: InvoiceForAnalysis[], s: PriceSettings = DEFAULT_PRICE_SETTINGS): InvoiceAnalysis {
+  const yearAgo = shiftYear(cur.date, -1);
+  const sameSupplier = pool.filter((p) => p.id !== cur.id && p.supplierKey === cur.supplierKey && p.currency === cur.currency && before(p, cur) && daysBetween(p.date, cur.date) <= 366);
+  const sameBiz = sameSupplier.filter((p) => p.businessId === cur.businessId);
+  const curLines = normLines(cur);
+  const normCache = new Map<string, NormLine[]>();
+  const nl = (p: InvoiceForAnalysis) => normCache.get(p.id) ?? (normCache.set(p.id, normLines(p)), normCache.get(p.id)!);
+  let priceEffect = money(0);
+  let quantityEffect = money(0);
+  const lines: LineAnalysis[] = curLines.map((l) => {
+    const out: LineAnalysis = { name: l.name, unit: l.unitLabel, quantity: l.qty?.toFixed(3) ?? null, unitPrice: l.price?.toFixed(4) ?? null, baseline: null, changePct: null, quantityChangePct: null, priceEffect: null, quantityEffect: null, lastYear: null, others: [], status: 'NO_HISTORY', note: null };
+    if (!l.price) {
+      out.status = 'INSUFFICIENT';
+      out.note = 'Miktar veya birim fiyat yok; karşılaştırılmadı';
+      return out;
+    }
+    const pick = (src: InvoiceForAnalysis[]) =>
+      src
+        .map((p) => ({ p, line: nl(p).find((x) => x.key === l.key && x.price) }))
+        .filter((x) => x.line)
+        .sort((a, b) => (before(a.p, b.p) ? 1 : -1))
+        .slice(0, 3);
+    let hist = pick(sameBiz);
+    let otherBusiness = false;
+    if (!hist.length) {
+      hist = pick(sameSupplier);
+      otherBusiness = hist.length > 0;
+    }
+    if (hist.length) {
+      const mp = median(hist.map((h) => h.line!.price!))!;
+      const qs = hist.map((h) => h.line!.qty).filter(Boolean) as Decimal[];
+      const mq = qs.length === hist.length ? median(qs) : null;
+      out.baseline = { price: mp.toFixed(4), quantity: mq?.toFixed(3) ?? null, invoices: hist.map((h) => ({ id: h.p.id, number: h.p.number, date: h.p.date })), otherBusiness };
+      const ch = pctOf(l.price, mp);
+      out.changePct = ch?.toDecimalPlaces(1).toFixed(1) ?? null;
+      if (l.qty && mq) {
+        out.quantityChangePct = pctOf(l.qty, mq)?.toDecimalPlaces(1).toFixed(1) ?? null;
+        const pe = l.price.minus(mp).times(l.qty);
+        const qe = l.qty.minus(mq).times(mp);
+        out.priceEffect = pe.toFixed(2);
+        out.quantityEffect = qe.toFixed(2);
+        priceEffect = priceEffect.plus(pe);
+        quantityEffect = quantityEffect.plus(qe);
+      } else if (l.qty) {
+        const pe = l.price.minus(mp).times(l.qty);
+        out.priceEffect = pe.toFixed(2);
+        priceEffect = priceEffect.plus(pe);
+      }
+      const big = ch && ch.abs().gte(s.unitPricePct);
+      const effectOk = out.priceEffect === null || money(out.priceEffect).abs().gte(s.minEffect);
+      out.status = big && effectOk ? 'ALERT' : 'OK';
+      if (big && !effectOk) out.note = `Fiyat değişimi var ama etkisi ${s.minEffect} TL altında`;
+    }
+    // Geçen yıl aynı dönem (±31 gün)
+    const ly = pool
+      .filter((p) => p.supplierKey === cur.supplierKey && p.currency === cur.currency && daysBetween(p.date, yearAgo) <= 31)
+      .map((p) => ({ p, line: nl(p).find((x) => x.key === l.key && x.price) }))
+      .filter((x) => x.line)
+      .sort((a, b) => daysBetween(a.p.date, yearAgo) - daysBetween(b.p.date, yearAgo))[0];
+    if (ly) out.lastYear = { price: ly.line!.price!.toFixed(4), date: ly.p.date, number: ly.p.number, changePct: pctOf(l.price, ly.line!.price!)?.toDecimalPlaces(1).toFixed(1) ?? null };
+    // Diğer tedarikçiler (son 180 gün, aynı para birimi): tedarikçi başına en yeni fiyat
+    const others = new Map<string, { supplier: string; price: Decimal; date: string }>();
+    for (const p of pool) {
+      if (p.supplierKey === cur.supplierKey || p.currency !== cur.currency || daysBetween(p.date, cur.date) > 180 || p.date > cur.date) continue;
+      const x = nl(p).find((y) => y.key === l.key && y.price);
+      if (!x) continue;
+      const e = others.get(p.supplierKey);
+      if (!e || e.date < p.date) others.set(p.supplierKey, { supplier: p.supplierName, price: x.price!, date: p.date });
+    }
+    out.others = [...others.values()].sort((a, b) => a.price.comparedTo(b.price)).slice(0, 5).map((o) => ({ supplier: o.supplier, price: o.price.toFixed(4), date: o.date }));
+    return out;
+  });
+  const reasons: string[] = [];
+  const alertLines = lines.filter((l) => l.status === 'ALERT');
+  if (alertLines.length) reasons.push(`${alertLines.length} kalemin birim fiyatı son ${alertLines[0].baseline!.invoices.length > 1 ? 'faturaların medyanına' : 'faturaya'} göre %${s.unitPricePct} veya daha fazla değişti`);
+  // Toplam: son üç faturanın toplam medyanı
+  const totals = (sameBiz.length ? sameBiz : sameSupplier).sort((a, b) => (before(a, b) ? 1 : -1)).slice(0, 3).map((p) => money(p.total));
+  const baseTotal = median(totals);
+  const curTotal = money(cur.total);
+  const totalPct = baseTotal ? pctOf(curTotal, baseTotal) : null;
+  const diff = baseTotal ? curTotal.minus(baseTotal) : money(0);
+  let driver: InvoiceAnalysis['total']['driver'] = null;
+  if (baseTotal && !diff.isZero() && (!priceEffect.isZero() || !quantityEffect.isZero())) {
+    const pe = priceEffect.abs();
+    const qe = quantityEffect.abs();
+    driver = qe.gt(pe.times(2)) ? 'QUANTITY' : pe.gt(qe.times(2)) ? 'PRICE' : 'MIXED';
+  }
+  if (totalPct && totalPct.abs().gte(s.totalPct) && diff.abs().gte(s.minEffect)) {
+    if (driver === 'QUANTITY') reasons.push(`Toplam %${totalPct.toDecimalPlaces(0).toFixed(0)} değişti; fark büyük ölçüde miktardan (fiyat uyarısı değil)`);
+    else reasons.push(`Fatura toplamı son faturaların medyanına göre %${totalPct.toDecimalPlaces(0).toFixed(0)} değişti`);
+  }
+  const totalAlert = !!(totalPct && totalPct.abs().gte(s.totalPct) && diff.abs().gte(s.minEffect) && driver !== 'QUANTITY');
+  return {
+    lines,
+    total: { current: curTotal.toFixed(2), baseline: baseTotal?.toFixed(2) ?? null, changePct: totalPct?.toDecimalPlaces(1).toFixed(1) ?? null, priceEffect: priceEffect.toFixed(2), quantityEffect: quantityEffect.toFixed(2), driver },
+    alert: alertLines.length > 0 || totalAlert,
+    reasons,
+    insufficient: !sameSupplier.length,
+  };
 }

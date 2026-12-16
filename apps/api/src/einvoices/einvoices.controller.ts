@@ -3,7 +3,8 @@ import { FilesInterceptor } from '@nestjs/platform-express';
 import { z } from 'zod';
 import JSZip from 'jszip';
 import * as core from '@dijitai-finans/core';
-import { parseUblInvoice, PriceChange, priceChanges, UblError, UblInvoice, UblLine } from '@dijitai-finans/core/ubl';
+import { analyzeInvoice, InvoiceAnalysis, InvoiceForAnalysis, parseUblInvoice, PriceChange, PriceSettings, UblError, UblInvoice, UblLine } from '@dijitai-finans/core/ubl';
+import { controlSettings } from '../settings/control-settings.controller';
 import { fileDigest, normalizeName } from '@dijitai-finans/core/import';
 import { PrismaService, Tx } from '../common/prisma.service';
 import { DomainError } from '../common/errors';
@@ -105,50 +106,73 @@ async function extractXml(files: Express.Multer.File[]): Promise<{ items: Extrac
 const dec = (v: { toString(): string } | null | undefined) => (v == null ? null : core.money(v.toString()).toFixed(2));
 const monthOf = (d: string) => d.slice(0, 7);
 
-/** Birim fiyatı bu oranda değişen kalem uyarı üretir */
-export const PRICE_ALERT_PCT = 15;
-/** Aynı tedarikçinin faturası toplamda bu oranda artarsa/azalırsa uyarı */
-export const TOTAL_ALERT_PCT = 30;
 const supplierKey = (r: { partyTaxId: string | null; partyName: string }) => (r.partyTaxId ? `v:${r.partyTaxId}` : `n:${normalizeName(r.partyName)}`);
 
 export interface PriceInfo {
   previous: { id: string; number: string; issueDate: string; taxExclusive: string } | null;
-  /** KDV hariç toplamın önceki faturaya göre değişimi (%) */
+  /** KDV hariç toplamın son (en çok üç) faturanın medyanına göre değişimi (%) */
   totalChangePct: string | null;
+  /** Eşiği aşan ve parasal etkisi anlamlı kalemler */
   changes: PriceChange[];
   alert: boolean;
+  /** Ayrıntılı analiz: medyan, miktar/fiyat etkisi, geçen yıl, diğer tedarikçiler */
+  analysis: InvoiceAnalysis | null;
+  thresholds: { unitPricePct: number; totalPct: number; minEffect: number };
 }
 
+type PriceRow = { id: string; direction: string; partyTaxId: string | null; partyName: string; issueDate: Date; number: string; taxExclusive: { toString(): string }; lines: unknown; businessId?: string; currency?: string };
+const toAnalysis = (r: Required<Pick<PriceRow, 'businessId' | 'currency'>> & PriceRow): InvoiceForAnalysis => ({
+  id: r.id,
+  number: r.number,
+  date: fmtDate(r.issueDate)!,
+  currency: r.currency,
+  businessId: r.businessId,
+  supplierKey: supplierKey(r),
+  supplierName: r.partyName,
+  total: core.money(r.taxExclusive.toString()).toFixed(2),
+  lines: ((r.lines as UblLine[]) ?? []).map((l) => ({ name: l.name, quantity: l.quantity, unit: l.unit, amount: l.amount, unitPrice: l.unitPrice })),
+});
+
 /**
- * Aynı tedarikçinin (VKN, yoksa ad) bir önceki gelen faturasıyla karşılaştırma: kalem birim fiyatı %15+ veya
- * toplam %30+ değiştiyse uyarı. Yok sayılan faturalar karşılaştırmaya girmez.
+ * Gelen faturayı aynı tedarikçinin son üç uygun faturasının medyanıyla karşılaştırır (aynı para birimi, önce aynı işletme).
+ * Eşikler müşteri ayarından gelir (varsayılan birim fiyat %15, toplam %30). Miktar artışı fiyat uyarısı sayılmaz;
+ * karşılaştırılabilir geçmiş yoksa uyarı üretilmez. Yok sayılan faturalar karşılaştırmaya girmez.
  */
-export async function priceInfoFor(tx: Tx, rows: { id: string; direction: string; partyTaxId: string | null; partyName: string; issueDate: Date; number: string; taxExclusive: { toString(): string }; lines: unknown }[]): Promise<Map<string, PriceInfo>> {
+export async function priceInfoFor(tx: Tx, rows: PriceRow[], settings?: PriceSettings): Promise<Map<string, PriceInfo>> {
   const out = new Map<string, PriceInfo>();
   const ins = rows.filter((r) => r.direction === 'IN');
   if (!ins.length) return out;
-  const taxIds = [...new Set(ins.map((r) => r.partyTaxId).filter(Boolean) as string[])];
-  const names = [...new Set(ins.filter((r) => !r.partyTaxId).map((r) => r.partyName))];
+  const s = settings ?? (await controlSettings(tx));
+  const minDate = new Date(Math.min(...ins.map((r) => r.issueDate.getTime())) - 400 * 86400000);
+  const maxDate = new Date(Math.max(...ins.map((r) => r.issueDate.getTime())));
+  // Aynı tedarikçi + diğer tedarikçiler (aynı ürün fiyatı için) + geçen yıl aynı dönem
   const pool = await tx.eInvoice.findMany({
-    where: { direction: 'IN', status: { not: 'IGNORED' }, OR: [...(taxIds.length ? [{ partyTaxId: { in: taxIds } }] : []), ...(names.length ? [{ partyName: { in: names } }] : [])] },
-    select: { id: true, partyTaxId: true, partyName: true, issueDate: true, number: true, taxExclusive: true, lines: true, createdAt: true },
+    where: { direction: 'IN', status: { not: 'IGNORED' }, issueDate: { gte: minDate, lte: maxDate } },
+    select: { id: true, direction: true, businessId: true, currency: true, partyTaxId: true, partyName: true, issueDate: true, number: true, taxExclusive: true, lines: true },
     orderBy: [{ issueDate: 'asc' }, { createdAt: 'asc' }],
   });
+  const poolA = pool.map(toAnalysis);
+  const byId = new Map(pool.map((p) => [p.id, p]));
   for (const r of ins) {
+    const full = byId.get(r.id) ?? (r.businessId && r.currency ? (r as Required<Pick<PriceRow, 'businessId' | 'currency'>> & PriceRow) : null);
     const key = supplierKey(r);
     const prev = pool.filter((p) => p.id !== r.id && supplierKey(p) === key && (p.issueDate < r.issueDate || (p.issueDate.getTime() === r.issueDate.getTime() && p.number < r.number))).pop();
-    if (!prev) {
-      out.set(r.id, { previous: null, totalChangePct: null, changes: [], alert: false });
+    const thresholds = { unitPricePct: s.unitPricePct, totalPct: s.totalPct, minEffect: s.minEffect };
+    if (!full) {
+      out.set(r.id, { previous: null, totalChangePct: null, changes: [], alert: false, analysis: null, thresholds });
       continue;
     }
-    const changes = priceChanges((r.lines as UblLine[]) ?? [], (prev.lines as unknown as UblLine[]) ?? [], PRICE_ALERT_PCT);
-    const pv = core.money(prev.taxExclusive.toString());
-    const totalChangePct = pv.isZero() ? null : core.money(r.taxExclusive.toString()).minus(pv).div(pv).times(100).toDecimalPlaces(1).toFixed(1);
+    const a = analyzeInvoice(toAnalysis(full), poolA, s);
+    const changes: PriceChange[] = a.lines
+      .filter((l) => l.status === 'ALERT')
+      .map((l) => ({ name: l.name, unit: l.unit || null, previousPrice: core.money(l.baseline!.price).toFixed(2), currentPrice: core.money(l.unitPrice!).toFixed(2), changePct: l.changePct! }));
     out.set(r.id, {
-      previous: { id: prev.id, number: prev.number, issueDate: fmtDate(prev.issueDate)!, taxExclusive: pv.toFixed(2) },
-      totalChangePct,
+      previous: prev ? { id: prev.id, number: prev.number, issueDate: fmtDate(prev.issueDate)!, taxExclusive: core.money(prev.taxExclusive.toString()).toFixed(2) } : null,
+      totalChangePct: a.total.changePct,
       changes,
-      alert: changes.length > 0 || (totalChangePct !== null && Math.abs(Number(totalChangePct)) >= TOTAL_ALERT_PCT),
+      alert: a.alert,
+      analysis: a,
+      thresholds,
     });
   }
   return out;
@@ -326,7 +350,8 @@ export class EInvoicesController {
       }
       const journal = r.journalId ? await tx.journal.findUnique({ where: { id: r.journalId }, select: { id: true, date: true, reversedById: true } }) : null;
       const price = (await priceInfoFor(tx, [r])).get(r.id) ?? null;
-      if (price?.changes.length) warnings.push(`${price.changes.length} kalemin birim fiyatı aynı tedarikçinin önceki faturasına (${price.previous!.number}) göre %${PRICE_ALERT_PCT} veya daha fazla değişti. Fiyat farkını tedarikçiyle kontrol edin.`);
+      if (price?.changes.length) warnings.push(`${price.changes.length} kalemin birim fiyatı aynı tedarikçinin son faturalarının medyanına göre %${price.thresholds.unitPricePct} veya daha fazla değişti (fiyat farkının bu faturadaki etkisi ${core.money(price.analysis!.total.priceEffect).toFixed(2)} TL). Fiyat farkını tedarikçiyle kontrol edin.`);
+      else if (price?.alert && price.totalChangePct) warnings.push(`Fatura toplamı aynı tedarikçinin son faturalarının medyanına göre %${price.totalChangePct} değişti. Fiyat farkını tedarikçiyle kontrol edin.`);
       else if (price?.alert && price.totalChangePct) warnings.push(`Fatura toplamı aynı tedarikçinin önceki faturasına (${price.previous!.number}) göre %${Math.abs(Number(price.totalChangePct)).toLocaleString('tr-TR')} ${Number(price.totalChangePct) > 0 ? 'yüksek' : 'düşük'}.`);
       return {
         id: r.id, businessId: r.businessId, direction: r.direction, ettn: r.ettn, number: r.number, issueDate: issue, dueDate: fmtDate(r.dueDate),

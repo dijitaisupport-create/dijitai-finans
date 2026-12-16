@@ -65,6 +65,7 @@ const NAV: { group: string; collapsible?: boolean; items: NavItem[] }[] = [
     { href: '/kurulum', label: 'Kurulum rehberi' },
     { href: '/isletmeler', label: 'İşletme ve şubeler' },
     { href: '/gider-kalemleri', label: 'Gider kalemleri' },
+    { href: '/kontrol-ayarlari', label: 'Kontrol ve bildirim ayarları' },
     { href: '/aktarim', label: 'Veri aktarımı' },
     { href: '/kullanicilar', label: 'Kullanıcılar', adminOnly: true },
   ] },

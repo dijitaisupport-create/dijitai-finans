@@ -7,6 +7,7 @@ import { useApi, useSubmit } from '@/lib/hooks';
 import { date, tl } from '@/lib/format';
 import { DocumentsCard } from '@/components/documents';
 import { Alert, Button, Card, Dialog, EmptyState, ErrorState, Field, Loading, Money, PageHeader, ProcedureNote, SearchSelect, Segmented, SelectOptions, StatusBadge, useConfirm } from '@/components/ui';
+import { InvoiceAnalysis, PriceAnalysis, PriceSummaryRows } from '@/components/price-analysis';
 import { bizName, branchName, useMeta } from '@/components/shell/meta';
 
 type Status = 'PENDING' | 'POSTED' | 'IGNORED';
@@ -15,7 +16,7 @@ interface Row {
   counterpartyId: string | null; taxExclusive: string; taxAmount: string; withholding: string; payable: string; status: Status; journalId: string | null; ignoreReason: string | null; source: string;
   waybillNo: string | null; waybillDate: string | null; priceAlert?: boolean;
 }
-interface PriceInfo { previous: { id: string; number: string; issueDate: string; taxExclusive: string } | null; totalChangePct: string | null; changes: { name: string; unit: string | null; previousPrice: string; currentPrice: string; changePct: string }[]; alert: boolean }
+interface PriceInfo { previous: { id: string; number: string; issueDate: string; taxExclusive: string } | null; totalChangePct: string | null; changes: { name: string; unit: string | null; previousPrice: string; currentPrice: string; changePct: string }[]; alert: boolean; analysis: InvoiceAnalysis | null; thresholds?: { unitPricePct: number; totalPct: number; minEffect: number } }
 interface List { counts: Record<Status, number>; items: Row[] }
 interface Detail extends Omit<Row, 'counterpartyId'> {
   ettn: string; profile: string | null; partyIsPerson: boolean; ownCheck: 'MATCH' | 'MISMATCH' | 'UNVERIFIED'; vatEffect: string; fileName: string; postable: boolean; warnings: string[];
@@ -229,18 +230,11 @@ function DetailBody({ d, canImport, onDone }: { d: Detail; canImport: boolean; o
         <dt>Ödenecek</dt><dd><strong><Money value={d.payable} /></strong></dd>
         {d.waybillNo ? <><dt>İrsaliye</dt><dd>{d.waybillNo}{d.waybillDate ? ` · ${date(d.waybillDate)}` : ''}</dd></> : null}
         {d.price?.previous ? (
-          <><dt>Önceki fatura</dt><dd>{d.price.previous.number} · {date(d.price.previous.issueDate)} · KDV hariç <Money value={d.price.previous.taxExclusive} />{d.price.totalChangePct !== null ? <> · <strong>{Number(d.price.totalChangePct) > 0 ? '+' : '−'}%{Math.abs(Number(d.price.totalChangePct)).toLocaleString('tr-TR')}</strong></> : null}</dd></>
+          <><dt>Önceki fatura</dt><dd>{d.price.previous.number} · {date(d.price.previous.issueDate)} · KDV hariç <Money value={d.price.previous.taxExclusive} /></dd></>
         ) : null}
+        {d.direction === 'IN' && d.price?.analysis ? <PriceSummaryRows a={d.price.analysis} /> : null}
       </dl>
-      {d.price?.changes.length ? (
-        <div className="dj-table-wrap">
-          <table className="dj-table">
-            <caption className="sr-only">Birim fiyatı değişen kalemler</caption>
-            <thead><tr><th>Fiyatı değişen kalem</th><th className="num">Önceki birim fiyat</th><th className="num">Bu fatura</th><th className="num">Değişim</th></tr></thead>
-            <tbody>{d.price.changes.map((c) => <tr key={c.name}><td>{c.name}{c.unit ? <span className="muted"> ({c.unit})</span> : null}</td><td className="num"><Money value={c.previousPrice} /></td><td className="num"><Money value={c.currentPrice} /></td><td className="num"><StatusBadge tone="warning">{Number(c.changePct) > 0 ? '+' : '−'}%{Math.abs(Number(c.changePct)).toLocaleString('tr-TR')}</StatusBadge></td></tr>)}</tbody>
-          </table>
-        </div>
-      ) : null}
+      {d.direction === 'IN' && d.price?.analysis ? <PriceAnalysis a={d.price.analysis} thresholds={d.price.thresholds} /> : null}
       {d.lines.length ? (
         <details className="dj-advanced"><summary>Fatura satırları ({d.lines.length})</summary>
           <div className="dj-table-wrap"><table className="dj-table"><thead><tr><th>Mal / hizmet</th><th className="num">Miktar</th><th className="num">Birim fiyat</th><th className="num">KDV %</th><th className="num">Tutar</th></tr></thead>

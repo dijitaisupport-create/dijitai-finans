@@ -11,12 +11,11 @@ import { LedgerService } from '../ledger/ledger.service';
 import { ExpensesController } from '../expenses/expenses.controller';
 import { openLines } from '../counterparties/counterparties.controller';
 import { priceInfoFor } from '../einvoices/einvoices.controller';
+import { controlSettings } from '../settings/control-settings.controller';
 
 const HeadingQuery = z.object({ month: month.optional(), businessId: uuid.optional(), branchId: uuid.optional() }).strict();
 const DueQuery = z.object({ businessId: uuid.optional() }).strict();
 
-/** Masraf kartında tahminden bu oranda sapan gerçekleşen tutar uyarı üretir */
-const CARD_VARIANCE_PCT = 20;
 /** Ödenecekler listesinde "yakında" sayılan gün */
 const SOON_DAYS = 7;
 
@@ -199,17 +198,18 @@ export class BillsController {
       // Fiyat farkı uyarıları: son 60 günün gelen faturaları ve son iki ayın masraf kartları
       const since = core.addDays(today, -60);
       const recent = (await tx.eInvoice.findMany({ where: { direction: 'IN', status: { not: 'IGNORED' }, issueDate: { gte: new Date(`${since}T00:00:00Z`) }, ...(q.businessId ? { businessId: q.businessId } : {}) }, orderBy: { issueDate: 'desc' }, take: 300 })).filter((r) => inScope(ctx.scope, r.businessId));
-      const info = await priceInfoFor(tx, recent);
+      const settings = await controlSettings(tx);
+      const info = await priceInfoFor(tx, recent, settings);
       const invoiceAlerts = recent
         .filter((r) => info.get(r.id)?.alert)
         .map((r) => {
           const p = info.get(r.id)!;
-          return { source: 'INVOICE' as const, id: r.id, businessId: r.businessId, number: r.number, partyName: r.partyName, issueDate: fmtDate(r.issueDate), status: r.status, taxExclusive: core.money(r.taxExclusive.toString()).toFixed(2), previous: p.previous, totalChangePct: p.totalChangePct, changes: p.changes };
+          return { source: 'INVOICE' as const, id: r.id, businessId: r.businessId, number: r.number, partyName: r.partyName, issueDate: fmtDate(r.issueDate), status: r.status, taxExclusive: core.money(r.taxExclusive.toString()).toFixed(2), previous: p.previous, totalChangePct: p.totalChangePct, changes: p.changes, effect: p.analysis ? { price: p.analysis.total.priceEffect, quantity: p.analysis.total.quantityEffect, driver: p.analysis.total.driver, baseline: p.analysis.total.baseline } : null, reasons: p.analysis?.reasons ?? [] };
         });
       const cardAlerts = calendars
         .slice(1)
         .flatMap((c) => c.items)
-        .filter((i) => i.recorded && i.variancePct !== null && Math.abs(Number(i.variancePct)) >= CARD_VARIANCE_PCT)
+        .filter((i) => i.recorded && i.variancePct !== null && Math.abs(Number(i.variancePct)) >= settings.estimatePct)
         .map((i) => ({ source: 'CARD' as const, cardId: i.card.id, name: i.card.name, businessId: i.card.businessId, branchId: i.card.branchId, period: i.period, expected: i.expected.value, recorded: i.recorded!.amount, journalId: i.recorded!.journalId, variancePct: i.variancePct }));
 
       const pending = (await tx.eInvoice.findMany({ where: { status: 'PENDING', direction: 'IN', ...(q.businessId ? { businessId: q.businessId } : {}) }, select: { businessId: true, payable: true, issueDate: true } })).filter((r) => inScope(ctx.scope, r.businessId));
@@ -220,7 +220,7 @@ export class BillsController {
       return {
         today,
         soonDays: SOON_DAYS,
-        thresholds: { cardVariancePct: CARD_VARIANCE_PCT },
+        thresholds: { cardVariancePct: settings.estimatePct, unitPricePct: settings.unitPricePct, totalPct: settings.totalPct, minEffect: settings.minEffect },
         summary: {
           overdue: { count: by('OVERDUE').length, amount: sumOf(by('OVERDUE')), unknown: by('OVERDUE').filter((x) => x.source === 'CARD' && !x.expected).length },
           dueSoon: { count: by('DUE_SOON').length, amount: sumOf(by('DUE_SOON')), unknown: by('DUE_SOON').filter((x) => x.source === 'CARD' && !x.expected).length },
