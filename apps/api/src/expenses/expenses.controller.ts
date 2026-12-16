@@ -9,10 +9,11 @@ import { amount, fmtDate, isoDate, month, uuid } from '../common/validate';
 import { Auth, CenterStaff, Roles } from '../auth/decorators';
 import { AuthContext, inScope } from '../auth/context';
 import { LedgerService } from '../ledger/ledger.service';
+import { openLines } from '../counterparties/counterparties.controller';
 
 const PAYROLL = 'Personel maaşı';
 const CashGroupEnum = z.enum(core.CASH_GROUPS);
-const CategoryDto = z.object({ name: z.string().trim().min(2, 'Kalem adı en az 2 karakter').max(60), kind: z.enum(['OPEX', 'COGS']), cashGroup: CashGroupEnum.optional() });
+const CategoryDto = z.object({ name: z.string().trim().min(2, 'Kalem adı en az 2 karakter').max(60), kind: z.enum(['OPEX', 'COGS']).optional(), cashGroup: CashGroupEnum.optional(), parentId: uuid.nullable().optional() }).refine((d) => d.kind || d.parentId, { message: 'Gider veya maliyet türünü seçin', path: ['kind'] });
 const SourceDto = z.object({ name: z.string().trim().min(2, 'Kaynak adı en az 2 karakter').max(60) });
 const CardBase = z.object({
   name: z.string().trim().min(2, 'Ad en az 2 karakter').max(120),
@@ -29,6 +30,12 @@ const CardBase = z.object({
   startMonth: month,
   endMonth: month.nullable().optional(),
   note: z.string().trim().max(300).nullable().optional(),
+  cardKind: z.enum(['GENERAL', 'SUBSCRIPTION', 'CONTRACT']).optional(),
+  contractNo: z.string().trim().max(60).nullable().optional(),
+  contractEnd: isoDate.nullable().optional(),
+  responsible: z.string().trim().max(80).nullable().optional(),
+  invoiceDay: z.number().int().min(1, 'Gün 1–28 olmalı').max(28, 'Gün 1–28 olmalı').nullable().optional(),
+  defaultAccountId: uuid.nullable().optional(),
 });
 type CardShape = { amountMode?: string; amount?: string | null; startMonth?: string; endMonth?: string | null };
 const cardRule = (v: CardShape, c: z.RefinementCtx) => {
@@ -53,7 +60,6 @@ const RecordDto = z
     documentNo: z.string().trim().max(40).optional(),
   })
   .superRefine((v, c) => {
-    if (v.mode === 'PAID' && !v.accountId) c.addIssue({ code: 'custom', path: ['accountId'], message: 'Ödemenin yapıldığı kasa/banka hesabını seçin' });
     if (v.dueDate && v.dueDate < v.date) c.addIssue({ code: 'custom', path: ['dueDate'], message: 'Vade tarihi kayıt tarihinden önce olamaz' });
   });
 
@@ -82,7 +88,7 @@ export class ExpensesController {
         WHERE kind IN ('OPEX','COGS') AND category IS NOT NULL GROUP BY category, kind`;
       const names = new Set(list.map((c) => normalizeName(c.name)));
       return {
-        items: list.map((c) => ({ id: c.id, name: c.name, kind: c.kind, cashGroup: c.cashGroup, active: c.active })),
+        items: list.map((c) => ({ id: c.id, name: c.name, kind: c.kind, cashGroup: c.cashGroup, active: c.active, parentId: c.parentId, parent: c.parentId ? (list.find((p) => p.id === c.parentId)?.name ?? null) : null })),
         unlisted: used.filter((u) => !names.has(normalizeName(u.category))).map((u) => ({ name: u.category, kind: u.kind, lineCount: u.n })),
       };
     });
@@ -96,7 +102,13 @@ export class ExpensesController {
       const all = await tx.expenseCategory.findMany({ select: { name: true } });
       const hit = all.find((c) => normalizeName(c.name) === normalizeName(dto.name));
       if (hit) throw new DomainError(`"${hit.name}" kalemi zaten var`, 'DUPLICATE', 409);
-      const c = await tx.expenseCategory.create({ data: { tenantId: ctx.tenantId, name: dto.name, kind: dto.kind, cashGroup: dto.cashGroup ?? core.suggestCashGroup(dto.name, dto.kind) } });
+      // Alt kalem: türü ve başlığı üst kalemden alır (tek seviye)
+      const parent = dto.parentId ? await tx.expenseCategory.findUnique({ where: { id: dto.parentId } }) : null;
+      if (dto.parentId && (!parent || !parent.active)) throw new DomainError('Üst kalem bulunamadı veya pasif', 'INVALID_REFERENCE');
+      if (parent?.parentId) throw new DomainError('Alt kalemin altına kalem açılamaz; üst kalemi seçin', 'NESTED_CATEGORY');
+      if (parent?.name === PAYROLL) throw new DomainError('Personel maaşı kalemine alt kalem açılmaz', 'LOCKED');
+      const kind = parent?.kind ?? dto.kind!;
+      const c = await tx.expenseCategory.create({ data: { tenantId: ctx.tenantId, name: dto.name, kind, parentId: parent?.id ?? null, cashGroup: parent?.cashGroup ?? dto.cashGroup ?? core.suggestCashGroup(dto.name, kind) } });
       await tx.auditLog.create({ data: { tenantId: ctx.tenantId, userId: ctx.userId, action: 'expense_category.create', entity: 'expense_category', entityId: c.id, data: dto } });
       return { id: c.id, name: c.name, kind: c.kind, cashGroup: c.cashGroup };
     });
@@ -112,7 +124,10 @@ export class ExpensesController {
       const c = await tx.expenseCategory.findUnique({ where: { id } });
       if (!c) throw new NotFoundException({ message: 'Kalem bulunamadı', code: 'NOT_FOUND' });
       if (c.name === PAYROLL && dto.active === false) throw new DomainError('Personel maaşı kalemi pasife alınamaz', 'LOCKED');
+      if (c.parentId && dto.cashGroup !== undefined) throw new DomainError('Alt kalemin başlığı üst kalemden gelir; üst kalemin başlığını değiştirin', 'SUB_CATEGORY_GROUP');
       await tx.expenseCategory.update({ where: { id }, data: dto });
+      // Üst kalemin başlığı değişince alt kalemler de aynı başlığa geçer
+      if (dto.cashGroup !== undefined) await tx.expenseCategory.updateMany({ where: { parentId: id }, data: { cashGroup: dto.cashGroup } });
       await tx.auditLog.create({ data: { tenantId: ctx.tenantId, userId: ctx.userId, action: 'expense_category.update', entity: 'expense_category', entityId: id, data: dto } });
       return { ok: true };
     });
@@ -168,6 +183,11 @@ export class ExpensesController {
       const a = await tx.branchAssignment.findFirst({ where: { branchId: v.branchId, validTo: null } });
       if (a?.businessId !== v.businessId) throw new DomainError('Şube bu işletmeye bağlı değil', 'BRANCH_BUSINESS');
     }
+    if (v.defaultAccountId) {
+      const a = await tx.moneyAccount.findUnique({ where: { id: v.defaultAccountId } });
+      if (!a || !a.active || (a.kind !== 'BANK' && a.kind !== 'CASH')) throw new DomainError('Varsayılan hesap etkin bir kasa veya banka olmalı', 'ACCOUNT_KIND');
+      if (a.businessId !== v.businessId) throw new DomainError(`${a.name} bu işletmenin hesabı değil`, 'ACCOUNT_BUSINESS');
+    }
     if (v.counterpartyId) {
       const cp = await tx.counterparty.findUnique({ where: { id: v.counterpartyId } });
       if (!cp || !cp.active) throw new DomainError('Cari bulunamadı veya pasif', 'INVALID_REFERENCE');
@@ -206,6 +226,7 @@ export class ExpensesController {
       counterpartyId: c.counterpartyId, counterparty: c.counterpartyId ? (cps.get(c.counterpartyId) ?? null) : null,
       intervalMonths: c.intervalMonths, dueDay: c.dueDay, amountMode: c.amountMode, amount: c.amount?.toFixed(2) ?? null,
       startMonth: c.startMonth, endMonth: c.endMonth, note: c.note, active: c.active,
+      cardKind: c.cardKind, contractNo: c.contractNo, contractEnd: fmtDate(c.contractEnd), responsible: c.responsible, invoiceDay: c.invoiceDay, defaultAccountId: c.defaultAccountId,
     };
   }
 
@@ -239,6 +260,7 @@ export class ExpensesController {
           tenantId: ctx.tenantId, businessId: dto.businessId, branchId: dto.branchId ?? null, allocation: dto.branchId ? null : (dto.allocation ?? 'CENTER'), activityId: dto.activityId ?? null,
           categoryId: dto.categoryId, counterpartyId: dto.counterpartyId ?? null, name: dto.name, intervalMonths: dto.intervalMonths ?? 1, dueDay: dto.dueDay,
           amountMode: dto.amountMode, amount: dto.amount ?? null, startMonth: dto.startMonth, endMonth: dto.endMonth ?? null, note: dto.note ?? null,
+          cardKind: dto.cardKind ?? 'GENERAL', contractNo: dto.contractNo ?? null, contractEnd: dto.contractEnd ? new Date(`${dto.contractEnd}T00:00:00Z`) : null, responsible: dto.responsible ?? null, invoiceDay: dto.invoiceDay ?? null, defaultAccountId: dto.defaultAccountId ?? null,
         },
       });
       await tx.auditLog.create({ data: { tenantId: ctx.tenantId, userId: ctx.userId, action: 'recurring_expense.create', entity: 'recurring_expense', entityId: c.id, data: { name: c.name, amountMode: c.amountMode, amount: c.amount?.toFixed(2) ?? null } } });
@@ -255,8 +277,8 @@ export class ExpensesController {
       const c = await tx.recurringExpense.findUnique({ where: { id } });
       if (!c || !inScope(ctx.scope, c.businessId, c.branchId)) throw new NotFoundException({ message: 'Masraf kartı bulunamadı', code: 'NOT_FOUND' });
       const merged = { ...c, ...Object.fromEntries(Object.entries(dto).filter(([, v]) => v !== undefined)) } as Card & { amount: unknown };
-      if (dto.businessId !== undefined || dto.branchId !== undefined || dto.categoryId !== undefined || dto.counterpartyId !== undefined) {
-        await this.validateCard(tx, ctx, { businessId: merged.businessId, branchId: merged.branchId, categoryId: merged.categoryId, counterpartyId: merged.counterpartyId });
+      if (dto.businessId !== undefined || dto.branchId !== undefined || dto.categoryId !== undefined || dto.counterpartyId !== undefined || dto.defaultAccountId !== undefined) {
+        await this.validateCard(tx, ctx, { businessId: merged.businessId, branchId: merged.branchId, categoryId: merged.categoryId, counterpartyId: merged.counterpartyId, defaultAccountId: merged.defaultAccountId });
       }
       if (merged.amountMode === 'FIXED' && !merged.amount) throw new DomainError('Sabit tutarlı kartta tutar girin', 'AMOUNT_REQUIRED');
       if (merged.endMonth && merged.endMonth < merged.startMonth) throw new DomainError('Bitiş ayı başlangıçtan önce olamaz', 'MONTHS');
@@ -267,6 +289,8 @@ export class ExpensesController {
           name: dto.name, businessId: dto.businessId, branchId: dto.branchId, allocation: branchId ? null : (dto.allocation ?? c.allocation ?? 'CENTER'), activityId: dto.activityId,
           categoryId: dto.categoryId, counterpartyId: dto.counterpartyId, intervalMonths: dto.intervalMonths, dueDay: dto.dueDay, amountMode: dto.amountMode,
           amount: dto.amount === undefined ? undefined : dto.amount, startMonth: dto.startMonth, endMonth: dto.endMonth, note: dto.note, active: dto.active,
+          cardKind: dto.cardKind, contractNo: dto.contractNo, contractEnd: dto.contractEnd === undefined ? undefined : dto.contractEnd ? new Date(`${dto.contractEnd}T00:00:00Z`) : null,
+          responsible: dto.responsible, invoiceDay: dto.invoiceDay, defaultAccountId: dto.defaultAccountId,
         },
       });
       await tx.auditLog.create({ data: { tenantId: ctx.tenantId, userId: ctx.userId, action: 'recurring_expense.update', entity: 'recurring_expense', entityId: id, data: dto as Prisma.InputJsonValue } });
@@ -321,6 +345,97 @@ export class ExpensesController {
     });
   }
 
+  /**
+   * Kart ve hareket görünümü: her kartın bu ay, geçen ay, son 3 ay ortalaması, 12 aylık seri;
+   * tahakkuk eden (gider), ödenen ve kalan (vadeli kayıtların açık borcu, cari ve işletme bazında FIFO).
+   */
+  @CenterStaff()
+  @Get('masraf-kartlari/analiz')
+  analysis(@Auth() ctx: AuthContext, @Query() query: unknown) {
+    const today = core.todayInTz();
+    const q = z.object({ month: month.optional(), businessId: uuid.optional(), branchId: uuid.optional() }).parse(query);
+    const m = q.month ?? today.slice(0, 7);
+    const months = Array.from({ length: 12 }, (_, i) => core.addMonths(m, i - 11));
+    return this.db.tx(ctx, async (tx) => {
+      const cards = (await tx.recurringExpense.findMany({ where: { ...(q.businessId ? { businessId: q.businessId } : {}), ...(q.branchId ? { branchId: q.branchId } : {}) }, orderBy: { name: 'asc' } })).filter((c) => inScope(ctx.scope, c.businessId, c.branchId));
+      const { cats, cps } = await this.lookups(tx);
+      const ids = cards.map((c) => c.id);
+      const rows = ids.length
+        ? await tx.$queryRaw<{ id: string; cardId: string; period: string; date: Date; businessId: string; documentNo: string | null; amount: Prisma.Decimal; paid: Prisma.Decimal; payable: Prisma.Decimal }[]>`
+            SELECT j.id, j."recurringExpenseId" AS "cardId", j."recurringPeriod" AS period, j.date, j."businessId", j."documentNo",
+              COALESCE(SUM(l.amount) FILTER (WHERE l.kind IN ('OPEX','COGS')), 0) AS amount,
+              COALESCE(-SUM(l.amount) FILTER (WHERE l.kind IN ('CASH','BANK')), 0) AS paid,
+              COALESCE(-SUM(l.amount) FILTER (WHERE l.kind = 'PAYABLE'), 0) AS payable
+            FROM journal j JOIN journal_line l ON l."tenantId" = j."tenantId" AND l."journalId" = j.id
+            WHERE j."recurringExpenseId" = ANY(${ids}::uuid[]) AND j."reversedById" IS NULL AND j."reversalOfId" IS NULL
+              AND j."recurringPeriod" >= ${months[0]} AND j."recurringPeriod" <= ${m}
+            GROUP BY j.id ORDER BY j.date DESC`
+        : [];
+      // Vadeli kayıtların kalan borcu: ilgili işletme + cari grubunda FIFO; ödeme en eski kaleme mahsup edilir
+      const accruedIds = new Set(rows.filter((r) => r.payable.gt(0)).map((r) => r.id));
+      const remaining = new Map<string, Prisma.Decimal>();
+      if (accruedIds.size) {
+        const lines = (await openLines(tx, ctx, today)).filter((l) => l.kind === 'PAYABLE');
+        const groups = new Map<string, typeof lines>();
+        for (const l of lines) groups.set(`${l.businessId}|${l.counterpartyId ?? ''}`, [...(groups.get(`${l.businessId}|${l.counterpartyId ?? ''}`) ?? []), l]);
+        for (const g of groups.values()) {
+          if (!g.some((l) => accruedIds.has(l.journalId))) continue;
+          const qd = core.openQueue(g.map((l) => ({ date: fmtDate(l.date)!, dueDate: fmtDate(l.dueDate), amount: l.amount.neg().toString(), ref: l.journalId })), today);
+          for (const it of qd.items) if (it.ref && accruedIds.has(it.ref)) remaining.set(it.ref, (remaining.get(it.ref) ?? new Prisma.Decimal(0)).plus(it.rest.toString()));
+        }
+      }
+      const rem = (id: string) => remaining.get(id) ?? new Prisma.Decimal(0);
+      const sumOf = (xs: Prisma.Decimal[]) => xs.reduce((a, b) => a.plus(b), new Prisma.Decimal(0));
+      const byCard = new Map<string, typeof rows>();
+      for (const r of rows) byCard.set(r.cardId, [...(byCard.get(r.cardId) ?? []), r]);
+      const cardOut = cards.map((c) => {
+        const own = byCard.get(c.id) ?? [];
+        const at = (mm: string) => own.filter((r) => r.period === mm);
+        const amt = (mm: string) => (at(mm).length ? sumOf(at(mm).map((r) => r.amount)) : null);
+        const last3 = [1, 2, 3].map((i) => amt(core.addMonths(m, -i))).filter(Boolean) as Prisma.Decimal[];
+        const accrued = sumOf(own.map((r) => r.amount));
+        const left = sumOf(own.map((r) => rem(r.id)));
+        return {
+          ...this.view(c, cats, cps),
+          current: amt(m)?.toFixed(2) ?? null,
+          previous: amt(core.addMonths(m, -1))?.toFixed(2) ?? null,
+          avg3: last3.length ? sumOf(last3).div(last3.length).toFixed(2) : null,
+          avg3Months: last3.length,
+          series: months.map((mm) => ({ month: mm, amount: amt(mm)?.toFixed(2) ?? null })),
+          accrued: accrued.toFixed(2),
+          paid: accrued.minus(left).toFixed(2),
+          remaining: left.toFixed(2),
+        };
+      });
+      const cardName = new Map(cards.map((c) => [c.id, c.name]));
+      const movements = rows.map((r) => ({
+        journalId: r.id, cardId: r.cardId, card: cardName.get(r.cardId) ?? '—', period: r.period, date: fmtDate(r.date), businessId: r.businessId, documentNo: r.documentNo,
+        amount: r.amount.toFixed(2), mode: r.payable.gt(0) ? 'ACCRUED' : 'PAID', remaining: rem(r.id).toFixed(2),
+      }));
+      // İşletme ve şube kırılımı (bu ay / geçen ay)
+      const units = new Map<string, { businessId: string; branchId: string | null; current: Prisma.Decimal; previous: Prisma.Decimal; remaining: Prisma.Decimal; cards: number }>();
+      for (const c of cards) {
+        const k = `${c.businessId}|${c.branchId ?? ''}`;
+        const u = units.get(k) ?? { businessId: c.businessId, branchId: c.branchId, current: new Prisma.Decimal(0), previous: new Prisma.Decimal(0), remaining: new Prisma.Decimal(0), cards: 0 };
+        const own = byCard.get(c.id) ?? [];
+        u.current = u.current.plus(sumOf(own.filter((r) => r.period === m).map((r) => r.amount)));
+        u.previous = u.previous.plus(sumOf(own.filter((r) => r.period === core.addMonths(m, -1)).map((r) => r.amount)));
+        u.remaining = u.remaining.plus(sumOf(own.map((r) => rem(r.id))));
+        u.cards += 1;
+        units.set(k, u);
+      }
+      const tot = (f: (c: (typeof cardOut)[number]) => string | null) => sumOf(cardOut.map(f).filter(Boolean).map((x) => new Prisma.Decimal(x!))).toFixed(2);
+      return {
+        month: m,
+        months,
+        cards: cardOut,
+        movements,
+        units: [...units.values()].map((u) => ({ ...u, current: u.current.toFixed(2), previous: u.previous.toFixed(2), remaining: u.remaining.toFixed(2) })),
+        totals: { current: tot((c) => c.current), previous: tot((c) => c.previous), accrued: tot((c) => c.accrued), paid: tot((c) => c.paid), remaining: tot((c) => c.remaining) },
+      };
+    });
+  }
+
   /** Faturayı/ödemeyi gerçek tutarla kaydeder: peşin ödendiyse gider + nakit çıkışı, vadeliyse gider + borç (karttaki cariyle) */
   @CenterStaff()
   @Post('masraf-kartlari/:id/kaydet')
@@ -351,7 +466,10 @@ export class ExpensesController {
       const dim = { businessId: c.businessId, branchId: c.branchId, activityId: c.activityId, date: dto.date };
       let draft: core.JournalDraft;
       if (dto.mode === 'PAID') {
-        const acc = await tx.moneyAccount.findUnique({ where: { id: dto.accountId! } });
+        // Hesap seçilmezse kartın varsayılan ödeme hesabı kullanılır
+        const accountId = dto.accountId ?? c.defaultAccountId;
+        if (!accountId) throw new DomainError('Ödemenin yapıldığı kasa/banka hesabını seçin (kartta varsayılan hesap yok)', 'ACCOUNT_REQUIRED');
+        const acc = await tx.moneyAccount.findUnique({ where: { id: accountId } });
         if (!acc || (acc.kind !== 'CASH' && acc.kind !== 'BANK')) throw new DomainError('Kasa veya banka hesabı seçin', 'ACCOUNT_KIND');
         draft = core.expensePaid({ ...dim, moneyAccount: { key: acc.id, kind: acc.kind }, amount: dto.amount, kind: cat.kind, category: cat.name });
       } else {

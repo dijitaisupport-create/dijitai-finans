@@ -264,3 +264,11 @@ html[data-saving] button[type='submit'], html[data-saving] .dj-btn[data-variant=
 @media (max-width: 1100px) { .dj-info { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .dj-info-now { grid-column: 1 / -1; } }
 @media (max-width: 640px) { .dj-info { grid-template-columns: minmax(0, 1fr); } .dj-info-figs { grid-template-columns: repeat(auto-fit, minmax(104px, 1fr)); gap: var(--dj-space-2); } .dj-info-value { font-size: var(--dj-text-sm); } }
 .dj-kpi[data-tone='critical'] .dj-kpi-value { color: var(--dj-critical); }
+
+/* Metin görünümlü düğme (tablo içinde ayrıntı açma) */
+.dj-linkbtn { font: inherit; background: none; border: 0; padding: 0; color: var(--dj-link, var(--dj-brand)); cursor: pointer; text-align: left; }
+.dj-linkbtn:hover { text-decoration: underline; }
+.dj-linkbtn:focus-visible { outline: 2px solid var(--dj-brand); outline-offset: 2px; border-radius: 2px; }
+/* Alan içindeki önceki/sonraki ay düğmeleri tek satırda kalır */
+.dj-field .row { flex-wrap: nowrap; align-items: center; }
+.dj-field .row > input, .dj-field .row > select { flex: 1 1 auto; min-width: 0; }

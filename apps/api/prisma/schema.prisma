@@ -562,6 +562,8 @@ model ExpenseCategory {
   kind      ExpenseKind
   /// Başlık: BILL (fatura), RENT (kira), PAYROLL (maaş), SGK, TAX (vergi/harç), MAINT (tadilat/temizlik), FEES (komisyon), SUPPLY (malzeme), OTHER
   cashGroup String      @default("OTHER")
+  /// Üst kalem (alt kalem ise); başlık üst kalemden gelir
+  parentId  String?     @db.Uuid
   active    Boolean     @default(true)
   createdAt DateTime    @default(now())
 
@@ -599,6 +601,14 @@ model RecurringExpense {
   startMonth     String
   endMonth       String?
   note           String?
+  /// GENERAL, SUBSCRIPTION (abonelik), CONTRACT (sözleşme)
+  cardKind         String    @default("GENERAL")
+  contractNo       String?
+  contractEnd      DateTime? @db.Date
+  responsible      String?
+  /// Beklenen fatura günü (1–28); dueDay ödeme günüdür
+  invoiceDay       Int?
+  defaultAccountId String?   @db.Uuid
   active         Boolean    @default(true)
   createdAt      DateTime   @default(now())
 

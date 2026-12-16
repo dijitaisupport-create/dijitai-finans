@@ -31,7 +31,7 @@ test('masraf kartları: takvim gerçek kayıtları gösterir, yeni kart eklenir 
   const dlg = page.getByRole('dialog');
   await dlg.getByLabel('Kart adı').fill(name);
   await dlg.getByLabel('Gider kalemi').selectOption({ label: 'İnternet ve telefon · Faturalar' });
-  await dlg.getByLabel('Vade günü').fill('28');
+  await dlg.getByLabel('Ödeme (vade) günü').fill('28');
   await dlg.getByLabel('Tahmini tutar').fill('850');
   await dlg.getByRole('button', { name: 'Kartı kaydet' }).click();
   await expect(dlg).toBeHidden();
@@ -50,6 +50,22 @@ test('masraf kartları: takvim gerçek kayıtları gösterir, yeni kart eklenir 
   await expect(done).toContainText('912,30');
   await expect(done).toContainText('62,30'); // tahminden fark
   await shots('masraf-kayit', page);
+
+  // Kartlar görünümü: bu ay, 12 aylık eğilim, ayrıntı grafiği; hareketlerde kalan borç
+  await page.getByRole('button', { name: 'Kartlar', exact: true }).click();
+  const crow = page.getByRole('row', { name: new RegExp(name) }).first();
+  await expect(crow).toContainText('912,30');
+  await expect(crow.getByRole('img', { name: /12 aylık/ })).toBeVisible();
+  await crow.getByRole('button', { name }).click();
+  await expect(page.getByRole('dialog').getByText('Son 3 ay ortalaması')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await noHorizontalOverflow(page);
+  await shots('masraf-kartlar', page);
+  await page.getByRole('button', { name: 'Hareketler', exact: true }).click();
+  const mrow = page.getByRole('row', { name: new RegExp(name) }).first();
+  await expect(mrow.getByText('Ödenecek')).toBeVisible();
+  await noHorizontalOverflow(page);
+  await shots('masraf-hareketler', page);
 });
 
 test('gider kalemi listeden seçilir; patron masraf uçlarına erişemez', async ({ page }) => {

@@ -8,7 +8,7 @@ import { useMeta } from '@/components/shell/meta';
 
 import { Heading as CashGroup, HEADING_LABEL as CASH_GROUP } from '@/lib/headings';
 
-interface Cat { id: string; name: string; kind: 'OPEX' | 'COGS'; cashGroup: CashGroup; active: boolean }
+interface Cat { id: string; name: string; kind: 'OPEX' | 'COGS'; cashGroup: CashGroup; active: boolean; parentId?: string | null; parent?: string | null }
 interface Source { id: string; name: string; active: boolean }
 interface Data { items: Cat[]; unlisted: { name: string; kind: 'OPEX' | 'COGS'; lineCount: number }[] }
 const KIND = { OPEX: 'Faaliyet gideri', COGS: 'Satılan ürün/hizmet maliyeti' } as const;
@@ -20,10 +20,12 @@ export default function ExpenseCategoriesPage() {
   const [name, setName] = useState('');
   const [kind, setKind] = useState<'OPEX' | 'COGS'>('OPEX');
   const [group, setGroup] = useState<CashGroup | ''>('');
-  const add = useSubmit(async (n: string, k: 'OPEX' | 'COGS', g?: CashGroup | '') => {
-    await api('/gider-kalemleri', { method: 'POST', json: { name: n, kind: k, ...(g ? { cashGroup: g } : {}) } });
+  const [parentId, setParent] = useState('');
+  const add = useSubmit(async (n: string, k: 'OPEX' | 'COGS', g?: CashGroup | '', parent?: string) => {
+    await api('/gider-kalemleri', { method: 'POST', json: parent ? { name: n, parentId: parent } : { name: n, kind: k, ...(g ? { cashGroup: g } : {}) } });
     setName('');
     setGroup('');
+    setParent('');
     await d.reload();
   });
   const toggle = useSubmit(async (c: Cat) => {
@@ -60,10 +62,11 @@ export default function ExpenseCategoriesPage() {
       <div className="stack">
         {admin ? (
           <Card title="Kalem ekle">
-            <form className="dj-form" onSubmit={(e: FormEvent) => { e.preventDefault(); void add.run(name, kind, group); }}>
+            <form className="dj-form" onSubmit={(e: FormEvent) => { e.preventDefault(); void add.run(name, kind, group, parentId); }}>
               <Field label="Kalem adı">{(id) => <input id={id} value={name} onChange={(e) => setName(e.target.value)} required minLength={2} maxLength={60} />}</Field>
-              <Field label="Türü">{(id) => <select id={id} value={kind} onChange={(e) => setKind(e.target.value as 'OPEX' | 'COGS')}><option value="OPEX">{KIND.OPEX}</option><option value="COGS">{KIND.COGS}</option></select>}</Field>
-              <Field label="Başlık" optional hint="Boşsa addan önerilir (ör. “SGK” → SGK primleri)">{(id) => <select id={id} value={group} onChange={(e) => setGroup(e.target.value as CashGroup | '')}><option value="">Addan öner</option>{(Object.keys(CASH_GROUP) as CashGroup[]).map((g) => <option key={g} value={g}>{CASH_GROUP[g]}</option>)}</select>}</Field>
+              <Field label="Üst kalem" optional hint="Alt kalem açmak için seçin (ör. Elektrik › Ortak alan). Tür ve başlık üst kalemden gelir.">{(id) => <select id={id} value={parentId} onChange={(e) => setParent(e.target.value)}><option value="">Yok (ana kalem)</option>{(d.data?.items ?? []).filter((c) => c.active && !c.parentId && c.name !== 'Personel maaşı').map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>}</Field>
+              {!parentId ? <Field label="Türü">{(id) => <select id={id} value={kind} onChange={(e) => setKind(e.target.value as 'OPEX' | 'COGS')}><option value="OPEX">{KIND.OPEX}</option><option value="COGS">{KIND.COGS}</option></select>}</Field> : null}
+              {!parentId ? <Field label="Başlık" optional hint="Boşsa addan önerilir (ör. “SGK” → SGK primleri)">{(id) => <select id={id} value={group} onChange={(e) => setGroup(e.target.value as CashGroup | '')}><option value="">Addan öner</option>{(Object.keys(CASH_GROUP) as CashGroup[]).map((g) => <option key={g} value={g}>{CASH_GROUP[g]}</option>)}</select>}</Field> : null}
               {add.error ? <div style={{ gridColumn: '1 / -1' }}><Alert tone="critical" title="Kalem eklenemedi">{add.error.message}</Alert></div> : null}
               <div className="dj-form-actions"><Button variant="primary" type="submit" busy={add.busy} disabled={name.trim().length < 2}>Kalemi kaydet</Button></div>
             </form>
@@ -90,7 +93,8 @@ export default function ExpenseCategoriesPage() {
         ) : null}
         {d.data ? (
           (['OPEX', 'COGS'] as const).map((k) => {
-            const rows = d.data!.items.filter((c) => c.kind === k);
+            const all = d.data!.items.filter((c) => c.kind === k);
+            const rows = all.filter((c) => !c.parentId || !all.some((p) => p.id === c.parentId)).flatMap((p) => [p, ...all.filter((c) => c.parentId === p.id)]);
             return (
               <Card key={k} title={k === 'OPEX' ? 'Faaliyet giderleri' : 'Satılan ürün/hizmet maliyeti (SMM)'}>
                 {!rows.length ? <EmptyState title="Bu türde kalem yok" reason="Yukarıdan ekleyebilirsiniz." /> : (
@@ -99,10 +103,10 @@ export default function ExpenseCategoriesPage() {
                       <thead><tr><th>Kalem</th><th>Başlık</th><th>Durum</th><th><span className="sr-only">İşlem</span></th></tr></thead>
                       <tbody>
                         {rows.map((c) => (
-                          <tr key={c.id}>
-                            <td>{c.name}</td>
+                          <tr key={c.id} className={c.parentId ? 'dj-row-sub' : undefined}>
+                            <td>{c.parentId ? <span className="muted" aria-hidden="true">↳ </span> : null}{c.name}{c.parentId ? <span className="sr-only"> (alt kalem: {c.parent})</span> : null}</td>
                             <td>
-                              {admin && c.name !== 'Personel maaşı' ? (
+                              {admin && !c.parentId && c.name !== 'Personel maaşı' ? (
                                 <select aria-label={`${c.name} başlığı`} value={c.cashGroup} disabled={regroup.busy} onChange={(e) => void regroup.run(c, e.target.value as CashGroup)}>
                                   {(Object.keys(CASH_GROUP) as CashGroup[]).map((g) => <option key={g} value={g}>{CASH_GROUP[g]}</option>)}
                                 </select>
