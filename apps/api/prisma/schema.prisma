@@ -301,6 +301,15 @@ model Employee {
   officialSalary Decimal? @db.Decimal(18, 2)
   /// Aylık SGK işveren maliyeti (bordrodan elle; tahmini, gider değildir)
   sgkMonthly    Decimal?  @db.Decimal(18, 2)
+  /// Bordro ayrıntısı (elle; mevzuat oranı hesaplanmaz)
+  grossSalary        Decimal? @db.Decimal(18, 2)
+  bonusMonthly       Decimal? @db.Decimal(18, 2)
+  mealAllowance      Decimal? @db.Decimal(18, 2)
+  transportAllowance Decimal? @db.Decimal(18, 2)
+  /// Aylık SGK işçi payı (bordrodan elle)
+  sgkEmployee        Decimal? @db.Decimal(18, 2)
+  /// Ödeme kanalı: BANK, CASH, MIXED
+  payChannel         String?
   active        Boolean   @default(true)
   startDate     DateTime? @db.Date
   endDate       DateTime? @db.Date
@@ -941,4 +950,38 @@ model NotificationRun {
 
   @@id([tenantId, job, runDate])
   @@map("notification_run")
+}
+
+/// Maaş değişiklik geçmişi (silinmez; yalnız bordro izniyle görünür)
+model EmployeePayHistory {
+  id                 String   @id @default(uuid()) @db.Uuid
+  tenantId           String   @db.Uuid
+  employeeId         String   @db.Uuid
+  effectiveFrom      DateTime @db.Date
+  monthlySalary      Decimal  @db.Decimal(18, 2)
+  officialSalary     Decimal? @db.Decimal(18, 2)
+  grossSalary        Decimal? @db.Decimal(18, 2)
+  bonusMonthly       Decimal? @db.Decimal(18, 2)
+  mealAllowance      Decimal? @db.Decimal(18, 2)
+  transportAllowance Decimal? @db.Decimal(18, 2)
+  sgkEmployee        Decimal? @db.Decimal(18, 2)
+  sgkEmployer        Decimal? @db.Decimal(18, 2)
+  payChannel         String?
+  reason             String?
+  changedById        String?  @db.Uuid
+  createdAt          DateTime @default(now())
+
+  @@map("employee_pay_history")
+}
+
+/// Elden maaş teslimi incelemesi
+model PayrollCashReview {
+  journalId    String   @id @db.Uuid
+  tenantId     String   @db.Uuid
+  status       String
+  note         String
+  reviewedById String   @db.Uuid
+  reviewedAt   DateTime @default(now())
+
+  @@map("payroll_cash_review")
 }

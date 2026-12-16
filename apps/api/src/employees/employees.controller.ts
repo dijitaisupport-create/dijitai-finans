@@ -20,6 +20,13 @@ const EmployeeCreate = z.object({
   officialSalary: amount.nullable().optional(),
   /** Aylık SGK işveren maliyeti (bordrodan; sistem hesaplamaz) */
   sgkMonthly: amount.nullable().optional(),
+  grossSalary: amount.nullable().optional(),
+  bonusMonthly: amount.nullable().optional(),
+  mealAllowance: amount.nullable().optional(),
+  transportAllowance: amount.nullable().optional(),
+  /** Aylık SGK işçi payı (bordrodan; sistem hesaplamaz) */
+  sgkEmployee: amount.nullable().optional(),
+  payChannel: z.enum(['BANK', 'CASH', 'MIXED']).nullable().optional(),
   startDate: isoDate.optional(),
   note: z.string().trim().max(300).optional(),
 });
@@ -30,6 +37,16 @@ const EmployeeUpdate = z.object({
   monthlySalary: amount.optional(),
   officialSalary: amount.nullable().optional(),
   sgkMonthly: amount.nullable().optional(),
+  grossSalary: amount.nullable().optional(),
+  bonusMonthly: amount.nullable().optional(),
+  mealAllowance: amount.nullable().optional(),
+  transportAllowance: amount.nullable().optional(),
+  /** Aylık SGK işçi payı (bordrodan; sistem hesaplamaz) */
+  sgkEmployee: amount.nullable().optional(),
+  payChannel: z.enum(['BANK', 'CASH', 'MIXED']).nullable().optional(),
+  /** Maaş değişikliğinin geçerli olduğu tarih ve gerekçesi (geçmişe yazılır) */
+  effectiveFrom: isoDate.optional(),
+  changeReason: z.string().trim().max(200).optional(),
   startDate: isoDate.nullable().optional(),
   endDate: isoDate.nullable().optional(),
   active: z.boolean().optional(),
@@ -51,6 +68,15 @@ const PayDto = z.object({
 const officialOk = (monthly: string, official: string | null | undefined) => {
   if (official && core.money(official).gt(monthly)) throw new DomainError('Resmi kısım aylık net maaştan büyük olamaz', 'OFFICIAL_EXCEEDS_SALARY');
 };
+const PAY_FIELDS = ['monthlySalary', 'officialSalary', 'grossSalary', 'bonusMonthly', 'mealAllowance', 'transportAllowance', 'sgkEmployee', 'sgkMonthly', 'payChannel'] as const;
+const grossOk = (net: string, gross: string | null | undefined) => {
+  if (gross && core.money(gross).lt(net)) throw new DomainError('Brüt ücret net ücretten küçük olamaz', 'GROSS_BELOW_NET');
+};
+type PayRow = { monthlySalary: { toString(): string }; officialSalary: { toString(): string } | null; grossSalary: { toString(): string } | null; bonusMonthly: { toString(): string } | null; mealAllowance: { toString(): string } | null; transportAllowance: { toString(): string } | null; sgkEmployee: { toString(): string } | null; sgkMonthly: { toString(): string } | null; payChannel: string | null };
+const historyRow = (e: PayRow) => ({ monthlySalary: e.monthlySalary.toString(), officialSalary: e.officialSalary?.toString() ?? null, grossSalary: e.grossSalary?.toString() ?? null, bonusMonthly: e.bonusMonthly?.toString() ?? null, mealAllowance: e.mealAllowance?.toString() ?? null, transportAllowance: e.transportAllowance?.toString() ?? null, sgkEmployee: e.sgkEmployee?.toString() ?? null, sgkEmployer: e.sgkMonthly?.toString() ?? null, payChannel: e.payChannel });
+/** İşverene aylık maliyet: brüt (yoksa net) + prim + yemek + yol + işveren SGK. Brüt yoksa eksik işaretlenir, uydurulmaz. */
+export const employerCost = (e: PayRow) => core.money(e.grossSalary?.toString() ?? e.monthlySalary.toString()).plus(e.bonusMonthly?.toString() ?? 0).plus(e.mealAllowance?.toString() ?? 0).plus(e.transportAllowance?.toString() ?? 0).plus(e.sgkMonthly?.toString() ?? 0);
+
 const AdvanceDto = z.object({ date: isoDate, amount, accountId: uuid, idempotencyKey: z.string().min(8).max(80), memo: z.string().trim().max(200).optional() });
 
 /**
@@ -95,6 +121,13 @@ export class EmployeesController {
                 officialSalary: e.officialSalary?.toFixed(2) ?? null,
                 cashSalary: e.officialSalary ? core.money(e.monthlySalary.toFixed(2)).minus(e.officialSalary.toFixed(2)).toFixed(2) : null,
                 sgkMonthly: e.sgkMonthly?.toFixed(2) ?? null,
+                grossSalary: e.grossSalary?.toFixed(2) ?? null,
+                bonusMonthly: e.bonusMonthly?.toFixed(2) ?? null,
+                mealAllowance: e.mealAllowance?.toFixed(2) ?? null,
+                transportAllowance: e.transportAllowance?.toFixed(2) ?? null,
+                sgkEmployee: e.sgkEmployee?.toFixed(2) ?? null,
+                payChannel: e.payChannel,
+                employerCost: employerCost(e).toFixed(2),
                 paidSplit: split.get(e.id) ?? null,
                 paidThisMonth: p.length ? p.reduce((s, x) => s.plus(x.amount.toString()), core.money(0)).toFixed(2) : null,
                 lastPayment: l ? { date: fmtDate(l.date), amount: core.money(l.amount.toString()).toFixed(2) } : null,
@@ -109,12 +142,21 @@ export class EmployeesController {
         const es = active.filter((e) => e.businessId === b);
         return { businessId: b, headcount: es.length, ...(payroll ? { monthlyPayroll: sumOf(es, (e) => e.monthlySalary.toFixed(2)), unpaid: es.filter((e) => !paid.some((p) => p.employeeId === e.id)).length } : {}) };
       });
+      // Şube ciro (net satış, aynı ay): personel maliyeti / ciro ve çalışan başına ciro için
+      const [yy, mo] = m.split('-').map(Number);
+      const monthEnd = new Date(Date.UTC(yy, mo, 0)).toISOString().slice(0, 10);
+      const rev = await tx.$queryRaw<{ businessId: string; branchId: string | null; net: string }[]>`
+        SELECT l."businessId", l."branchId", (-SUM(l.amount))::text AS net FROM journal_line l
+        WHERE l.kind IN ('REVENUE','CONTRA_REVENUE') AND l.date BETWEEN ${`${m}-01`}::date AND ${monthEnd}::date
+        GROUP BY 1, 2`;
+      const revenueOf = (businessId: string, branchId: string | null) => rev.filter((r) => r.businessId === businessId && (r.branchId ?? '') === (branchId ?? '')).reduce((a, r) => a.plus(r.net), core.money(0));
       // Şube bazında: kaç kişi, net maaş (resmi/elden), SGK maliyeti, toplam maliyet, bu ay ödenen. Maaş rakamları bordro izni ister.
       const unitKey = (e: (typeof active)[number]) => `${e.businessId}|${e.branchId ?? ''}`;
       const byBranch = Array.from(new Set(active.map(unitKey))).map((k) => {
         const es = active.filter((e) => unitKey(e) === k);
         const [businessId, branchId] = k.split('|');
-        const base = { businessId, branchId: branchId || null, headcount: es.length };
+        const revenue = revenueOf(businessId, branchId || null);
+        const base = { businessId, branchId: branchId || null, headcount: es.length, revenue: revenue.toFixed(2), revenuePerEmployee: es.length ? revenue.div(es.length).toFixed(2) : null };
         if (!payroll) return base;
         const net = core.money(sumOf(es, (e) => e.monthlySalary.toFixed(2)));
         const withSplit = es.filter((e) => e.officialSalary !== null);
@@ -122,8 +164,20 @@ export class EmployeesController {
         const cashPart = core.money(sumOf(withSplit, (e) => e.monthlySalary.toFixed(2))).minus(official);
         const sgk = core.money(sumOf(es, (e) => e.sgkMonthly?.toFixed(2)));
         const paidHere = es.reduce((acc, e) => acc.plus(paid.filter((p) => p.employeeId === e.id).reduce((x, p) => x.plus(p.amount.toString()), core.money(0))), core.money(0));
+        const cost = es.reduce((acc, e) => acc.plus(employerCost(e)), core.money(0));
+        const sumOpt = (f: (e: (typeof es)[number]) => { toFixed(n: number): string } | null) => core.money(sumOf(es, (e) => f(e)?.toFixed(2)));
+        const advance = es.reduce((acc, e) => acc.plus(adv.get(e.id) ?? 0), core.money(0));
         return {
           ...base,
+          gross: sumOpt((e) => e.grossSalary).toFixed(2),
+          grossMissing: es.filter((e) => e.grossSalary === null).length,
+          bonus: sumOpt((e) => e.bonusMonthly).toFixed(2),
+          meal: sumOpt((e) => e.mealAllowance).toFixed(2),
+          transport: sumOpt((e) => e.transportAllowance).toFixed(2),
+          advance: advance.toFixed(2),
+          sgkEmployee: sumOpt((e) => e.sgkEmployee).toFixed(2),
+          /** Personel maliyeti / net satış (%); ciro yoksa hesaplanmaz */
+          costToRevenuePct: revenue.gt(0) ? cost.div(revenue).times(100).toDecimalPlaces(1).toFixed(1) : null,
           monthlyPayroll: net.toFixed(2),
           official: official.toFixed(2),
           cash: cashPart.toFixed(2),
@@ -132,12 +186,13 @@ export class EmployeesController {
           splitMissing: es.length - withSplit.length,
           sgk: sgk.toFixed(2),
           sgkMissing: es.filter((e) => !e.sgkMonthly).length,
-          totalCost: net.plus(sgk).toFixed(2),
+          /** İşverene toplam maliyet: brüt (yoksa net) + prim + yemek + yol + işveren SGK */
+          totalCost: cost.toFixed(2),
           paidThisMonth: paidHere.toFixed(2),
           unpaid: es.filter((e) => !paid.some((p) => p.employeeId === e.id)).length,
         };
       });
-      const t = (k: 'monthlyPayroll' | 'official' | 'cash' | 'unsplit' | 'sgk' | 'totalCost' | 'paidThisMonth') => byBranch.reduce((acc, b) => acc.plus((b as Record<string, unknown>)[k] as string ?? 0), core.money(0)).toFixed(2);
+      const t = (k: 'monthlyPayroll' | 'official' | 'cash' | 'unsplit' | 'sgk' | 'totalCost' | 'paidThisMonth' | 'gross' | 'bonus' | 'meal' | 'transport' | 'advance' | 'sgkEmployee' | 'revenue') => byBranch.reduce((acc, b) => acc.plus((b as Record<string, unknown>)[k] as string ?? 0), core.money(0)).toFixed(2);
       return {
         month: m,
         canSeePayroll: payroll,
@@ -147,7 +202,7 @@ export class EmployeesController {
         totals: {
           headcount: active.length,
           ...(payroll
-            ? { monthlyPayroll: t('monthlyPayroll'), official: t('official'), cash: t('cash'), unsplit: t('unsplit'), splitMissing: active.filter((e) => e.officialSalary === null).length, sgk: t('sgk'), sgkMissing: active.filter((e) => !e.sgkMonthly).length, totalCost: t('totalCost'), paidThisMonth: t('paidThisMonth'), unpaid: byBusiness.reduce((acc, b) => acc + (b.unpaid ?? 0), 0) }
+            ? { gross: t('gross'), grossMissing: active.filter((e) => e.grossSalary === null).length, bonus: t('bonus'), meal: t('meal'), transport: t('transport'), advance: t('advance'), sgkEmployee: t('sgkEmployee'), revenue: t('revenue'), costToRevenuePct: core.money(t('revenue')).gt(0) ? core.money(t('totalCost')).div(t('revenue')).times(100).toDecimalPlaces(1).toFixed(1) : null, revenuePerEmployee: active.length ? core.money(t('revenue')).div(active.length).toFixed(2) : null, monthlyPayroll: t('monthlyPayroll'), official: t('official'), cash: t('cash'), unsplit: t('unsplit'), splitMissing: active.filter((e) => e.officialSalary === null).length, sgk: t('sgk'), sgkMissing: active.filter((e) => !e.sgkMonthly).length, totalCost: t('totalCost'), paidThisMonth: t('paidThisMonth'), unpaid: byBusiness.reduce((acc, b) => acc + (b.unpaid ?? 0), 0) }
             : {}),
         },
       };
@@ -163,7 +218,9 @@ export class EmployeesController {
       if (!inScope(ctx.scope, dto.businessId, dto.branchId ?? null)) throw new DomainError('Kapsam dışı işletme/şube', 'OUT_OF_SCOPE', 403);
       if (dto.branchId) await this.branchOf(tx, dto.branchId, dto.businessId, dto.startDate ?? core.todayInTz());
       officialOk(dto.monthlySalary, dto.officialSalary);
-      const e = await tx.employee.create({ data: { tenantId: ctx.tenantId, businessId: dto.businessId, branchId: dto.branchId ?? null, fullName: dto.fullName, title: dto.title, monthlySalary: dto.monthlySalary, officialSalary: dto.officialSalary ?? null, sgkMonthly: dto.sgkMonthly ?? null, startDate: dto.startDate ? dateOf(dto.startDate) : null, note: dto.note || null } });
+      grossOk(dto.monthlySalary, dto.grossSalary);
+      const e = await tx.employee.create({ data: { tenantId: ctx.tenantId, businessId: dto.businessId, branchId: dto.branchId ?? null, fullName: dto.fullName, title: dto.title, monthlySalary: dto.monthlySalary, officialSalary: dto.officialSalary ?? null, sgkMonthly: dto.sgkMonthly ?? null, grossSalary: dto.grossSalary ?? null, bonusMonthly: dto.bonusMonthly ?? null, mealAllowance: dto.mealAllowance ?? null, transportAllowance: dto.transportAllowance ?? null, sgkEmployee: dto.sgkEmployee ?? null, payChannel: dto.payChannel ?? null, startDate: dto.startDate ? dateOf(dto.startDate) : null, note: dto.note || null } });
+      await tx.employeePayHistory.create({ data: { tenantId: ctx.tenantId, employeeId: e.id, effectiveFrom: dateOf(dto.startDate ?? core.todayInTz()), ...historyRow(e), reason: 'İşe giriş', changedById: ctx.userId } });
       await tx.auditLog.create({ data: { tenantId: ctx.tenantId, userId: ctx.userId, action: 'employee.create', entity: 'employee', entityId: e.id, data: { businessId: dto.businessId } } });
       return { id: e.id };
     });
@@ -182,6 +239,7 @@ export class EmployeesController {
       const end = dto.endDate === undefined ? fmtDate(e.endDate) : dto.endDate;
       if (start && end && end < start) throw new DomainError('Çıkış tarihi giriş tarihinden önce olamaz', 'DATES');
       officialOk(dto.monthlySalary ?? e.monthlySalary.toFixed(2), dto.officialSalary === undefined ? e.officialSalary?.toFixed(2) : dto.officialSalary);
+      grossOk(dto.monthlySalary ?? e.monthlySalary.toFixed(2), dto.grossSalary === undefined ? e.grossSalary?.toFixed(2) : dto.grossSalary);
       if (dto.branchId) {
         if (!inScope(ctx.scope, e.businessId, dto.branchId)) throw new DomainError('Kapsam dışı şube', 'OUT_OF_SCOPE', 403);
         await this.branchOf(tx, dto.branchId, e.businessId, core.todayInTz());
@@ -191,6 +249,7 @@ export class EmployeesController {
         data: {
           branchId: dto.branchId === undefined ? undefined : dto.branchId, fullName: dto.fullName, title: dto.title, monthlySalary: dto.monthlySalary,
           officialSalary: dto.officialSalary, sgkMonthly: dto.sgkMonthly,
+          grossSalary: dto.grossSalary, bonusMonthly: dto.bonusMonthly, mealAllowance: dto.mealAllowance, transportAllowance: dto.transportAllowance, sgkEmployee: dto.sgkEmployee, payChannel: dto.payChannel,
           startDate: dto.startDate === undefined ? undefined : dto.startDate ? dateOf(dto.startDate) : null,
           endDate: dto.endDate === undefined ? undefined : dto.endDate ? dateOf(dto.endDate) : null,
           // Çıkış tarihi girilen personel pasife alınır
@@ -198,9 +257,30 @@ export class EmployeesController {
           note: dto.note === undefined ? undefined : dto.note || null,
         },
       });
+      // Maaşla ilgili alan değiştiyse geçmişe yeni satır (eski değerler önceki satırda kalır)
+      const after = await tx.employee.findUniqueOrThrow({ where: { id } });
+      const changed = PAY_FIELDS.filter((k) => String(e[k] ?? '') !== String(after[k] ?? ''));
+      if (changed.length) await tx.employeePayHistory.create({ data: { tenantId: ctx.tenantId, employeeId: id, effectiveFrom: dateOf(dto.effectiveFrom ?? core.todayInTz()), ...historyRow(after), reason: dto.changeReason || null, changedById: ctx.userId } });
       // Denetim kaydında maaş tutarı tutulmaz; yalnız değişen alan adları
       await tx.auditLog.create({ data: { tenantId: ctx.tenantId, userId: ctx.userId, action: 'employee.update', entity: 'employee', entityId: id, data: { fields: Object.keys(dto) } } });
       return { ok: true };
+    });
+  }
+
+  /** Maaş değişiklik geçmişi (yalnız bordro izni) */
+  @CenterStaff()
+  @RequirePermission('payroll')
+  @Get(':id/maas-gecmisi')
+  history(@Auth() ctx: AuthContext, @Param('id') id: string) {
+    uuid.parse(id);
+    return this.db.tx(ctx, async (tx) => {
+      await this.load(tx, ctx, id);
+      const rows = await tx.employeePayHistory.findMany({ where: { employeeId: id }, orderBy: [{ effectiveFrom: 'desc' }, { createdAt: 'desc' }] });
+      const users = new Map((await tx.user.findMany({ select: { id: true, name: true } })).map((u) => [u.id, u.name]));
+      const d = (v: { toFixed(n: number): string } | null) => v?.toFixed(2) ?? null;
+      return {
+        items: rows.map((r) => ({ id: r.id, effectiveFrom: fmtDate(r.effectiveFrom), monthlySalary: r.monthlySalary.toFixed(2), officialSalary: d(r.officialSalary), grossSalary: d(r.grossSalary), bonusMonthly: d(r.bonusMonthly), mealAllowance: d(r.mealAllowance), transportAllowance: d(r.transportAllowance), sgkEmployee: d(r.sgkEmployee), sgkEmployer: d(r.sgkEmployer), payChannel: r.payChannel, reason: r.reason, changedBy: r.changedById ? (users.get(r.changedById) ?? '—') : null, createdAt: r.createdAt.toISOString() })),
+      };
     });
   }
 

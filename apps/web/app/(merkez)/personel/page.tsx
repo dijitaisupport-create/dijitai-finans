@@ -4,20 +4,22 @@ import { FormEvent, useState } from 'react';
 import { api, newKey } from '@/lib/api';
 import { useApi, useSubmit } from '@/lib/hooks';
 import { date, monthName, tl } from '@/lib/format';
-import { Alert, Button, Card, Dialog, EmptyState, ErrorState, Field, Loading, Money, MoneyInput, normalizeAmount, PageHeader, ProcedureNote, SearchSelect, SelectOptions, StatusBadge } from '@/components/ui';
+import { Alert, Button, Card, Dialog, EmptyState, ErrorState, Field, Loading, Money, MoneyInput, normalizeAmount, PageHeader, ProcedureNote, SearchSelect, Segmented, SelectOptions, StatusBadge } from '@/components/ui';
+import { PayHistory, SgkSection, CashHandoverSection } from './payroll-sections';
 import { bizName, branchName, useMeta } from '@/components/shell/meta';
 
 interface Employee {
   id: string; businessId: string; branchId: string | null; fullName: string; title: string; active: boolean; startDate: string | null; endDate: string | null; note: string | null;
   monthlySalary?: string; officialSalary?: string | null; cashSalary?: string | null; sgkMonthly?: string | null; paidSplit?: { official: string; cash: string; other: string } | null;
   paidThisMonth?: string | null; lastPayment?: { date: string; amount: string } | null; advanceBalance?: string;
+  grossSalary?: string | null; bonusMonthly?: string | null; mealAllowance?: string | null; transportAllowance?: string | null; sgkEmployee?: string | null; payChannel?: 'BANK' | 'CASH' | 'MIXED' | null; employerCost?: string;
 }
-interface BranchRow { businessId: string; branchId: string | null; headcount: number; monthlyPayroll?: string; official?: string; cash?: string; unsplit?: string; splitMissing?: number; sgk?: string; sgkMissing?: number; totalCost?: string; paidThisMonth?: string; unpaid?: number }
+interface BranchRow { businessId: string; branchId: string | null; headcount: number; revenue: string; revenuePerEmployee: string | null; gross?: string; grossMissing?: number; bonus?: string; meal?: string; transport?: string; advance?: string; sgkEmployee?: string; costToRevenuePct?: string | null; monthlyPayroll?: string; official?: string; cash?: string; unsplit?: string; splitMissing?: number; sgk?: string; sgkMissing?: number; totalCost?: string; paidThisMonth?: string; unpaid?: number }
 interface List {
   month: string; canSeePayroll: boolean; items: Employee[];
   byBusiness: { businessId: string; headcount: number; monthlyPayroll?: string; unpaid?: number }[];
   byBranch: BranchRow[];
-  totals: { headcount: number; monthlyPayroll?: string; official?: string; cash?: string; unsplit?: string; splitMissing?: number; sgk?: string; sgkMissing?: number; totalCost?: string; paidThisMonth?: string; unpaid?: number };
+  totals: { headcount: number; gross?: string; grossMissing?: number; bonus?: string; meal?: string; transport?: string; advance?: string; sgkEmployee?: string; revenue?: string; costToRevenuePct?: string | null; revenuePerEmployee?: string | null; monthlyPayroll?: string; official?: string; cash?: string; unsplit?: string; splitMissing?: number; sgk?: string; sgkMissing?: number; totalCost?: string; paidThisMonth?: string; unpaid?: number };
 }
 
 export default function EmployeesPage() {
@@ -33,20 +35,24 @@ export default function EmployeesPage() {
   const [editing, setEditing] = useState<Employee | 'new' | null>(null);
   const [paying, setPaying] = useState<Employee | null>(null);
   const [advancing, setAdvancing] = useState<{ e: Employee; mode: 'ADVANCE' | 'REPAY' } | null>(null);
+  const [history, setHistory] = useState<Employee | null>(null);
+  const [section, setSection] = useState<'list' | 'cost' | 'sgk' | 'cash'>('list');
   const payroll = list.data?.canSeePayroll ?? meta.permissions.includes('payroll');
   const m = list.data?.month ?? month;
   const needle = q.trim().toLocaleLowerCase('tr-TR');
   const shown = (list.data?.items ?? []).filter((e) => (showInactive || e.active) && (!needle || `${e.fullName} ${e.title}`.toLocaleLowerCase('tr-TR').includes(needle)));
   return (
     <>
-      <PageHeader title="Personel" description="Hangi şubede kaç personel var, aylık maaş (resmi ve elden), SGK maliyeti ve bu ay ödenenler. Personel kartı kullanıcı hesabı açmaz." actions={payroll ? <Button variant="primary" onClick={() => setEditing('new')}>Personel ekle</Button> : undefined} />
+      <PageHeader title="Personel" description="Hangi şubede kaç personel var, maaş ve ek ödemeler, SGK, personel maliyetinin ciroya oranı ve bu ay ödenenler. Personel kartı kullanıcı hesabı açmaz." actions={payroll ? <Button variant="primary" onClick={() => setEditing('new')}>Personel ekle</Button> : undefined} />
       <ProcedureNote>
         <ul>
           <li>Her işletme yalnız kendi personelinin maaşını öder. Başka işletmeye geçen personel için çıkış tarihi girip yeni işletmede kart açın.</li>
           <li>Maaş tutarları ve ödemeler yalnız bordro izni olan kullanıcılara görünür. Patron özetinde kişi bazında bilgi yer almaz.</li>
           <li>Bir personelin bir ayın maaşı bir kez kaydedilir. Yanlış kaydı ters çevirip yeniden girin.</li>
           <li><strong>Resmi ve elden:</strong> kartta maaşın resmi (bordrolu) kısmını girin; kalanı elden sayılır. Maaşı kaydederken resmi kısmı bankadan, elden kısmı kasadan ödenmiş olarak ayırabilirsiniz. Gider toplamı değişmez.</li>
-          <li><strong>SGK maliyeti:</strong> bordrodaki aylık işveren SGK tutarını kartta girin; sistem SGK hesaplamaz. Gerçek SGK ödemesi “SGK işveren primi” kalemiyle (masraf kartı) girilir ve Gider başlıklarında SGK başlığında görünür.</li>
+          <li><strong>SGK:</strong> bordrodaki işçi ve işveren paylarını kartta girin; sistem oran uygulamaz, hesaplamaz. Aylık SGK borcu “SGK” bölümünde tahakkuk olarak girilir, kuruma ödeme SGK carisinden kaydedilir; kalan borç orada görünür.</li>
+          <li><strong>İşverene maliyet</strong> = brüt ücret (girilmediyse net) + prim + yemek + yol + işveren SGK. Kartlardan hesaplanır, gider kaydı değildir; aynı maliyet iki kez düşülmez.</li>
+          <li><strong>Elden teslimler:</strong> elden ödenen maaş için imzalı teslim tutanağı ekleyin. Belgesi olmayan veya karttaki elden kısımdan fazla ödemeler incelemeye düşer; yetkili kişi açıklamayla onaylar.</li>
         </ul>
       </ProcedureNote>
       <form className="dj-filters" onSubmit={(e) => e.preventDefault()}>
@@ -63,57 +69,65 @@ export default function EmployeesPage() {
             <div className="dj-kpi"><div className="dj-kpi-label">Aktif personel</div><div className="dj-kpi-value">{list.data.totals.headcount}</div><div className="muted" style={{ fontSize: 12 }}>{list.data.byBusiness.length} işletmede</div></div>
             {payroll ? <>
               <div className="dj-kpi"><div className="dj-kpi-label">Aylık maaş toplamı</div><div className="dj-kpi-value"><Money value={list.data.totals.monthlyPayroll ?? '0'} /></div><div className="muted" style={{ fontSize: 12 }}>Kartlardaki net maaşlar</div></div>
+              <div className="dj-kpi"><div className="dj-kpi-label">İşverene aylık maliyet</div><div className="dj-kpi-value"><Money value={list.data.totals.totalCost ?? '0'} /></div><div className="muted" style={{ fontSize: 12 }}>{list.data.totals.costToRevenuePct ? `${monthName(list.data.month)} net satışın %${Number(list.data.totals.costToRevenuePct).toLocaleString('tr-TR')}'i` : 'Bu ay net satış yok; oran hesaplanmadı'}</div></div>
               <div className="dj-kpi"><div className="dj-kpi-label">{monthName(list.data.month)} maaşı ödenmeyen</div><div className="dj-kpi-value">{list.data.totals.unpaid ?? 0}</div><div className="muted" style={{ fontSize: 12 }}>Aktif personel</div></div>
             </> : null}
           </div>
-          {list.data.byBranch.length ? (
-            <Card title="Şubelere göre personel ve maliyet" subtitle={payroll ? 'Aylık tutarlar personel kartlarından (anlık); "bu ay ödenen" kaydedilen maaşlardır. Toplam maliyet = maaş + SGK (tahmini, kartlardan).' : 'Maaş tutarları bordro izni ister.'}>
+          {payroll ? <div className="dj-seg-scroll"><Segmented label="Personel bölümleri" value={section} onChange={setSection} options={[{ value: 'list', label: 'Personel listesi' }, { value: 'cost', label: 'Şube maliyeti' }, { value: 'sgk', label: 'SGK' }, { value: 'cash', label: 'Elden teslimler' }]} /></div> : null}
+          {(!payroll || section === 'cost') && list.data.byBranch.length ? (
+            <Card title="Şubelere göre personel ve maliyet" subtitle={payroll ? 'Aylık tutarlar personel kartlarından (anlık); "ödenen" kaydedilen maaşlardır. İşverene maliyet = brüt (yoksa net) + prim + yemek + yol + işveren SGK. Net satış seçilen ayın satışlarıdır.' : 'Maaş tutarları bordro izni ister. Net satış seçilen ayın satışlarıdır.'}>
               <div className="dj-table-wrap"><table className="dj-table">
-                <thead><tr><th>İşletme / şube</th><th className="num">Personel</th>{payroll ? <><th className="num">Aylık maaş</th><th className="num">Resmi</th><th className="num">Elden</th><th className="num">SGK (aylık)</th><th className="num">Toplam maliyet</th><th className="num">{monthName(list.data.month)} ödenen</th></> : null}</tr></thead>
+                <caption className="sr-only">Şubelere göre personel, maaş, SGK ve maliyet</caption>
+                <thead><tr><th>İşletme / şube</th><th className="num">Personel</th>{payroll ? <><th className="num">Net maaş</th><th className="num">Brüt</th><th className="num">Prim · yemek · yol</th><th className="num">SGK işçi / işveren</th><th className="num">Açık avans</th><th className="num">İşverene maliyet</th></> : null}<th className="num">{monthName(list.data.month)} net satış</th>{payroll ? <th className="num">Maliyet / satış</th> : null}<th className="num">Çalışan başına satış</th>{payroll ? <th className="num">{monthName(list.data.month)} ödenen</th> : null}</tr></thead>
                 <tbody>
                   {list.data.byBranch.map((b) => (
                     <tr key={`${b.businessId}-${b.branchId ?? ''}`}>
                       <td>{bizName(meta, b.businessId)}<div className="muted" style={{ fontSize: 12 }}>{b.branchId ? branchName(meta, b.branchId) : 'Merkez / şubesiz'}</div></td>
                       <td className="num">{b.headcount}</td>
                       {payroll ? <>
-                        <td className="num"><Money value={b.monthlyPayroll} /></td>
-                        {b.splitMissing === b.headcount ? (
-                          <td className="num" colSpan={2}><span className="muted">Resmi/elden girilmedi</span></td>
-                        ) : <>
-                          <td className="num"><Money value={b.official} />{b.splitMissing ? <div className="muted" style={{ fontSize: 12 }}>{b.splitMissing} kişide ayrım yok</div> : null}</td>
-                          <td className="num"><Money value={b.cash} /></td>
-                        </>}
-                        <td className="num">{b.sgkMissing === b.headcount ? <span className="muted">Girilmedi</span> : <><Money value={b.sgk} />{b.sgkMissing ? <div className="muted" style={{ fontSize: 12 }}>{b.sgkMissing} kişide girilmedi</div> : null}</>}</td>
+                        <td className="num"><Money value={b.monthlyPayroll} />{b.splitMissing === b.headcount ? <div className="muted" style={{ fontSize: 12 }}>resmi/elden girilmedi</div> : <div className="muted" style={{ fontSize: 12 }}>resmi {tl(b.official ?? '0')} · elden {tl(b.cash ?? '0')}{b.splitMissing ? ` · ${b.splitMissing} kişide ayrım yok` : ''}</div>}</td>
+                        <td className="num">{b.grossMissing === b.headcount ? <span className="muted">Girilmedi</span> : <><Money value={b.gross} />{b.grossMissing ? <div className="muted" style={{ fontSize: 12 }}>{b.grossMissing} kişide yok</div> : null}</>}</td>
+                        <td className="num"><Money value={(Number(b.bonus ?? 0) + Number(b.meal ?? 0) + Number(b.transport ?? 0)).toFixed(2)} />{Number(b.bonus ?? 0) + Number(b.meal ?? 0) + Number(b.transport ?? 0) > 0 ? <div className="muted" style={{ fontSize: 12 }}>{tl(b.bonus ?? '0')} · {tl(b.meal ?? '0')} · {tl(b.transport ?? '0')}</div> : null}</td>
+                        <td className="num">{b.sgkMissing === b.headcount && !Number(b.sgkEmployee ?? 0) ? <span className="muted">Girilmedi</span> : <>{tl(b.sgkEmployee ?? '0')} / {tl(b.sgk ?? '0')}{b.sgkMissing ? <div className="muted" style={{ fontSize: 12 }}>{b.sgkMissing} kişide işveren payı yok</div> : null}</>}</td>
+                        <td className="num"><Money value={b.advance} /></td>
                         <td className="num"><strong><Money value={b.totalCost} /></strong></td>
-                        <td className="num"><Money value={b.paidThisMonth} />{b.unpaid ? <div style={{ fontSize: 12 }}><StatusBadge tone="warning">{b.unpaid} kişi ödenmedi</StatusBadge></div> : null}</td>
                       </> : null}
+                      <td className="num"><Money value={b.revenue} /></td>
+                      {payroll ? <td className="num">{b.costToRevenuePct ? `%${Number(b.costToRevenuePct).toLocaleString('tr-TR')}` : <span className="muted" title="Bu ay net satış yok">—</span>}</td> : null}
+                      <td className="num">{b.revenuePerEmployee && Number(b.revenue) > 0 ? <Money value={b.revenuePerEmployee} /> : <span className="muted">—</span>}</td>
+                      {payroll ? <td className="num"><Money value={b.paidThisMonth} />{b.unpaid ? <div style={{ fontSize: 12 }}><StatusBadge tone="warning">{b.unpaid} kişi ödenmedi</StatusBadge></div> : null}</td> : null}
                     </tr>
                   ))}
-                  {list.data.byBranch.length > 1 ? (
+                  {list.data.byBranch.length > 1 && payroll ? (
                     <tr className="dj-row-total">
                       <td>Toplam</td><td className="num">{list.data.totals.headcount}</td>
-                      {payroll ? <>
-                        <td className="num"><Money value={list.data.totals.monthlyPayroll} /></td>
-                        <td className="num"><Money value={list.data.totals.official} /></td>
-                        <td className="num"><Money value={list.data.totals.cash} /></td>
-                        <td className="num"><Money value={list.data.totals.sgk} /></td>
-                        <td className="num"><Money value={list.data.totals.totalCost} /></td>
-                        <td className="num"><Money value={list.data.totals.paidThisMonth} /></td>
-                      </> : null}
+                      <td className="num"><Money value={list.data.totals.monthlyPayroll} /></td>
+                      <td className="num"><Money value={list.data.totals.gross} /></td>
+                      <td className="num"><Money value={(Number(list.data.totals.bonus ?? 0) + Number(list.data.totals.meal ?? 0) + Number(list.data.totals.transport ?? 0)).toFixed(2)} /></td>
+                      <td className="num">{tl(list.data.totals.sgkEmployee ?? '0')} / {tl(list.data.totals.sgk ?? '0')}</td>
+                      <td className="num"><Money value={list.data.totals.advance} /></td>
+                      <td className="num"><Money value={list.data.totals.totalCost} /></td>
+                      <td className="num"><Money value={list.data.totals.revenue} /></td>
+                      <td className="num">{list.data.totals.costToRevenuePct ? `%${Number(list.data.totals.costToRevenuePct).toLocaleString('tr-TR')}` : '—'}</td>
+                      <td className="num">{list.data.totals.revenuePerEmployee && Number(list.data.totals.revenue) > 0 ? <Money value={list.data.totals.revenuePerEmployee} /> : '—'}</td>
+                      <td className="num"><Money value={list.data.totals.paidThisMonth} /></td>
                     </tr>
                   ) : null}
                 </tbody>
               </table></div>
-              {payroll && (list.data.totals.splitMissing || list.data.totals.sgkMissing) ? (
+              {payroll && (list.data.totals.splitMissing || list.data.totals.sgkMissing || list.data.totals.grossMissing) ? (
                 <p className="muted" style={{ fontSize: 12, margin: 'var(--dj-space-2) 0 0' }}>
                   {list.data.totals.splitMissing ? `${list.data.totals.splitMissing} personelin kartında resmi/elden ayrımı girilmedi (toplam ${tl(list.data.totals.unsplit ?? '0')}, resmi veya elden sütununa yazılmadı). ` : ''}
-                  {list.data.totals.sgkMissing ? `${list.data.totals.sgkMissing} personelin SGK maliyeti girilmedi; toplam maliyet eksik olabilir.` : ''}
+                  {list.data.totals.sgkMissing ? `${list.data.totals.sgkMissing} personelin SGK maliyeti girilmedi; toplam maliyet eksik olabilir. ` : ''}
+                  {list.data.totals.grossMissing ? `${list.data.totals.grossMissing} personelin brüt ücreti girilmedi; maliyette net ücret kullanıldı.` : ''}
                 </p>
               ) : null}
               <p style={{ margin: 'var(--dj-space-2) 0 0', fontSize: 'var(--dj-text-sm)' }}><Link href="/gider-basliklari">Ödenen SGK ve maaşları başlıklara göre görün</Link></p>
             </Card>
           ) : null}
-          <Card title="Personel listesi">
+          {payroll && section === 'sgk' ? <SgkSection month={list.data.month} /> : null}
+          {payroll && section === 'cash' ? <CashHandoverSection month={list.data.month} /> : null}
+          {!payroll || section === 'list' ? <Card title="Personel listesi">
             {!shown.length ? (
               <EmptyState title={list.data.items.length ? 'Aramaya uyan personel yok' : 'Henüz personel kartı yok'} reason={list.data.items.length ? 'Aramayı veya filtreleri değiştirin.' : payroll ? 'İlk personel kartını ekleyin: ad soyad, unvan, işletme, şube ve aylık maaş.' : 'Personel kartlarını bordro izni olan kullanıcı ekler.'} action={payroll && !list.data.items.length ? <Button variant="primary" onClick={() => setEditing('new')}>Personel ekle</Button> : undefined} />
             ) : (
@@ -135,6 +149,7 @@ export default function EmployeesPage() {
                           {e.active ? <Button size="sm" onClick={() => setAdvancing({ e, mode: 'ADVANCE' })}>Avans ver</Button> : null}
                           {Number(e.advanceBalance ?? 0) > 0 ? <Button size="sm" onClick={() => setAdvancing({ e, mode: 'REPAY' })}>Avans iadesi</Button> : null}
                           <Button size="sm" onClick={() => setEditing(e)}>Kartı düzenle</Button>
+                          <Button size="sm" variant="ghost" onClick={() => setHistory(e)}>Maaş geçmişi</Button>
                         </div> : null}</td>
                       </tr>
                     ))}
@@ -142,7 +157,7 @@ export default function EmployeesPage() {
                 </table>
               </div>
             )}
-          </Card>
+          </Card> : null}
           {!payroll ? <Alert tone="info" title="Maaş bilgileri gizli">Maaş tutarlarını ve ödemeleri görmek için merkez yöneticisinden bordro izni isteyin.</Alert> : null}
         </div>
       ) : null}
@@ -151,6 +166,9 @@ export default function EmployeesPage() {
       </Dialog>
       <Dialog open={!!advancing} onClose={() => setAdvancing(null)} title={advancing ? `${advancing.mode === 'ADVANCE' ? 'Avans' : 'Avans iadesi'} · ${advancing.e.fullName}` : ''}>
         {advancing ? <AdvanceForm e={advancing.e} mode={advancing.mode} onDone={async () => { setAdvancing(null); await list.reload(); }} /> : null}
+      </Dialog>
+      <Dialog open={!!history} onClose={() => setHistory(null)} title={history ? `Maaş geçmişi · ${history.fullName}` : ''}>
+        {history ? <PayHistory employeeId={history.id} /> : null}
       </Dialog>
       <Dialog open={!!paying} onClose={() => setPaying(null)} title={paying ? `Maaş · ${paying.fullName}` : ''}>
         {paying && list.data ? <PayForm e={paying} period={list.data.month} onDone={async () => { setPaying(null); await list.reload(); }} /> : null}
@@ -165,13 +183,20 @@ function EmployeeForm({ employee, onDone }: { employee: Employee | null; onDone:
     businessId: employee?.businessId ?? meta.businesses[0]?.id ?? '', branchId: employee?.branchId ?? '', fullName: employee?.fullName ?? '', title: employee?.title ?? '',
     monthlySalary: employee?.monthlySalary ? employee.monthlySalary.replace('.', ',') : '',
     officialSalary: employee?.officialSalary ? employee.officialSalary.replace('.', ',') : '', sgkMonthly: employee?.sgkMonthly ? employee.sgkMonthly.replace('.', ',') : '', startDate: employee?.startDate ?? '', endDate: employee?.endDate ?? '', note: employee?.note ?? '',
+    grossSalary: employee?.grossSalary ? employee.grossSalary.replace('.', ',') : '', bonusMonthly: employee?.bonusMonthly ? employee.bonusMonthly.replace('.', ',') : '', mealAllowance: employee?.mealAllowance ? employee.mealAllowance.replace('.', ',') : '', transportAllowance: employee?.transportAllowance ? employee.transportAllowance.replace('.', ',') : '', sgkEmployee: employee?.sgkEmployee ? employee.sgkEmployee.replace('.', ',') : '',
+    payChannel: employee?.payChannel ?? '', effectiveFrom: new Date().toISOString().slice(0, 10), changeReason: '',
   });
+  const [details, setDetails] = useState(!!(employee?.grossSalary || employee?.bonusMonthly || employee?.mealAllowance || employee?.transportAllowance || employee?.sgkEmployee || employee?.payChannel));
+  const opt = (v: string) => (v ? normalizeAmount(v) : null);
+  const payFields = () => ({ grossSalary: opt(f.grossSalary), bonusMonthly: opt(f.bonusMonthly), mealAllowance: opt(f.mealAllowance), transportAllowance: opt(f.transportAllowance), sgkEmployee: opt(f.sgkEmployee), payChannel: f.payChannel || null });
+  const num = (v: string | null | undefined) => (v ? Number(normalizeAmount(v)) : 0);
+  const payChanged = !!employee && (num(f.monthlySalary) !== num(employee.monthlySalary) || num(f.officialSalary) !== num(employee.officialSalary) || num(f.sgkMonthly) !== num(employee.sgkMonthly) || num(f.grossSalary) !== num(employee.grossSalary) || num(f.bonusMonthly) !== num(employee.bonusMonthly) || num(f.mealAllowance) !== num(employee.mealAllowance) || num(f.transportAllowance) !== num(employee.transportAllowance) || num(f.sgkEmployee) !== num(employee.sgkEmployee) || (f.payChannel || null) !== (employee.payChannel ?? null));
   const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => setF((x) => ({ ...x, [k]: v }));
   const save = useSubmit(async () => {
     if (employee) {
-      await api(`/personel/${employee.id}`, { method: 'PUT', json: { branchId: f.branchId || null, fullName: f.fullName, title: f.title, monthlySalary: normalizeAmount(f.monthlySalary), officialSalary: f.officialSalary ? normalizeAmount(f.officialSalary) : null, sgkMonthly: f.sgkMonthly ? normalizeAmount(f.sgkMonthly) : null, startDate: f.startDate || null, endDate: f.endDate || null, note: f.note || null, ...(f.endDate ? {} : employee.active ? {} : { active: true }) } });
+      await api(`/personel/${employee.id}`, { method: 'PUT', json: { branchId: f.branchId || null, fullName: f.fullName, title: f.title, monthlySalary: normalizeAmount(f.monthlySalary), officialSalary: f.officialSalary ? normalizeAmount(f.officialSalary) : null, sgkMonthly: f.sgkMonthly ? normalizeAmount(f.sgkMonthly) : null, ...payFields(), ...(payChanged ? { effectiveFrom: f.effectiveFrom, changeReason: f.changeReason || undefined } : {}), startDate: f.startDate || null, endDate: f.endDate || null, note: f.note || null, ...(f.endDate ? {} : employee.active ? {} : { active: true }) } });
     } else {
-      await api('/personel', { method: 'POST', json: { businessId: f.businessId, branchId: f.branchId || null, fullName: f.fullName, title: f.title, monthlySalary: normalizeAmount(f.monthlySalary), officialSalary: f.officialSalary ? normalizeAmount(f.officialSalary) : null, sgkMonthly: f.sgkMonthly ? normalizeAmount(f.sgkMonthly) : null, startDate: f.startDate || undefined, note: f.note || undefined } });
+      await api('/personel', { method: 'POST', json: { businessId: f.businessId, branchId: f.branchId || null, fullName: f.fullName, title: f.title, monthlySalary: normalizeAmount(f.monthlySalary), officialSalary: f.officialSalary ? normalizeAmount(f.officialSalary) : null, sgkMonthly: f.sgkMonthly ? normalizeAmount(f.sgkMonthly) : null, ...payFields(), startDate: f.startDate || undefined, note: f.note || undefined } });
     }
     await onDone();
   });
@@ -183,7 +208,20 @@ function EmployeeForm({ employee, onDone }: { employee: Employee | null; onDone:
       <Field label="Şube" optional hint="Boşsa merkez / şubesiz">{(id) => <SearchSelect id={id} label="Şube" value={f.branchId} onChange={(v) => set('branchId', v)} placeholder="Şubesiz" options={meta.branches.filter((b) => b.businessId === f.businessId).map((b) => ({ id: b.id, name: b.name }))} />}</Field>
       <Field label="Aylık net maaş" hint="Personele ödenen toplam (resmi + elden)">{(id) => <MoneyInput id={id} value={f.monthlySalary} onChange={(v) => set('monthlySalary', v)} required />}</Field>
       <Field label="Resmi (bordrolu) kısım" optional hint={f.officialSalary && f.monthlySalary ? `Elden: ${tl(Math.max(0, Number(normalizeAmount(f.monthlySalary)) - Number(normalizeAmount(f.officialSalary))).toFixed(2))}` : 'Boşsa ayrım yapılmaz'}>{(id) => <MoneyInput id={id} value={f.officialSalary} onChange={(v) => set('officialSalary', v)} />}</Field>
-      <Field label="Aylık SGK işveren maliyeti" optional hint="Bordrodan; sistem hesaplamaz">{(id) => <MoneyInput id={id} value={f.sgkMonthly} onChange={(v) => set('sgkMonthly', v)} />}</Field>
+      <Field label="Aylık SGK işveren payı" optional hint="Bordrodan; sistem hesaplamaz">{(id) => <MoneyInput id={id} value={f.sgkMonthly} onChange={(v) => set('sgkMonthly', v)} />}</Field>
+      <div style={{ gridColumn: '1 / -1' }}><button type="button" className="dj-linkbtn" aria-expanded={details} onClick={() => setDetails((x) => !x)}>{details ? 'Bordro ayrıntısını gizle' : 'Brüt ücret, prim, yemek, yol, işçi SGK payı ve ödeme kanalı ekle'}</button></div>
+      {details ? <>
+        <Field label="Aylık brüt ücret" optional hint="Bordrodan">{(id) => <MoneyInput id={id} value={f.grossSalary} onChange={(v) => set('grossSalary', v)} />}</Field>
+        <Field label="Aylık prim" optional>{(id) => <MoneyInput id={id} value={f.bonusMonthly} onChange={(v) => set('bonusMonthly', v)} />}</Field>
+        <Field label="Aylık yemek" optional>{(id) => <MoneyInput id={id} value={f.mealAllowance} onChange={(v) => set('mealAllowance', v)} />}</Field>
+        <Field label="Aylık yol" optional>{(id) => <MoneyInput id={id} value={f.transportAllowance} onChange={(v) => set('transportAllowance', v)} />}</Field>
+        <Field label="Aylık SGK işçi payı" optional hint="Bordrodan; sistem hesaplamaz">{(id) => <MoneyInput id={id} value={f.sgkEmployee} onChange={(v) => set('sgkEmployee', v)} />}</Field>
+        <Field label="Ödeme kanalı" optional hint="Bordro tutarından bağımsız">{(id) => <select id={id} value={f.payChannel} onChange={(e) => set('payChannel', e.target.value)}><option value="">Belirtilmedi</option><option value="BANK">Banka</option><option value="CASH">Elden (kasa)</option><option value="MIXED">Banka + elden</option></select>}</Field>
+      </> : null}
+      {payChanged ? <>
+        <Field label="Maaş değişikliği geçerlilik tarihi" hint="Maaş geçmişine yazılır">{(id) => <input id={id} type="date" value={f.effectiveFrom} onChange={(e) => set('effectiveFrom', e.target.value)} required />}</Field>
+        <Field label="Değişiklik nedeni" optional>{(id) => <input id={id} value={f.changeReason} maxLength={200} onChange={(e) => set('changeReason', e.target.value)} placeholder="ör. Yıllık artış" />}</Field>
+      </> : null}
       <Field label="İşe giriş tarihi" optional>{(id) => <input id={id} type="date" value={f.startDate} onChange={(e) => set('startDate', e.target.value)} />}</Field>
       {employee ? <Field label="Çıkış tarihi" optional hint="Girilirse personel pasife alınır">{(id) => <input id={id} type="date" min={f.startDate || undefined} value={f.endDate} onChange={(e) => set('endDate', e.target.value)} />}</Field> : null}
       <Field label="Not" optional>{(id) => <input id={id} value={f.note} onChange={(e) => set('note', e.target.value)} maxLength={300} />}</Field>
