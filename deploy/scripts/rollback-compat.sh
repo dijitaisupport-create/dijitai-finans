@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Dijitai Finans — Paket 04 (şube personeli rolü) için geri dönüş uyumluluğu.
+# Dijitai Finans — Paket 04 (şube personeli rolü) ve Paket 05 için geri dönüş uyumluluğu.
 # 2bd07df ve öncesi `UserRole` içinde BRANCH_STAFF değerini tanımaz: bu roldeki bir hesap varken eski sürümde
 # Kullanıcılar listesi ve o hesabın girişi 500 verir. Bu betik eski sürüme dönmeden ÖNCE şube personeli hesaplarını
 # geçici olarak "kapalı finans çalışanı, kapsamsız, izinsiz" yapar ve özgün rol/durum/kapsamı ayrı tabloda saklar;
@@ -69,3 +69,12 @@ SQL
   *) echo "Bilinmeyen komut: $mode"; exit 2 ;;
 esac
 run -At -c "SELECT 'bekleyen_hesap=' || count(*) FROM ops_rollback_role_hold" -c "SELECT 'sube_personeli=' || count(*) FROM app_user WHERE role::text = 'BRANCH_STAFF'"
+# Paket 05 (6fc1bc2'ye dönüşten önce sıfır olmalı): eski sürüm bunları göstermez veya farklı işler.
+# Tablo/sütun yoksa (Paket 05 migration'ı uygulanmadı) satır yazılmaz.
+for q in \
+  "SELECT 'onay_bekleyen_gun_sonu=' || count(*) FROM shift WHERE \"salesStatus\" = 'PENDING'" \
+  "SELECT 'teslim_alinmamis_nakit=' || count(*) FROM cash_remittance WHERE status = 'PENDING'" \
+  "SELECT 'onay_bekleyen_sayim_farki=' || count(*) FROM cash_count WHERE \"diffStatus\" = 'PENDING'" \
+  "SELECT 'kendiliginden_onay_acik_musteri=' || count(*) FROM control_setting WHERE \"branchAutoApprove\""; do
+  run -At -c "$q" 2>/dev/null || true
+done

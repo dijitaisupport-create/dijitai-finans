@@ -53,6 +53,9 @@ describe('Gerçek kullanıcı senaryosu (uçtan uca)', () => {
     ok(await y.post('/api/hareketler').send({ type: 'OPENING', idempotencyKey: key(), businessId: biz, branchId: br, date: dayBefore, amount: '500.00', accountId: bCash }));
     // Kendiliğinden onay: masraf ≤ 300, günlük toplam ≤ 400, 200 üstü belge zorunlu
     ok(await y.put(`/api/sube-ayarlari/${br}`).send({ cashAccountId: bCash, autoApproveLimit: '300', dailyAutoLimit: '400', documentRequiredAbove: '200', requireQr: true }), 200);
+    // Pilot varsayılanı kapalıdır; bu senaryo limitli kendiliğinden onayı da sınar
+    expect((await y.get('/api/sube-ayarlari')).body.autoApproveEnabled).toBe(false);
+    ok(await y.put('/api/sube-ayarlari/kendiliginden-onay').send({ enabled: true }), 200);
     ok(await y.put('/api/baglanti-ayarlari').send({ ocrProvider: 'local', ocrUnitCost: 0, ocrMonthlyLimit: null }), 200);
     const email = `zeynep-${t.slug}@senaryo.test`;
     ok(await y.post('/api/kullanicilar').send({ email, name: 'Zeynep (sentetik)', role: 'BRANCH_STAFF', password: PW, scopes: [{ branchId: br }] }));

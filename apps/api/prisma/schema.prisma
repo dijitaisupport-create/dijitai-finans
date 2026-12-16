@@ -425,9 +425,38 @@ model CashCount {
   journalId      String?  @db.Uuid
   createdById    String?  @db.Uuid
   createdAt      DateTime @default(now())
+  /// NONE (fark yok), PENDING (yetkili onayı bekliyor, deftere yazılmadı), APPROVED (onaylandı, deftere yazıldı),
+  /// DISMISSED (onaylanmadı, deftere yazılmadı), LEGACY (eski sürümde anında yazılmış)
+  diffStatus      String    @default("LEGACY")
+  physicalCountId String?   @db.Uuid
+  decidedById     String?   @db.Uuid
+  decidedAt       DateTime?
+  decisionNote    String?
 
   @@unique([tenantId, moneyAccountId, date])
   @@map("cash_count")
+}
+
+/// Fiziksel kasa sayımı: sayıldığı anda yazılır, değiştirilemez ve silinemez (veritabanı tetikleyicisi)
+model PhysicalCount {
+  id             String   @id @default(uuid()) @db.Uuid
+  tenantId       String   @db.Uuid
+  moneyAccountId String   @db.Uuid
+  businessId     String   @db.Uuid
+  branchId       String?  @db.Uuid
+  shiftId        String?  @db.Uuid
+  handoverId     String?  @db.Uuid
+  businessDate   DateTime @db.Date
+  /// OPEN (vardiya açılışı), CLOSE (gün sonu), HANDOVER (devir eden), RECEIVE (devir alan), CENTER (merkez sayımı)
+  kind           String
+  counted        Decimal  @db.Decimal(18, 2)
+  countedById    String   @db.Uuid
+  countedAt      DateTime @default(now())
+
+  @@unique([tenantId, id])
+  @@index([tenantId, shiftId], map: "physical_count_shift_idx")
+  @@index([tenantId, moneyAccountId, businessDate], map: "physical_count_account_date_idx")
+  @@map("physical_count")
 }
 
 model PeriodLock {
@@ -904,6 +933,8 @@ model ControlSetting {
   posUnknownMaxPct Decimal @default(5) @db.Decimal(6, 2)
   /// Sisteme başlangıç tarihi (açılış bakiyeleri bu tarihte); boşsa belirlenmedi
   startDate    DateTime? @db.Date
+  /// Şube masraflarında limitli kendiliğinden onay; kapalıyken her şube masrafı merkez onayına gider (pilot: kapalı)
+  branchAutoApprove Boolean @default(false)
   updatedById  String?  @db.Uuid
   updatedAt    DateTime @default(now())
 

@@ -62,14 +62,18 @@ describe('Belgesiz kasa ve kasa defteri', () => {
     expect(d1.status).toBe(201);
     expect(d1.body).toMatchObject({ posted: 6, created: 6 });
     // beklenen = 500 + 7.500 − 2.950 − 3.000 = 2.050; sayılan 1.990 → fark −60
-    expect(d1.body.count).toMatchObject({ expected: '2050.00', counted: '1990.00', difference: '-60.00' });
-    expect(d1.body.balanceAfter).toBe('1990.00');
+    // Fark yetkili onayına kadar deftere yazılmaz: defter bakiyesi beklenen tutarda kalır
+    expect(d1.body.count).toMatchObject({ expected: '2050.00', counted: '1990.00', difference: '-60.00', diffStatus: 'PENDING', journalId: null });
+    expect(d1.body.balanceAfter).toBe('2050.00');
 
     // Aynı formun tekrar gönderimi: yeni hareket yok, sayım hatası yok
     const d2 = await admin.post('/api/kasa-defteri/gunluk').send(body);
     expect(d2.status).toBe(201);
-    expect(d2.body).toMatchObject({ posted: 6, created: 0, balanceAfter: '1990.00' });
-    expect(await t.db.journal.count({ where: { tenantId: t.tenantId } })).toBe(8); // açılış + 6 + sayım farkı
+    expect(d2.body).toMatchObject({ posted: 6, created: 0, balanceAfter: '2050.00' });
+    expect(await t.db.journal.count({ where: { tenantId: t.tenantId } })).toBe(7); // açılış + 6; fark henüz yok
+    const ap = await admin.post(`/api/mutabakat/kasa-sayim/${d1.body.count.id}/onayla`).send({ note: 'Sayım tekrarlandı, eksik doğru' });
+    expect(ap.status, JSON.stringify(ap.body)).toBe(201);
+    expect(await t.db.journal.count({ where: { tenantId: t.tenantId } })).toBe(8); // + onaylanan sayım farkı
 
     // Belgesiz kasada kayıtlar faturasız; eksik belge listesine düşmez
     const js = await t.db.journal.findMany({ where: { tenantId: t.tenantId, type: { not: 'OPENING' } } });

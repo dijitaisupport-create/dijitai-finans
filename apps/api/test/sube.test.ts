@@ -174,6 +174,15 @@ describe('Vardiya, kasa devri ve teslim doğrulaması', () => {
     expect(await journals(t)).toBe(j0 + 2); // nakit satış + kartlı satış; sayım farkı yok
     expect((await y.post(`/api/sube-gun-sonlari/${c.body.id}/karar`).send({ action: 'post' })).status).toBe(409);
     expect((await b.post('/api/sube/vardiya-kapat').send({ counted: '90' })).body.code).toBe('NO_OPEN_SHIFT');
+
+    // Her kör sayım değiştirilemez fiziksel sayım kaydıdır: açılış 100, devreden 100, devralan 90, gün sonu 90
+    const pcs = await t.db.physicalCount.findMany({ where: { tenantId: t.tenantId, moneyAccountId: cash.id }, orderBy: { countedAt: 'asc' } });
+    expect(pcs.map((p) => `${p.kind}:${p.counted.toFixed(2)}`)).toEqual(['OPEN:100.00', 'HANDOVER:100.00', 'RECEIVE:90.00', 'CLOSE:90.00']);
+    expect(cc.physicalCountId).toBe(pcs[3].id);
+    await expect(t.db.physicalCount.update({ where: { id: pcs[3].id }, data: { counted: '100' } })).rejects.toThrow(/değiştirilemez/);
+    await expect(t.db.physicalCount.delete({ where: { id: pcs[3].id } })).rejects.toThrow(/değiştirilemez/);
+    await expect(t.db.cashCount.update({ where: { id: cc.id }, data: { counted: '100' } })).rejects.toThrow(/değiştirilemez/);
+    await expect(t.db.cashCount.delete({ where: { id: cc.id } })).rejects.toThrow(/silinemez/);
   });
 });
 
@@ -182,6 +191,8 @@ describe('Şube masrafı, merkez onayı ve personel masraf iadesi', () => {
     const { t, y, br, ali, cat } = await setup('sube-masraf');
     const cash = cashOf(t, 'KF-01');
     await y.put(`/api/sube-ayarlari/${br.id}`).send({ cashAccountId: cash.id, autoApproveLimit: '500', dailyAutoLimit: '500', documentRequiredAbove: '100', requireQr: false });
+    // Limitli kendiliğinden onay müşteri ayarıyla açılır (pilot varsayılanı kapalı)
+    expect((await y.put('/api/sube-ayarlari/kendiliginden-onay').send({ enabled: true })).status).toBe(200);
     const a = (await staffLogin(ali.email)).agent;
     const opex = async () => (await t.db.$queryRaw<{ s: string | null }[]>`SELECT sum(amount)::text s FROM journal_line WHERE "tenantId" = ${t.tenantId}::uuid AND kind = 'OPEX'`)[0].s ?? '0';
     const send = (fields: Record<string, string>, file?: Buffer) => {
@@ -256,9 +267,42 @@ describe('Şube masrafı, merkez onayı ve personel masraf iadesi', () => {
     expect(mine.map((x: { status: string }) => x.status).sort()).toEqual(['APPROVED', 'APPROVED', 'APPROVED', 'REJECTED']);
   });
 
+  it('pilot varsayılanı: kendiliğinden onay kapalı, limit içindeki masraf da merkez onayına gider; yalnız yönetici açabilir', async () => {
+    const { t, y, br, ali, cat } = await setup('sube-otoonay');
+    await y.put(`/api/sube-ayarlari/${br.id}`).send({ cashAccountId: cashOf(t, 'KF-01').id, autoApproveLimit: '500', dailyAutoLimit: null, documentRequiredAbove: '1000', requireQr: false });
+    const st = (await y.get('/api/sube-ayarlari')).body;
+    expect(st.autoApproveEnabled).toBe(false);
+    // Şube limiti saklanır (altyapı korunur) ama uygulanmaz
+    expect(st.branches.find((b: { id: string }) => b.id === br.id).setting.autoApproveLimit).toBe('500.00');
+    const a = (await staffLogin(ali.email)).agent;
+    expect((await a.get('/api/sube/durum')).body.limits.autoApproveLimit).toBe('0.00');
+    const j0 = await journals(t);
+    const e = await a.post('/api/sube/masraf').field('idempotencyKey', key()).field('amount', '50').field('categoryId', cat.id).field('description', 'Su').field('paidFrom', 'CASH');
+    expect(e.status).toBe(201);
+    expect(e.body).toMatchObject({ status: 'PENDING', autoApproved: false });
+    expect(e.body.reasons).toContain('Kendiliğinden onay kapalı: her şube masrafı merkez onayına gider');
+    expect(await journals(t)).toBe(j0);
+    // Finans çalışanı, patron ve şube personeli ayarı değiştiremez
+    const f = await login(app, `finans1@${t.slug}.test`);
+    expect((await f.put('/api/sube-ayarlari/kendiliginden-onay').send({ enabled: true })).status).toBe(403);
+    expect((await (await login(app, `patron@${t.slug}.test`)).put('/api/sube-ayarlari/kendiliginden-onay').send({ enabled: true })).status).toBe(403);
+    expect((await a.put('/api/sube-ayarlari/kendiliginden-onay').send({ enabled: true })).status).toBe(403);
+    // Yönetici açınca limit yeniden uygulanır; kapatınca yine her masraf onaya gider
+    expect((await y.put('/api/sube-ayarlari/kendiliginden-onay').send({ enabled: true })).body.autoApproveEnabled).toBe(true);
+    expect((await a.get('/api/sube/durum')).body.limits.autoApproveLimit).toBe('500.00');
+    expect((await a.post('/api/sube/masraf').field('idempotencyKey', key()).field('amount', '60').field('categoryId', cat.id).field('description', 'Su').field('paidFrom', 'CASH')).body.status).toBe('APPROVED');
+    expect((await y.put('/api/sube-ayarlari/kendiliginden-onay').send({ enabled: false })).status).toBe(200);
+    expect((await a.post('/api/sube/masraf').field('idempotencyKey', key()).field('amount', '70').field('categoryId', cat.id).field('description', 'Su').field('paidFrom', 'CASH')).body.status).toBe('PENDING');
+    expect(await t.db.auditLog.count({ where: { tenantId: t.tenantId, action: 'control_setting.branch_auto_approve' } })).toBe(2);
+    // İkinci müşterinin ayarı etkilenmez
+    const s2 = await secondTenant();
+    expect((await (await login(app, `yonetici@${s2.slug}.test`)).get('/api/sube-ayarlari')).body.autoApproveEnabled).toBe(false);
+  });
+
   it('eşzamanlı aynı masraf isteği tek gider oluşturur', async () => {
     const { t, y, br, ali, cat } = await setup('sube-eszaman');
     await y.put(`/api/sube-ayarlari/${br.id}`).send({ cashAccountId: cashOf(t, 'KF-01').id, autoApproveLimit: '500', dailyAutoLimit: null, documentRequiredAbove: '1000', requireQr: false });
+    await y.put('/api/sube-ayarlari/kendiliginden-onay').send({ enabled: true });
     const a = (await staffLogin(ali.email)).agent;
     const k = key();
     const fire = () => a.post('/api/sube/masraf').field('idempotencyKey', k).field('amount', '50').field('categoryId', cat.id).field('description', 'Su').field('paidFrom', 'CASH');

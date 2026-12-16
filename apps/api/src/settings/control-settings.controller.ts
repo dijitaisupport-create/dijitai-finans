@@ -18,8 +18,10 @@ export interface ControlSettings extends PriceSettings {
   posTolerance: number;
   /** Komisyon oranı tanımlı değilken önerilecek en yüksek komisyon (yüzde) */
   posUnknownMaxPct: number;
+  /** Şube masraflarında limitli kendiliğinden onay. Kapalıyken her şube masrafı merkez onayına gider (pilot: kapalı). */
+  branchAutoApprove: boolean;
 }
-export const DEFAULT_CONTROL_SETTINGS: ControlSettings = { ...DEFAULT_PRICE_SETTINGS, digestHour: 9, reminderDays: [7, 3, 1, 0], escalateDays: 3, emailEnabled: false, pushEnabled: false, posTolerance: 1, posUnknownMaxPct: 5 };
+export const DEFAULT_CONTROL_SETTINGS: ControlSettings = { ...DEFAULT_PRICE_SETTINGS, digestHour: 9, reminderDays: [7, 3, 1, 0], escalateDays: 3, emailEnabled: false, pushEnabled: false, posTolerance: 1, posUnknownMaxPct: 5, branchAutoApprove: false };
 
 /** Müşterinin kontrol ayarları; kayıt yoksa varsayılanlar (%15 birim fiyat, %30 toplam, %20 tahmin). */
 export async function controlSettings(tx: Tx): Promise<ControlSettings & { updatedAt: string | null }> {
@@ -37,6 +39,7 @@ export async function controlSettings(tx: Tx): Promise<ControlSettings & { updat
     pushEnabled: r.pushEnabled,
     posTolerance: Number(r.posTolerance),
     posUnknownMaxPct: Number(r.posUnknownMaxPct),
+    branchAutoApprove: r.branchAutoApprove,
     updatedAt: r.updatedAt.toISOString(),
   };
 }
@@ -55,6 +58,7 @@ const SettingsDto = z
     pushEnabled: z.boolean(),
     posTolerance: z.number().min(0).max(10_000).optional(),
     posUnknownMaxPct: z.number().min(0.1).max(20).optional(),
+    branchAutoApprove: z.boolean().optional(),
   })
   .strict();
 
@@ -76,7 +80,7 @@ export class ControlSettingsController {
     const days = [...new Set(d.reminderDays)].sort((a, b) => b - a).join(',');
     return this.db.tx(ctx, async (tx) => {
       const before = await controlSettings(tx);
-      const data = { unitPricePct: d.unitPricePct, totalPct: d.totalPct, estimatePct: d.estimatePct, minEffect: d.minEffect, digestHour: d.digestHour, reminderDays: days, escalateDays: d.escalateDays, emailEnabled: d.emailEnabled, pushEnabled: d.pushEnabled, posTolerance: d.posTolerance ?? before.posTolerance, posUnknownMaxPct: d.posUnknownMaxPct ?? before.posUnknownMaxPct, updatedById: ctx.userId, updatedAt: new Date() };
+      const data = { unitPricePct: d.unitPricePct, totalPct: d.totalPct, estimatePct: d.estimatePct, minEffect: d.minEffect, digestHour: d.digestHour, reminderDays: days, escalateDays: d.escalateDays, emailEnabled: d.emailEnabled, pushEnabled: d.pushEnabled, posTolerance: d.posTolerance ?? before.posTolerance, posUnknownMaxPct: d.posUnknownMaxPct ?? before.posUnknownMaxPct, branchAutoApprove: d.branchAutoApprove ?? before.branchAutoApprove, updatedById: ctx.userId, updatedAt: new Date() };
       await tx.controlSetting.upsert({ where: { tenantId: ctx.tenantId }, create: { tenantId: ctx.tenantId, ...data }, update: data });
       await tx.auditLog.create({ data: { tenantId: ctx.tenantId, userId: ctx.userId, action: 'control_setting.update', entity: 'control_setting', entityId: ctx.tenantId, data: { before: { ...before, updatedAt: undefined }, after: { ...d, reminderDays: days } } } });
       return { ...(await controlSettings(tx)), defaults: DEFAULT_CONTROL_SETTINGS, canEdit: true };

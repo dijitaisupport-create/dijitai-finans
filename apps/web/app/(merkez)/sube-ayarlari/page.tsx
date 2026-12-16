@@ -13,7 +13,7 @@ interface Branch {
   setting: { cashAccountId: string | null; autoApproveLimit: string; dailyAutoLimit: string | null; documentRequiredAbove: string; requireQr: boolean };
   hours: Hours[]; cashAccounts: { id: string; name: string; informal: boolean }[]; staff: number; links: Link[];
 }
-interface View { canEdit: boolean; branches: Branch[] }
+interface View { canEdit: boolean; autoApproveEnabled: boolean; branches: Branch[] }
 const DAYS = ['Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi', 'Pazar'];
 const tl = (v: string | null) => (v === null ? '—' : `${Number(v).toLocaleString('tr-TR', { maximumFractionDigits: 2 })} ₺`);
 const trIn = (v: string) => (Number(v) ? Number(v).toLocaleString('tr-TR', { maximumFractionDigits: 2 }) : '0');
@@ -30,12 +30,22 @@ export default function BranchSettingsPage() {
     await api(`/sube-baglantilari/${l.id}/iptal`, { method: 'POST' });
     await reload();
   };
+  const toggleAuto = useSubmit(async (enabled: boolean) => {
+    await api('/sube-ayarlari/kendiliginden-onay', { method: 'PUT', json: { enabled } });
+    await reload();
+  });
+  const askAuto = async (enabled: boolean) => {
+    const ok = await confirm(enabled
+      ? { title: 'Kendiliğinden onay açılsın mı?', message: 'Şube kasasından ödenen ve şubenin sınırını aşmayan masraflar merkez onayı beklemeden deftere yazılır. Sınırı 0 olan şubelerde her masraf yine onaya gider.', undo: 'Bu sayfadan istediğiniz an yeniden kapatabilirsiniz. Önceden onaylanan masraflar değişmez.', confirmLabel: 'Kendiliğinden onayı aç' }
+      : { title: 'Kendiliğinden onay kapatılsın mı?', message: 'Bundan sonra girilen her şube masrafı merkez onayına gider. Şube sınırları silinmez, yalnız uygulanmaz.', undo: 'Bu sayfadan yeniden açabilirsiniz. Önceden onaylanan masraflar değişmez.', confirmLabel: 'Kendiliğinden onayı kapat' });
+    if (ok) void toggleAuto.run(enabled);
+  };
   return (
     <>
       <PageHeader title="Şube ayarları ve QR giriş" description="Her şubenin kasası, masraf onay limitleri, belge sınırı, çalışma saatleri ve şube personelinin giriş bağlantısı." />
       <ProcedureNote>
         <ul>
-          <li><strong>Kendiliğinden onay sınırı</strong>: şube kasasından ödenen ve bu tutarı aşmayan masraf merkez onayı beklemeden deftere yazılır. 0 ise tüm masraflar onaya gider. Personelin cebinden ödediği masraf her zaman onaya gider.</li>
+          <li><strong>Kendiliğinden onay</strong> ana ayarı kapalıyken (pilot başlangıcı) her şube masrafı merkez onayına gider. Açıkken <strong>kendiliğinden onay sınırı</strong> geçerlidir: şube kasasından ödenen ve bu tutarı aşmayan masraf merkez onayı beklemeden deftere yazılır. 0 ise tüm masraflar onaya gider. Personelin cebinden ödediği masraf her zaman onaya gider.</li>
           <li><strong>Günlük toplam sınırı</strong>: bir günde kendiliğinden onaylanan masrafların toplamı bu tutarı geçince sonrakiler onaya gider.</li>
           <li><strong>Belge sınırı</strong>: bu tutarın üstündeki belgesiz masraf onaya gider ve eksik belge listesine düşer.</li>
           <li><strong>Çalışma saatleri</strong>: geç açılış (30 dk) ve geç gün sonu (60 dk) bu saatlere göre işaretlenir. Gece yarısını geçen kapanışta iş günü açılış günüdür.</li>
@@ -47,13 +57,21 @@ export default function BranchSettingsPage() {
         !data.branches.length ? <EmptyState title="Şube yok" reason="Önce İşletme ve şubeler sayfasından şube ekleyin." /> : (
           <div className="stack">
             {!data.canEdit ? <Alert tone="info" title="Yalnız görüntüleme">Şube ayarlarını merkez yöneticisi değiştirebilir.</Alert> : null}
+            <Card title="Şube masraflarında kendiliğinden onay" subtitle="Tüm işletme ve şubeler için ana ayar">
+              <p style={{ margin: 0 }}>
+                <StatusBadge tone={data.autoApproveEnabled ? 'warning' : 'good'}>{data.autoApproveEnabled ? 'Açık' : 'Kapalı'}</StatusBadge>{' '}
+                {data.autoApproveEnabled ? 'Şube sınırı içindeki kasa masrafları merkez onayı beklemeden deftere yazılır.' : 'Her şube masrafı merkez onayına gider. Şubelerin sınırları saklanır ama uygulanmaz.'}
+              </p>
+              {toggleAuto.error ? <Alert tone="critical" title="Ayar kaydedilemedi">{toggleAuto.error.message}</Alert> : null}
+              {data.canEdit ? <div className="row" style={{ marginTop: 12 }}><Button busy={toggleAuto.busy} onClick={() => void askAuto(!data.autoApproveEnabled)}>{data.autoApproveEnabled ? 'Kendiliğinden onayı kapat' : 'Kendiliğinden onayı aç'}</Button></div> : null}
+            </Card>
             {data.branches.map((b) => {
               const cash = b.cashAccounts.find((a) => a.id === b.setting.cashAccountId) ?? (b.cashAccounts.length === 1 ? b.cashAccounts[0] : null);
               return (
                 <Card key={b.id} title={b.name} subtitle={`${b.code} · ${b.staff} şube personeli hesabı`}>
                   <dl className="dj-dl">
                     <dt>Şube kasası</dt><dd>{cash ? cash.name : <StatusBadge tone="warning">Seçilmedi</StatusBadge>}{!b.setting.cashAccountId && cash ? <span className="dj-small muted"> (tek kasa)</span> : null}</dd>
-                    <dt>Kendiliğinden onay</dt><dd>{Number(b.setting.autoApproveLimit) > 0 ? `${tl(b.setting.autoApproveLimit)}'ye kadar` : 'Kapalı (hepsi onaya)'}{b.setting.dailyAutoLimit ? ` · günde en çok ${tl(b.setting.dailyAutoLimit)}` : ''}</dd>
+                    <dt>Kendiliğinden onay</dt><dd>{!data.autoApproveEnabled ? <>Ana ayar kapalı: hepsi onaya{Number(b.setting.autoApproveLimit) > 0 ? <span className="dj-small muted"> (saklanan sınır {tl(b.setting.autoApproveLimit)})</span> : null}</> : Number(b.setting.autoApproveLimit) > 0 ? `${tl(b.setting.autoApproveLimit)}'ye kadar` : 'Kapalı (hepsi onaya)'}{data.autoApproveEnabled && b.setting.dailyAutoLimit ? ` · günde en çok ${tl(b.setting.dailyAutoLimit)}` : ''}</dd>
                     <dt>Belge sınırı</dt><dd>{Number(b.setting.documentRequiredAbove) > 0 ? `${tl(b.setting.documentRequiredAbove)} üstü` : 'Her masrafa belge'}</dd>
                     <dt>Çalışma saatleri</dt><dd>{b.hours.length ? hoursText(b.hours) : <span className="muted">Tanımlı değil (geç açılış izlenmez)</span>}</dd>
                     <dt>Giriş</dt><dd>{b.setting.requireQr ? 'Yalnız QR bağlantısıyla' : 'QR veya genel giriş'}</dd>

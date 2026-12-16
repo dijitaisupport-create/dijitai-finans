@@ -87,4 +87,10 @@ describe('Şube masrafı onay kararı', () => {
     expect(approvalDecision({ ...base, duplicateSuspect: true }).auto).toBe(false);
     expect(approvalDecision({ ...base, autoApproveLimit: '0' }).reasons).toEqual(['Bu şubede her masraf merkez onayı ister']);
   });
+  it('müşteri ayarında kendiliğinden onay kapalıysa limit içindeki masraf da merkez onayına gider', () => {
+    const d = approvalDecision({ ...base, autoApproveEnabled: false });
+    expect(d.auto).toBe(false);
+    expect(d.reasons).toEqual(['Kendiliğinden onay kapalı: her şube masrafı merkez onayına gider']);
+    expect(approvalDecision({ ...base, autoApproveEnabled: true }).auto).toBe(true);
+  });
 });

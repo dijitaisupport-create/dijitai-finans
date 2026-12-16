@@ -35,7 +35,10 @@ describe('Kasa defteri: aralık, karşılaştırma, detay', () => {
     // Önceki dönem (3–9 Aralık): 2.000 gelir, elektrik 300
     expect((await day('2026-12-05', '2000', [{ c: 'Elektrik', a: '300' }])).status).toBe(201);
     // Seçilen dönem (10–16 Aralık): 5.000 gelir, elektrik 500, temizlik 100; sayım 5.050 (beklenen 1000+2000−300+5000−600 = 7.100 → fark −2.050 değil, sayım bu gün)
-    expect((await day('2026-12-12', '5000', [{ c: 'Elektrik', a: '500' }, { c: 'Temizlik', a: '100' }], '7000')).status).toBe(201);
+    const d12 = await day('2026-12-12', '5000', [{ c: 'Elektrik', a: '500' }, { c: 'Temizlik', a: '100' }], '7000');
+    expect(d12.status).toBe(201);
+    // Fark yetkili onayıyla sayım gününe yazılır (onay sonradan verilse de kayıt 12 Aralık'a aittir)
+    expect((await admin.post(`/api/mutabakat/kasa-sayim/${d12.body.count.id}/onayla`).send({ note: 'Eksik doğrulandı' })).status).toBe(201);
 
     const q = `/api/kasa-defteri?accountId=${kasa}&from=2026-12-10&to=2026-12-16&today=2026-12-16`;
     const b = (await admin.get(q)).body;

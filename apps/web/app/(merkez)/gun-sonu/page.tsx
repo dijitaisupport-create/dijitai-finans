@@ -66,7 +66,7 @@ export default function DayEndPage() {
       <PageHeader title="Gün sonu" description="Seçilen gün için kasa sayımı, bankaya geçmemiş kart satışları ve banka ekstresi tek ekranda. Her şube kendi kartında kapanır." />
       <ProcedureNote>
         <ol>
-          <li>Her şubede kasayı sayın ve sayılan tutarı <strong>Kasayı say</strong> ile girin. Beklenen tutar sunucuda hesaplanır, fark kayda alınır ve incelemeye düşer.</li>
+          <li>Her şubede kasayı sayın ve sayılan tutarı <strong>Kasayı say</strong> ile girin. Beklenen tutar sunucuda hesaplanır, fark kayda alınır ve yetkili onayına kadar deftere yazılmaz (Kontrol ve mutabakat).</li>
           <li>Bankaya geçen kart tutarlarını <strong>Banka geçişini kaydet</strong> ile girin. Komisyon bir kez gider yazılır, ikinci satış oluşmaz.</li>
           <li>Banka ekstresi gelmediyse <Link href="/aktarim">Veri aktarımı</Link> ekranından yükleyin.</li>
           <li>Kasası sayılmış ve gecikmiş POS kalmamış şube kartı <strong>Gün kapandı</strong> olarak görünür.</li>
@@ -113,7 +113,7 @@ export default function DayEndPage() {
                           <>
                             <Figures rows={[['Gün başı', a.opening], ['Giren', a.inflow], ['Çıkan', a.outflow], ['Beklenen', a.expected ?? a.closing, true]]} />
                             {a.count ? (
-                              <p className="dj-dayend-note">Sayılan <strong><Money value={a.count.counted} /></strong> · Fark <strong><Money value={a.count.difference} sign /></strong>{a.count.difference !== '0.00' ? <> · <Link href="/mutabakat">İncelemede</Link></> : null}</p>
+                              <p className="dj-dayend-note">Sayılan <strong><Money value={a.count.counted} /></strong> · Fark <strong><Money value={a.count.difference} sign /></strong>{a.count.difference !== '0.00' ? <> · <Link href="/mutabakat">Onay durumunu gör</Link></> : null}</p>
                             ) : (
                               <Button size="sm" variant={a.status === 'MISSING' ? 'primary' : 'secondary'} onClick={() => open('count', a)}>Kasayı say</Button>
                             )}

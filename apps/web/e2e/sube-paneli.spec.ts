@@ -29,6 +29,8 @@ async function prepare(req: APIRequestContext) {
   const b = s.branches.find((x: { name: string }) => x.name === BRANCH);
   expect(b, `${BRANCH} şubesi sentetik veride olmalı`).toBeTruthy();
   expect((await req.put(`/api/sube-ayarlari/${b.id}`, { data: { cashAccountId: b.cashAccounts[0].id, autoApproveLimit: '300', dailyAutoLimit: null, documentRequiredAbove: '1000', requireQr: true } })).ok()).toBeTruthy();
+  // Pilot varsayılanı kapalıdır; bu akış limitli kendiliğinden onayı da sınar
+  expect((await req.put('/api/sube-ayarlari/kendiliginden-onay', { data: { enabled: true } })).ok()).toBeTruthy();
   for (const [who, name] of [['e2e-kasa1', 'Deniz Kasa'], ['e2e-kasa2', 'Ece Vardiya']]) {
     const r = await req.post('/api/kullanicilar', { data: { email: `${who}@${SLUG}.test`, name, role: 'BRANCH_STAFF', password: PW, permissions: [], scopes: [{ branchId: b.id }] } });
     expect([201, 409]).toContain(r.status());
@@ -183,6 +185,8 @@ test('şube paneli: QR giriş, vardiya, masraf, kasa devri, gün sonu ve merkez 
   await expect(page.locator('tr', { hasText: BRANCH }).getByText('Z raporu').first()).toBeVisible();
   await page.goto('/sube-ayarlari');
   await expect(page.getByRole('heading', { name: BRANCH })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Şube masraflarında kendiliğinden onay' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Kendiliğinden onayı kapat' })).toBeVisible();
   await noHorizontalOverflow(page);
   await shots('sube-ayarlari', page);
 });

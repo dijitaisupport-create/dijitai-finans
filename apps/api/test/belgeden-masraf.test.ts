@@ -37,6 +37,7 @@ async function setup(label: string, ocr = true) {
   const cash = t.accounts.find((a) => a.branchId === br.id && a.kind === 'CASH' && !a.informal)!;
   // Limit 500, belge sınırı 0: elle girilen 120 TL'lik belgeli masraf kendiliğinden onaylanırdı
   await y.put(`/api/sube-ayarlari/${br.id}`).send({ cashAccountId: cash.id, autoApproveLimit: '500', dailyAutoLimit: null, documentRequiredAbove: '0', requireQr: false });
+  await y.put('/api/sube-ayarlari/kendiliginden-onay').send({ enabled: true });
   if (ocr) await y.put('/api/baglanti-ayarlari').send({ ocrProvider: 'local', ocrUnitCost: 0, ocrMonthlyLimit: null });
   const email = `ali-${t.slug}@sube.test`;
   expect((await y.post('/api/kullanicilar').send({ email, name: 'Ali (sentetik)', role: 'BRANCH_STAFF', password: PW, scopes: [{ branchId: br.id }] })).status).toBe(201);

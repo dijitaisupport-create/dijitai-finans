@@ -123,6 +123,10 @@ export class DataHealthService {
     const pendingExp = await tx.$queryRaw<{ branchId: string; n: bigint; s: string }[]>`SELECT "branchId", COUNT(*) n, SUM(amount)::text s FROM branch_expense WHERE status = 'PENDING' AND "businessId" = ANY(${ids}::uuid[]) GROUP BY 1`;
     const drafts = await tx.$queryRaw<{ branchId: string; n: bigint }[]>`SELECT "branchId", COUNT(*) n FROM expense_draft WHERE status IN ('READY', 'MANUAL', 'READING') AND "businessId" = ANY(${ids}::uuid[]) GROUP BY 1`;
     const pendingDays = await tx.$queryRaw<{ branchId: string; n: bigint }[]>`SELECT "branchId", COUNT(*) n FROM shift WHERE "salesStatus" = 'PENDING' AND "businessId" = ANY(${ids}::uuid[]) GROUP BY 1`;
+    // Onay bekleyen kasa sayım farkı: deftere yazılmadı, sonuç kesin değil
+    const pendingCounts = await tx.$queryRaw<{ businessId: string; branchId: string | null; n: bigint; s: string }[]>`
+      SELECT a."businessId", a."branchId", COUNT(*) n, SUM(c.difference)::text s FROM cash_count c JOIN money_account a ON a.id = c."moneyAccountId"
+      WHERE c."diffStatus" = 'PENDING' AND a."businessId" = ANY(${ids}::uuid[]) GROUP BY 1, 2`;
     const pendingRemit = await tx.$queryRaw<{ branchId: string; n: bigint }[]>`SELECT "branchId", COUNT(*) n FROM cash_remittance WHERE status = 'PENDING' AND "businessId" = ANY(${ids}::uuid[]) GROUP BY 1`;
     const reviews = await tx.$queryRaw<{ businessId: string | null; branchId: string | null; n: bigint }[]>`SELECT "businessId", "branchId", COUNT(*) n FROM review_item WHERE status = 'OPEN' GROUP BY 1, 2`;
 
@@ -157,10 +161,12 @@ export class DataHealthService {
       const pen = Number(pe?.n ?? 0);
       const pd = Number(pendingDays.find((x) => x.branchId === b.id)?.n ?? 0);
       const prm = Number(pendingRemit.find((x) => x.branchId === b.id)?.n ?? 0);
+      const pcd = pendingCounts.find((x) => x.branchId === b.id);
+      const pc = Number(pcd?.n ?? 0);
       // Sonucu etkileyen: onay bekleyen masraf (gidere yazılmadı) ve onay bekleyen gün sonu satışı (gelire yazılmadı)
-      const hard = [pen ? `${pen} şube masrafı onay bekliyor (${core.formatTRY(pe!.s)}); onaylanana kadar gidere yazılmaz` : '', pd ? `${pd} gün sonu satışı onay bekliyor; onaylanana kadar gelire yazılmaz` : ''].filter(Boolean);
+      const hard = [pen ? `${pen} şube masrafı onay bekliyor (${core.formatTRY(pe!.s)}); onaylanana kadar gidere yazılmaz` : '', pd ? `${pd} gün sonu satışı onay bekliyor; onaylanana kadar gelire yazılmaz` : '', pc ? `${pc} kasa sayım farkı (${core.formatTRY(pcd!.s)}) yetkili onayı bekliyor; onaylanana kadar deftere yazılmaz` : ''].filter(Boolean);
       const soft = [dr ? `${dr} masraf taslağı gönderilmedi` : '', prm ? `${prm} merkeze nakit gönderimi teslim alınmadı` : '', rv ? `${rv} inceleme açık` : ''].filter(Boolean);
-      if (hard.length) checks.push(ck('APPROVALS', 'missing', [...hard, ...soft].join(', '), pen + pd, true, '/sube-onaylari'));
+      if (hard.length) checks.push(ck('APPROVALS', 'missing', [...hard, ...soft].join(', '), pen + pd + pc, true, pc && !pen && !pd ? '/mutabakat' : '/sube-onaylari'));
       else if (soft.length) checks.push(ck('APPROVALS', 'warning', soft.join(', '), dr + prm + rv, false, '/sube-onaylari'));
       else checks.push(ck('APPROVALS', 'ok', 'Bekleyen onay yok', 0, true));
       return { id: b.id, name: b.name, businessId: b.businessId, checks, provisional: checks.some((c) => c.affectsResult), issues: checks.filter((c) => c.state === 'missing' || c.state === 'warning').length };
@@ -226,7 +232,8 @@ export class DataHealthService {
       const hasCogs = Number(cogs.find((x) => x.businessId === b.id)?.n ?? 0) > 0;
       checks.push(!revenue ? ck('STOCK_COST', 'na', 'Dönemde satış yok', null, true) : cost?.coveredThrough && fmtDate(cost.coveredThrough)! >= r.to ? ck('STOCK_COST', 'ok', 'Maliyet kaynağı dönem sonunu kapsıyor', 0, true) : hasCogs ? ck('STOCK_COST', 'warning', 'Maliyet kaydı var ama maliyet kaynağı dönem sonunu kapsamıyor', null, true, '/kaynak') : ck('STOCK_COST', 'missing', 'Satış var, satılan mal maliyeti kaydı yok', null, true, '/kaynak'));
       const bizReviews = Number(reviews.find((x) => x.businessId === b.id && x.branchId === null)?.n ?? 0);
-      checks.push(agg('APPROVALS', bizReviews ? ck('APPROVALS', 'warning', `${bizReviews} merkez incelemesi açık`, bizReviews, false, '/mutabakat') : undefined));
+      const cc = pendingCounts.find((x) => x.businessId === b.id && x.branchId === null);
+      checks.push(agg('APPROVALS', cc ? ck('APPROVALS', 'missing', `${cc.n} merkez kasa sayım farkı (${core.formatTRY(cc.s)}) yetkili onayı bekliyor; onaylanana kadar deftere yazılmaz`, Number(cc.n), true, '/mutabakat') : bizReviews ? ck('APPROVALS', 'warning', `${bizReviews} merkez incelemesi açık`, bizReviews, false, '/mutabakat') : undefined));
       return { id: b.id, name: b.name, shortName: b.shortName, checks, branches: brs.map(({ businessId: _b, ...x }) => x), provisional: checks.some((c) => c.affectsResult), issues: checks.filter((c) => c.state === 'missing' || c.state === 'warning').length };
     });
     const gaps = businesses.flatMap((b) => b.checks.filter((c) => c.affectsResult).map((c) => `${b.shortName}: ${c.label.toLocaleLowerCase('tr-TR')}`));

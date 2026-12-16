@@ -4,7 +4,7 @@ import * as core from '@dijitai-finans/core';
 import { PrismaService, Tx } from '../common/prisma.service';
 import { DomainError } from '../common/errors';
 import { dateOf, fmtDate, isoDate, uuid } from '../common/validate';
-import { Auth, CenterStaff } from '../auth/decorators';
+import { Auth, CenterStaff, RequirePermission } from '../auth/decorators';
 import { AuthContext, canSeeBusiness, canSeeInformal, inScope, scopeFilter } from '../auth/context';
 import { loanPlans } from '../loans/loans.controller';
 import { leaseAccruals } from '../leases/leases.controller';
@@ -17,25 +17,50 @@ const CountDto = z.object({
   counted: z.union([z.string(), z.number()]).transform((v) => String(v)).refine((v) => /^\d{1,15}(\.\d{1,2})?$/.test(v), 'Sayım tutarı geçersiz'),
 });
 
-/** Beklenen kasa = sayım günü sonu defter bakiyesi. Fark ayrıca kayda alınır ve incelemeye düşer. */
-export async function recordCashCount(tx: Tx, ctx: AuthContext, ledger: LedgerService, accountId: string, date: string, counted: string) {
+/**
+ * Onay bekleyen sayım farkları defterde yoktur. Sonraki sayımın beklenen tutarı, aynı fark ikinci kez
+ * görünmesin diye defter bakiyesine bu farklar eklenerek bulunur.
+ */
+export async function pendingCountDiff(tx: Tx, accountId: string, beforeDate: string) {
+  const r = await tx.$queryRaw<{ s: string | null }[]>`
+    SELECT sum(difference)::text s FROM cash_count WHERE "moneyAccountId" = ${accountId}::uuid AND "diffStatus" = 'PENDING' AND date < ${beforeDate}::date`;
+  return core.money(r[0]?.s ?? '0');
+}
+
+/** Kasada beklenen nakit: gün sonu defter bakiyesi + o günden önceki onay bekleyen sayım farkları */
+export async function expectedCash(tx: Tx, accountId: string, date: string) {
+  return core.money(await accountBalance(tx, accountId, date)).plus(await pendingCountDiff(tx, accountId, date)).toFixed(2);
+}
+
+/** Fiziksel sayım kaydı: sayıldığı anda yazılır; veritabanı değiştirilmesine ve silinmesine izin vermez */
+export async function recordPhysicalCount(tx: Tx, ctx: AuthContext, p: { moneyAccountId: string; businessId: string; branchId: string | null; businessDate: string; kind: 'OPEN' | 'CLOSE' | 'HANDOVER' | 'RECEIVE' | 'CENTER'; counted: string; shiftId?: string | null; handoverId?: string | null }) {
+  return tx.physicalCount.create({
+    data: { tenantId: ctx.tenantId, moneyAccountId: p.moneyAccountId, businessId: p.businessId, branchId: p.branchId, shiftId: p.shiftId ?? null, handoverId: p.handoverId ?? null, businessDate: dateOf(p.businessDate), kind: p.kind, counted: core.money(p.counted).toFixed(2), countedById: ctx.userId },
+  });
+}
+
+/**
+ * Kasa sayımı. Beklenen = sayım günü sonu defter bakiyesi + daha önceki onay bekleyen farklar.
+ * Fark kesin gelir/gider OLUŞTURMAZ: inceleme kuyruğuna düşer ve yalnız "onay" izni olan kişi onaylarsa
+ * sayım tarihine (iş gününe) deftere yazılır.
+ */
+export async function recordCashCount(tx: Tx, ctx: AuthContext, _ledger: LedgerService, accountId: string, date: string, counted: string, opts: { physicalCountId?: string } = {}) {
   const acc = await tx.moneyAccount.findUnique({ where: { id: accountId } });
   if (!acc || acc.kind !== 'CASH') throw new DomainError('Kasa hesabı seçin', 'ACCOUNT_KIND');
   if (!inScope(ctx.scope, acc.businessId, acc.branchId)) throw new DomainError('Kapsam dışı', 'OUT_OF_SCOPE', 403);
   if (acc.informal && !canSeeInformal(ctx)) throw new DomainError('Belgesiz kasa sayımı "Belgesiz kasalar" izni gerektirir', 'PERMISSION_REQUIRED', 403);
   const prev = await tx.cashCount.findUnique({ where: { tenantId_moneyAccountId_date: { tenantId: ctx.tenantId, moneyAccountId: acc.id, date: dateOf(date) } } });
   if (prev) throw new DomainError('Bu kasa için bu tarihte sayım zaten girilmiş', 'DUPLICATE', 409);
-  const expected = await accountBalance(tx, acc.id, date);
+  const expected = await expectedCash(tx, acc.id, date);
   const r = core.cashCountDifference({ businessId: acc.businessId, branchId: acc.branchId, date, cashKey: acc.id, expected, counted });
-  let journalId: string | null = null;
+  const physicalCountId = opts.physicalCountId ?? (await recordPhysicalCount(tx, ctx, { moneyAccountId: acc.id, businessId: acc.businessId, branchId: acc.branchId, businessDate: date, kind: 'CENTER', counted })).id;
+  const cc = await tx.cashCount.create({ data: { tenantId: ctx.tenantId, moneyAccountId: acc.id, date: dateOf(date), expected, counted, difference: r.difference, journalId: null, createdById: ctx.userId, diffStatus: r.journal ? 'PENDING' : 'NONE', physicalCountId } });
   if (r.journal) {
-    journalId = (await ledger.post(tx, ctx, r.journal, { idempotencyKey: `cashcount:${acc.id}:${date}`, memo: `Kasa sayım farkı (beklenen ${expected}, sayılan ${core.money(counted).toFixed(2)})` })).id;
     await tx.reviewItem.create({
-      data: { tenantId: ctx.tenantId, businessId: acc.businessId, branchId: acc.branchId, kind: 'CASH_COUNT_DIFF', title: `${acc.name}: sayım farkı ${r.difference}`, amount: r.difference, refType: 'journal', refId: journalId },
+      data: { tenantId: ctx.tenantId, businessId: acc.businessId, branchId: acc.branchId, kind: 'CASH_COUNT_DIFF', title: `${acc.name}: ${date} sayım farkı ${r.difference} (onay bekliyor)`, amount: r.difference, refType: 'cash_count', refId: cc.id },
     });
   }
-  const cc = await tx.cashCount.create({ data: { tenantId: ctx.tenantId, moneyAccountId: acc.id, date: dateOf(date), expected, counted, difference: r.difference, journalId, createdById: ctx.userId } });
-  return { id: cc.id, expected, counted: core.money(counted).toFixed(2), difference: r.difference, journalId };
+  return { id: cc.id, expected, counted: core.money(counted).toFixed(2), difference: r.difference, journalId: null as string | null, diffStatus: cc.diffStatus };
 }
 
 /** Gün sonu kasa sayımı, POS kontrolü ve inceleme kuyruğu */
@@ -65,8 +90,64 @@ export class ReconciliationController {
       return list
         .map((c) => ({ c, a: accs.find((a) => a.id === c.moneyAccountId)! }))
         .filter(({ a }) => inScope(ctx.scope, a.businessId, a.branchId))
-        .map(({ c, a }) => ({ id: c.id, account: a.name, businessId: a.businessId, date: fmtDate(c.date), expected: c.expected.toFixed(2), counted: c.counted.toFixed(2), difference: c.difference.toFixed(2), journalId: c.journalId }));
+        .map(({ c, a }) => ({ id: c.id, account: a.name, businessId: a.businessId, date: fmtDate(c.date), expected: c.expected.toFixed(2), counted: c.counted.toFixed(2), difference: c.difference.toFixed(2), journalId: c.journalId, diffStatus: c.diffStatus, decisionNote: c.decisionNote }));
     });
+  }
+
+  /**
+   * Kasa sayım farkını onayla: fark sayımın iş gününe (sayım tarihine) kasa ile "Kasa sayım farkı" gideri
+   * arasında deftere yazılır. Onay ertesi gün verilse de kayıt sayım gününe aittir.
+   */
+  @CenterStaff()
+  @RequirePermission('approve')
+  @Post('kasa-sayim/:id/onayla')
+  approveDiff(@Auth() ctx: AuthContext, @Param('id') id: string, @Body() body: unknown) {
+    uuid.parse(id);
+    const dto = z.object({ note: z.string().trim().min(5, 'Onay gerekçesi en az 5 karakter').max(500) }).parse(body);
+    return this.db.tx(ctx, async (tx) => {
+      const c = await this.lockCount(tx, ctx, id);
+      const acc = (await tx.moneyAccount.findUnique({ where: { id: c.moneyAccountId } }))!;
+      const date = fmtDate(c.date)!;
+      const r = core.cashCountDifference({ businessId: acc.businessId, branchId: acc.branchId, date, cashKey: acc.id, expected: c.expected.toFixed(2), counted: c.counted.toFixed(2) });
+      const j = await this.ledger.post(tx, ctx, r.journal!, { idempotencyKey: `cashcount:${acc.id}:${date}`, memo: `Kasa sayım farkı (beklenen ${c.expected.toFixed(2)}, sayılan ${c.counted.toFixed(2)}). Onay: ${dto.note}` });
+      await tx.cashCount.update({ where: { id }, data: { diffStatus: 'APPROVED', journalId: j.id, decidedById: ctx.userId, decidedAt: new Date(), decisionNote: dto.note } });
+      await this.closeReview(tx, id, `Fark onaylandı ve deftere yazıldı: ${dto.note}`);
+      await tx.auditLog.create({ data: { tenantId: ctx.tenantId, userId: ctx.userId, action: 'cash_count.approve_difference', entity: 'cash_count', entityId: id, data: { journalId: j.id, difference: c.difference.toFixed(2), note: dto.note } } });
+      return { id, diffStatus: 'APPROVED', journalId: j.id };
+    });
+  }
+
+  /** Farkı onaylama: deftere hiçbir şey yazılmaz (ör. sayım hatası, para bulundu). Gerekçe zorunlu; sayım satırı korunur. */
+  @CenterStaff()
+  @RequirePermission('approve')
+  @Post('kasa-sayim/:id/reddet')
+  dismissDiff(@Auth() ctx: AuthContext, @Param('id') id: string, @Body() body: unknown) {
+    uuid.parse(id);
+    const dto = z.object({ note: z.string().trim().min(5, 'Gerekçe en az 5 karakter').max(500) }).parse(body);
+    return this.db.tx(ctx, async (tx) => {
+      const c = await this.lockCount(tx, ctx, id);
+      // Sonraki sayım bu günden önce girildiyse, onun beklenen tutarı bu farkı varsaymıştı; reddetmek sonraki farkı bozar
+      const later = await tx.cashCount.findFirst({ where: { moneyAccountId: c.moneyAccountId, date: { gt: c.date } }, select: { date: true } });
+      if (later) throw new DomainError(`Bu kasada ${fmtDate(later.date)} tarihli daha yeni bir sayım var; bu fark artık yalnız onaylanabilir veya düzeltme kaydıyla ele alınır`, 'LATER_COUNT_EXISTS', 409);
+      await tx.cashCount.update({ where: { id }, data: { diffStatus: 'DISMISSED', decidedById: ctx.userId, decidedAt: new Date(), decisionNote: dto.note } });
+      await this.closeReview(tx, id, `Fark onaylanmadı, deftere yazılmadı: ${dto.note}`);
+      await tx.auditLog.create({ data: { tenantId: ctx.tenantId, userId: ctx.userId, action: 'cash_count.dismiss_difference', entity: 'cash_count', entityId: id, data: { difference: c.difference.toFixed(2), note: dto.note } } });
+      return { id, diffStatus: 'DISMISSED' };
+    });
+  }
+
+  private async lockCount(tx: Tx, ctx: AuthContext, id: string) {
+    await tx.$queryRaw`SELECT id FROM cash_count WHERE id = ${id}::uuid FOR UPDATE`;
+    const c = await tx.cashCount.findUnique({ where: { id } });
+    const acc = c ? await tx.moneyAccount.findUnique({ where: { id: c.moneyAccountId } }) : null;
+    if (!c || !acc || !inScope(ctx.scope, acc.businessId, acc.branchId)) throw new NotFoundException({ message: 'Sayım bulunamadı', code: 'NOT_FOUND' });
+    if (acc.informal && !canSeeInformal(ctx)) throw new DomainError('Belgesiz kasa sayımı "Belgesiz kasalar" izni gerektirir', 'PERMISSION_REQUIRED', 403);
+    if (c.diffStatus !== 'PENDING') throw new DomainError('Bu sayım farkı zaten sonuçlandı', 'ALREADY_DECIDED', 409);
+    return c;
+  }
+
+  private async closeReview(tx: Tx, countId: string, resolution: string) {
+    await tx.reviewItem.updateMany({ where: { refType: 'cash_count', refId: countId, status: 'OPEN' }, data: { status: 'RESOLVED', resolution, resolvedAt: new Date() } });
   }
 
   /** İnceleme kuyruğu + anlık kontroller (bekleyen POS yaşı, grup içi fark, eksik kaynak) */
@@ -168,6 +249,7 @@ export class ReconciliationController {
       const item = await tx.reviewItem.findUnique({ where: { id } });
       if (!item || (item.businessId && !inScope(ctx.scope, item.businessId, item.branchId))) throw new NotFoundException({ message: 'Kayıt bulunamadı', code: 'NOT_FOUND' });
       if (item.kind === 'INTERCO_UNVERIFIED') throw new DomainError('Grup içi transfer, transfer doğrulamasıyla kapanır', 'USE_TRANSFER_VERIFY');
+      if (item.kind === 'CASH_COUNT_DIFF' && item.refType === 'cash_count') throw new DomainError('Kasa sayım farkı onay veya reddetme ile kapanır', 'USE_COUNT_DECISION');
       await tx.reviewItem.update({ where: { id }, data: { status: 'RESOLVED', resolution: dto.resolution, resolvedAt: new Date() } });
       await tx.auditLog.create({ data: { tenantId: ctx.tenantId, userId: ctx.userId, action: 'review.resolve', entity: 'review_item', entityId: id, data: dto } });
       return { ok: true };

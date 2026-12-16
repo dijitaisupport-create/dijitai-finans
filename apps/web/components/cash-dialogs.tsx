@@ -63,13 +63,13 @@ export function CountDialog({ acc, onClose, onDone, defaultDate }: { acc: Dialog
       {result ? (
         <>
           <Alert tone={result.difference === '0.00' ? 'good' : 'warning'} title={result.difference === '0.00' ? 'Kasa tuttu' : `Sayım farkı: ${tl(result.difference, { sign: true })}`}>
-            Beklenen {tl(result.expected)}, sayılan {tl(result.counted)}. {result.difference !== '0.00' ? 'Fark kayda alındı ve inceleme kuyruğuna eklendi.' : ''}
+            Beklenen {tl(result.expected)}, sayılan {tl(result.counted)}. {result.difference !== '0.00' ? 'Sayım kaydedildi. Fark henüz deftere yazılmadı: Kontrol ve mutabakat sayfasında onay yetkisi olan kişi farkı onaylar veya gerekçeyle reddeder.' : ''}
           </Alert>
           <Button variant="primary" onClick={onClose}>Kapat</Button>
         </>
       ) : (
         <form className="stack" onSubmit={(e) => { e.preventDefault(); void s.run(); }}>
-          <p style={{ margin: 0 }}>Beklenen tutar, sayım günü sonundaki defter bakiyesidir ve sunucuda hesaplanır.</p>
+          <p style={{ margin: 0 }}>Beklenen tutar, sayım günü sonundaki defter bakiyesidir (önceki onay bekleyen farklar dahil) ve sunucuda hesaplanır. Kaydedilen sayım sonradan değiştirilemez.</p>
           <Field label="Sayım tarihi">{(id) => <input id={id} type="date" value={d} onChange={(e) => setD(e.target.value)} />}</Field>
           <Field label="Sayılan nakit">{(id) => <MoneyInput id={id} value={counted} onChange={setCounted} />}</Field>
           {s.error ? <Alert tone="critical" title="Kaydedilemedi">{s.error.message}</Alert> : null}

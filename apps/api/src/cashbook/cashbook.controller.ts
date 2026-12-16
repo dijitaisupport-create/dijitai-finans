@@ -201,10 +201,10 @@ export class CashBookController {
         .sort((a, b) => Number(b.total) - Number(a.total) || Number(b.previous) - Number(a.previous));
 
       // Dönemdeki sayımlar ve fark kayıtları: kasa farkı satırı sayımın kendisine bağlanır
-      const periodCounts = await tx.$queryRaw<{ id: string; moneyAccountId: string; date: Date; expected: Prisma.Decimal; counted: Prisma.Decimal; difference: Prisma.Decimal; journalId: string | null }[]>`
-        SELECT id, "moneyAccountId", date, expected, counted, difference, "journalId" FROM cash_count
+      const periodCounts = await tx.$queryRaw<{ id: string; moneyAccountId: string; date: Date; expected: Prisma.Decimal; counted: Prisma.Decimal; difference: Prisma.Decimal; journalId: string | null; diffStatus: string }[]>`
+        SELECT id, "moneyAccountId", date, expected, counted, difference, "journalId", "diffStatus" FROM cash_count
         WHERE "moneyAccountId" = ANY(${ids}::uuid[]) AND date BETWEEN ${periods.current.from}::date AND ${periods.current.to}::date ORDER BY date DESC, "moneyAccountId" LIMIT 400`;
-      const countsInPeriod = periodCounts.map((c) => ({ id: c.id, accountId: c.moneyAccountId, account: nameOf.get(c.moneyAccountId) ?? '—', date: fmtDate(c.date), expected: c.expected.toFixed(2), counted: c.counted.toFixed(2), difference: c.difference.toFixed(2), journalId: c.journalId }));
+      const countsInPeriod = periodCounts.map((c) => ({ id: c.id, accountId: c.moneyAccountId, account: nameOf.get(c.moneyAccountId) ?? '—', date: fmtDate(c.date), expected: c.expected.toFixed(2), counted: c.counted.toFixed(2), difference: c.difference.toFixed(2), journalId: c.journalId, diffStatus: c.diffStatus }));
       const countJournal = new Map(periodCounts.filter((c) => c.journalId).map((c) => [c.journalId!, c.id]));
 
       const canPayroll = hasPermission(ctx, 'payroll');
@@ -378,7 +378,7 @@ export class CashBookController {
         const prev = await tx.cashCount.findFirst({ where: { moneyAccountId: acc.id, date: new Date(`${dto.date}T00:00:00Z`) } });
         // Aynı formun tekrar gönderimi: sayım zaten girilmişse yeniden denemede hata verme
         if (prev && (replay || !posted.length) && prev.counted.toFixed(2) === core.money(dto.counted).toFixed(2)) {
-          count = { id: prev.id, expected: prev.expected.toFixed(2), counted: prev.counted.toFixed(2), difference: prev.difference.toFixed(2), journalId: prev.journalId };
+          count = { id: prev.id, expected: prev.expected.toFixed(2), counted: prev.counted.toFixed(2), difference: prev.difference.toFixed(2), journalId: prev.journalId, diffStatus: prev.diffStatus };
         } else {
           count = await recordCashCount(tx, ctx, this.ledger, acc.id, dto.date, dto.counted);
         }

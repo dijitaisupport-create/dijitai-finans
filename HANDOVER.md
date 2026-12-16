@@ -1,5 +1,9 @@
 # Devir notu (HANDOVER)
 
+## Paket 05 yayın öncesi kontroller (2026-12-16 20:27 TSİ isteği)
+- Fiziksel sayım değiştirilemez; kasa sayım farkı yetkili onayına kadar deftere yazılmaz (Kontrol ve mutabakat › Son kasa sayımları); kendiliğinden masraf onayı ana ayarı varsayılan kapalı (Ayarlar › Şube ayarları). Ayrıntı FINANCIAL_RULES §4x.
+- Beşinci migration 20261219090000_cash_count_control. Canlıda hatalı kasa farkı kaydı yoktu (finansal tablolar boş).
+
 ## Paket 05 (dal `claude/paket-05-hazirlik`, e29c92a üstüne) — YAYIN YOK
 - İstek 2026-12-16 18:08 TSİ. Canlı 6fc1bc2 korunur; canlı veritabanına kayıt yok; SECRETS_KEY ve yedek sistemi değişmedi; OCR canlıda kapalı.
 - Commitler: 1+7 denetim ve geri dönüş, b11eb54 (2+3 OCR alanları, taslak, kontrollü kuyruk, bellek analizi), 289c762 (4 entegrasyon merkezi), 1b54b06 (5 veri sağlığı), 323ae19 (6 gün sonu satışı + merkeze nakit + senaryo), 8 bildirim merkezi, 9 PWA/rol düzeltmeleri.

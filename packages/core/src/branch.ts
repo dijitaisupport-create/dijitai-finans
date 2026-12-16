@@ -221,7 +221,11 @@ export interface ApprovalInput {
   paidFrom: 'CASH' | 'EMPLOYEE';
   /** Benzer belge bulunduysa kendiliğinden onay yapılmaz */
   duplicateSuspect: boolean;
+  /** Müşteri ayarı: kapalıysa limit ne olursa olsun her şube masrafı merkez onayına gider (verilmezse açık sayılır) */
+  autoApproveEnabled?: boolean;
 }
+
+export const AUTO_APPROVE_OFF_REASON = 'Kendiliğinden onay kapalı: her şube masrafı merkez onayına gider';
 
 export interface ApprovalDecision {
   auto: boolean;
@@ -238,9 +242,10 @@ export function approvalDecision(i: ApprovalInput): ApprovalDecision {
   const limit = new Decimal(i.autoApproveLimit);
   const docLimit = new Decimal(i.documentRequiredAbove);
   const documentMissing = !i.hasDocument && amount.gt(docLimit);
-  if (limit.lte(0)) reasons.push('Bu şubede her masraf merkez onayı ister');
+  if (i.autoApproveEnabled === false) reasons.push(AUTO_APPROVE_OFF_REASON);
+  else if (limit.lte(0)) reasons.push('Bu şubede her masraf merkez onayı ister');
   else if (amount.gt(limit)) reasons.push(`Tutar kendiliğinden onay sınırını (${tlf(limit)}) aşıyor`);
-  if (i.dailyAutoLimit !== null && limit.gt(0) && amount.lte(limit)) {
+  if (i.autoApproveEnabled !== false && i.dailyAutoLimit !== null && limit.gt(0) && amount.lte(limit)) {
     const after = new Decimal(i.autoApprovedToday).plus(amount);
     if (after.gt(i.dailyAutoLimit)) reasons.push(`Günlük kendiliğinden onay toplamı (${tlf(new Decimal(i.dailyAutoLimit))}) aşılıyor`);
   }

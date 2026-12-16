@@ -13,7 +13,14 @@ interface Q {
   checks: { kind: string; title: string; amount: string | null; businessId: string; href?: string }[];
   assignees: { id: string; name: string }[];
 }
-interface Count { id: string; account: string; businessId: string; date: string; expected: string; counted: string; difference: string; journalId: string | null }
+interface Count { id: string; account: string; businessId: string; date: string; expected: string; counted: string; difference: string; journalId: string | null; diffStatus: string; decisionNote: string | null }
+const DIFF_STATUS: Record<string, { label: string; tone: 'good' | 'warning' | 'neutral' | 'critical' }> = {
+  NONE: { label: 'Fark yok', tone: 'good' },
+  PENDING: { label: 'Onay bekliyor', tone: 'warning' },
+  APPROVED: { label: 'Onaylandı, deftere yazıldı', tone: 'neutral' },
+  DISMISSED: { label: 'Onaylanmadı', tone: 'neutral' },
+  LEGACY: { label: 'Deftere yazıldı', tone: 'neutral' },
+};
 interface Lock { businessId: string; month: string; lockedAt: string }
 
 export default function ReconPage() {
@@ -32,6 +39,15 @@ export default function ReconPage() {
     setResolve(null);
     setText('');
     await q.reload();
+  });
+  const canApprove = meta.permissions.includes('approve');
+  const [decide, setDecide] = useState<{ c: Count; action: 'onayla' | 'reddet' } | null>(null);
+  const [note, setNote] = useState('');
+  const dec = useSubmit(async () => {
+    await api(`/mutabakat/kasa-sayim/${decide!.c.id}/${decide!.action}`, { method: 'POST', json: { note } });
+    setDecide(null);
+    setNote('');
+    await Promise.all([counts.reload(), q.reload()]);
   });
   const [lockBiz, setLockBiz] = useState(meta.businesses[0]?.id ?? '');
   const [lockMonth, setLockMonth] = useState('');
@@ -84,7 +100,7 @@ export default function ReconPage() {
                           {q.data!.assignees.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
                         </select>
                       </td>
-                      <td>{i.kind === 'INTERCO_UNVERIFIED' ? <Link href="/transferler">Doğrula →</Link> : <Button size="sm" onClick={() => setResolve(i)}>Çözüldü olarak kapat</Button>}</td>
+                      <td>{i.kind === 'INTERCO_UNVERIFIED' ? <Link href="/transferler">Doğrula →</Link> : i.kind === 'CASH_COUNT_DIFF' && i.refType === 'cash_count' ? <a href="#kasa-sayimlari">Sayımda karar ver ↓</a> : <Button size="sm" onClick={() => setResolve(i)}>Çözüldü olarak kapat</Button>}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -92,17 +108,38 @@ export default function ReconPage() {
             </div>
           ) : null}
         </Card>
-        <div className="grid-2">
-          <Card title="Son kasa sayımları">
-            {counts.data?.length ? (
-              <div className="dj-table-wrap">
-                <table className="dj-table">
-                  <thead><tr><th>Tarih</th><th>Kasa</th><th className="num">Beklenen</th><th className="num">Sayılan</th><th className="num">Fark</th></tr></thead>
-                  <tbody>{counts.data.map((c) => <tr key={c.id}><td>{date(c.date)}</td><td>{c.account}</td><td className="num"><Money value={c.expected} /></td><td className="num"><Money value={c.counted} /></td><td className="num">{c.journalId ? <Link href={`/hareketler/${c.journalId}`}><Money value={c.difference} sign /></Link> : <Money value={c.difference} />}</td></tr>)}</tbody>
-                </table>
-              </div>
-            ) : counts.data ? <EmptyState title="Sayım yok" reason="Banka ve kasa sayfasından gün sonu sayımı girin." /> : <Loading />}
-          </Card>
+        <Card title="Son kasa sayımları" subtitle="Sayım değiştirilemez. Fark, onay yetkisi olan kişi onaylayana kadar deftere yazılmaz; onaylanınca sayım gününe yazılır.">
+          <div id="kasa-sayimlari" />
+          <ErrorState error={counts.error} onRetry={counts.reload} />
+          {counts.data?.length ? (
+            <div className="dj-table-wrap">
+              <table className="dj-table">
+                <thead><tr><th>Tarih</th><th>Kasa</th><th className="num">Beklenen</th><th className="num">Sayılan</th><th className="num">Fark</th><th>Durum</th></tr></thead>
+                <tbody>{counts.data.map((c) => {
+                  const st = DIFF_STATUS[c.diffStatus] ?? DIFF_STATUS.LEGACY;
+                  return (
+                    <tr key={c.id}>
+                      <td>{date(c.date)}</td><td>{c.account}</td>
+                      <td className="num"><Money value={c.expected} /></td><td className="num"><Money value={c.counted} /></td>
+                      <td className="num">{c.journalId ? <Link href={`/hareketler/${c.journalId}`}><Money value={c.difference} sign /></Link> : <Money value={c.difference} sign={c.difference !== '0.00'} />}</td>
+                      <td>
+                        <StatusBadge tone={st.tone}>{st.label}</StatusBadge>
+                        {c.decisionNote ? <div className="dj-small muted">{c.decisionNote}</div> : null}
+                        {c.diffStatus === 'PENDING' && canApprove ? (
+                          <div className="row" style={{ marginTop: 6 }}>
+                            <Button size="sm" onClick={() => { setNote(''); setDecide({ c, action: 'onayla' }); }}>Farkı onayla</Button>
+                            <Button size="sm" onClick={() => { setNote(''); setDecide({ c, action: 'reddet' }); }}>Farkı reddet</Button>
+                          </div>
+                        ) : c.diffStatus === 'PENDING' ? <div className="dj-small muted">Onay yetkisi olan kişi karar verir</div> : null}
+                      </td>
+                    </tr>
+                  );
+                })}</tbody>
+              </table>
+            </div>
+          ) : counts.data ? <EmptyState title="Sayım yok" reason="Banka ve kasa sayfasından gün sonu sayımı girin." /> : <Loading />}
+        </Card>
+        <div>
           <Card title="Dönem kapanışı" subtitle="Kilitli döneme yeni kayıt veya düzeltme girilemez (veritabanında da engellenir).">
             {meta.permissions.includes('period_close') ? (
               <form className="dj-form" onSubmit={(e) => { e.preventDefault(); void askLock(); }}>
@@ -116,6 +153,21 @@ export default function ReconPage() {
           </Card>
         </div>
       </div>
+      <Dialog open={!!decide} onClose={() => setDecide(null)} title={decide?.action === 'onayla' ? 'Sayım farkını onayla' : 'Sayım farkını reddet'}>
+        {decide ? (
+          <div className="stack">
+            <p style={{ margin: 0 }}>{decide.c.account} · {date(decide.c.date)}: beklenen <Money value={decide.c.expected} />, sayılan <Money value={decide.c.counted} />, fark <strong><Money value={decide.c.difference} sign /></strong>.</p>
+            <Alert tone="info" title={decide.action === 'onayla' ? 'Onaylanınca ne olur?' : 'Reddedilince ne olur?'}>
+              {decide.action === 'onayla'
+                ? `Fark ${date(decide.c.date)} tarihine kasa ile “Kasa sayım farkı” gideri arasında deftere yazılır. Kayıt silinmez; gerekirse ters kayıtla düzeltilir.`
+                : 'Deftere hiçbir şey yazılmaz (ör. sayım hatası, para bulundu). Sayım kaydı ve gerekçe saklanır. Kasada gerçekten eksik varsa sonraki sayımda yeniden görünür.'}
+            </Alert>
+            <Field label="Gerekçe" hint="En az 5 karakter. Denetim kaydına yazılır.">{(id) => <textarea id={id} value={note} onChange={(e) => setNote(e.target.value)} />}</Field>
+            {dec.error ? <Alert tone="critical" title="Kaydedilemedi">{dec.error.message}</Alert> : null}
+            <div className="row"><Button variant="primary" busy={dec.busy} disabled={note.trim().length < 5} onClick={() => void dec.run()}>{decide.action === 'onayla' ? 'Farkı onayla' : 'Farkı reddet'}</Button><Button onClick={() => setDecide(null)}>Vazgeç</Button></div>
+          </div>
+        ) : null}
+      </Dialog>
       <Dialog open={!!resolve} onClose={() => setResolve(null)} title="İncelemeyi kapat">
         <p style={{ margin: 0 }}>{resolve?.title}</p>
         <Field label="Çözüm açıklaması" hint="En az 5 karakter. Örn. “Sayım tekrarlandı, fark kasiyer hatası; tutanak alındı.”">{(id) => <textarea id={id} value={text} onChange={(e) => setText(e.target.value)} />}</Field>

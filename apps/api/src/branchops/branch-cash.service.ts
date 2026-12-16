@@ -6,8 +6,7 @@ import { dateOf, fmtDate } from '../common/validate';
 import { AuthContext, inScope } from '../auth/context';
 import { LedgerService } from '../ledger/ledger.service';
 import { TransactionsController } from '../transactions/transactions.controller';
-import { accountBalance } from '../accounts/accounts.controller';
-import { recordCashCount } from '../reconciliation/reconciliation.controller';
+import { expectedCash, recordCashCount } from '../reconciliation/reconciliation.controller';
 import { BranchCtx } from './common';
 
 export const SALES_STATUS_LABEL: Record<string, string> = { NONE: 'Bildirilmedi', PENDING: 'Merkez onayı bekliyor', POSTED: 'Deftere yazıldı', SKIPPED: 'Satış başka kaynaktan girildi' };
@@ -50,7 +49,10 @@ export class BranchCashService {
     if (bl.salesPending || bl.pendingRemit) return null;
     const date = fmtDate(s.businessDate)!;
     const existing = await tx.cashCount.findFirst({ where: { moneyAccountId: s.moneyAccountId, date: s.businessDate } });
-    const id = existing ? existing.id : (await recordCashCount(tx, { ...ctx, permissions: [...ctx.permissions, 'informal_cash'] }, this.ledger, s.moneyAccountId, date, s.closingCount.toFixed(2))).id;
+    // Kapanışta yazılan değiştirilemez fiziksel sayım esas alınır (vardiya satırındaki değer değil)
+    const pc = await tx.physicalCount.findFirst({ where: { shiftId: s.id, kind: 'CLOSE' }, orderBy: { countedAt: 'desc' } });
+    const counted = pc ? pc.counted.toFixed(2) : s.closingCount.toFixed(2);
+    const id = existing ? existing.id : (await recordCashCount(tx, { ...ctx, permissions: [...ctx.permissions, 'informal_cash'] }, this.ledger, s.moneyAccountId, date, counted, pc ? { physicalCountId: pc.id } : {})).id;
     const cc = await tx.cashCount.findUnique({ where: { id } });
     await tx.shift.update({ where: { id: s.id }, data: { countPending: false, cashCountId: id, closingExpected: cc?.expected ?? s.closingExpected } });
     return { id, difference: cc?.difference.toFixed(2) ?? null, recordedBefore: !!existing };
@@ -102,7 +104,7 @@ export class BranchCashService {
       let preview: null | { expectedAfter: string; difference: string } = null;
       if (s.salesStatus === 'PENDING' && s.closingCount && cash) {
         // Satış yazılınca beklenen kasa ve tahmini sayım farkı (karar vermeye yardım; kayıt değildir)
-        const bal = await accountBalance(tx, s.moneyAccountId, date);
+        const bal = await expectedCash(tx, s.moneyAccountId, date);
         const remit = await tx.cashRemittance.aggregate({ where: { fromAccountId: s.moneyAccountId, declaredDate: s.businessDate, status: 'PENDING' }, _sum: { declaredAmount: true } });
         const expectedAfter = core.money(bal).plus(cash).minus(remit._sum.declaredAmount?.toFixed(2) ?? '0').toFixed(2);
         preview = { expectedAfter, difference: core.money(s.closingCount.toFixed(2)).minus(expectedAfter).toFixed(2) };

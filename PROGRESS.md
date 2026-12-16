@@ -349,3 +349,10 @@ Yayın adayı f843ff5 korunuyor; yeni commit'ler aynı dalda (`claude/project-th
 - 9 Rol bazlı UX: şube gün sonu tek formda (Z + kart + sayım), "bugünün gün sonu yapıldı" durumu, merkeze nakit gönder, ana ekrana ekleme önerisi (şube paneli ve Patron Özeti), panelde uzun eksik listeleri kısaltıldı.
 - Testler: core 117/117, API 129/129, e2e 115 geçti + 1 atlandı, lint + tsc temiz. 360/390/1440 görsel kontrol yapıldı (yatay taşma yok).
 - Gerçek kullanıcı testi ve gerçek fiş fotoğrafı doğruluk testi yapılmadı.
+
+## 2026-12-16 — Paket 05 yayın öncesi finansal kontroller (istek 20:27 TSİ)
+- 1 Fiziksel sayım kaydı değiştirilemez (physical_count + tetikleyiciler); 2–4 ertesi gün onayı, teslimsiz/kısmi teslim, ertesi gün satışı testleri (test/kasa-gun-kontrol.test.ts); 5 kasa farkı yalnız yetkili onayıyla deftere (POST /api/mutabakat/kasa-sayim/:id/onayla|reddet, Kontrol ve mutabakat ekranı); 8 kendiliğinden onay ana ayarı (PUT /api/sube-ayarlari/kendiliginden-onay, varsayılan kapalı).
+- 6 Canlı 6fc1bc2 salt okunur incelendi: journal, shift, cash_count, review_item 0 satır; hatalı kayıt yok.
+- 7 Atlanan e2e: kasa-defteri-aralik.spec.ts:44, yalnız masaüstünde atlanan mobil menü testi; kritik değil.
+- Migration: 20261219090000_cash_count_control (ekleyici). Paket 05 toplam 5 migration.
+- Testler: core 118/118, API 133/133 (42 dosya), e2e 117 geçti + 1 atlandı, lint/tsc temiz. Geri dönüş: 6fc1bc2 API paketi yeni şemada 113/113.

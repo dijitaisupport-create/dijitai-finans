@@ -77,3 +77,39 @@ test('gün sonu: POS geçiş penceresi seçilen günle açılır; finans2 yalnı
   const o = await page.request.get('/api/gun-sonu');
   expect(o.status()).toBe(403);
 });
+
+test('kasa sayım farkı onay bekler; yetkili kişi Kontrol ve mutabakat ekranından gerekçeyle onaylar', async ({ page }) => {
+  await login(page, 'yonetici');
+  await page.goto('/gun-sonu');
+  await expect(page.getByText('Sayımı girilmemiş kasa')).toBeVisible();
+  const day = page.getByLabel('Gün', { exact: true });
+  for (let i = 0; i < 30 && !(await page.getByRole('button', { name: 'Kasayı say' }).count()); i++) {
+    const before = await day.inputValue();
+    await page.getByRole('button', { name: 'Önceki gün' }).click();
+    await expect(day).not.toHaveValue(before);
+    await expect(page.getByText('Sayımı girilmemiş kasa')).toBeVisible();
+  }
+  const btn = page.getByRole('button', { name: 'Kasayı say' }).first();
+  const li = btn.locator('xpath=ancestor::li[1]');
+  const account = (await li.locator('.dj-dayend-name').innerText()).trim();
+  const expected = Number((await li.locator('dt:text-is("Beklenen") + dd').innerText()).replace(/[^\d,-]/g, '').replace(',', '.'));
+  await btn.click();
+  const dlg = page.getByRole('dialog');
+  await dlg.getByLabel('Sayılan nakit').fill(String(Math.max(0, expected - 10)).replace('.', ','));
+  await dlg.getByRole('button', { name: 'Sayımı kaydet' }).click();
+  await expect(dlg.getByText(/Sayım farkı/)).toBeVisible();
+  await expect(dlg.getByText(/Fark henüz deftere yazılmadı/)).toBeVisible();
+  await dlg.getByRole('button', { name: 'Kapat', exact: true }).last().click();
+
+  await page.goto('/mutabakat');
+  const row = page.locator('tr', { hasText: 'Onay bekliyor' }).filter({ has: page.getByRole('button', { name: 'Farkı onayla' }) }).first();
+  await expect(row).toBeVisible();
+  await noHorizontalOverflow(page);
+  await shots('mutabakat-sayim-farki', page);
+  await row.getByRole('button', { name: 'Farkı onayla' }).click();
+  await expect(dlg.getByText('Onaylanınca ne olur?')).toBeVisible();
+  await expect(dlg.getByRole('button', { name: 'Farkı onayla' })).toBeDisabled();
+  await dlg.getByLabel('Gerekçe').fill(`E2E sayım tekrarlandı (${account})`);
+  await dlg.getByRole('button', { name: 'Farkı onayla' }).click();
+  await expect(page.locator('tr', { hasText: `E2E sayım tekrarlandı (${account})` }).getByText('Onaylandı, deftere yazıldı')).toBeVisible();
+});

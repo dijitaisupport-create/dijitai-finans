@@ -146,3 +146,10 @@ Kaynak: kullanıcının yüklediği `docs/DIJITAI-KURUMSAL-TASARIM-STANDARDI-V1.
 - **Entegrasyon durumu:** gerçek API çağrısı başarısı kaydı olmadan "Bağlı" yazılmaz; bu sürümde dış çağrı yapılmaz.
 - **Bildirim tercihleri** yalnız dış kanalları sınırlar; uygulama içi her zaman açık. Deneme bildirimi tercihten etkilenmez ve yalnız isteyen kullanıcıya gider.
 - **PWA:** ana ekrana ekleme önerisi yalnız "gösterme" işaretini cihazda saklar; finans verisi çevrimdışı saklanmaz (servis çalışanı fetch dinlemez).
+
+## 2026-12-16 — Paket 05 yayın öncesi finansal kontroller (kullanıcı isteği 20:27 TSİ)
+- Kasa sayımı değiştirilemez fiziksel sayım kaydı olarak saklanır (`physical_count`, tetikleyiciyle UPDATE/DELETE yasak; `cash_count` temel alanları da değiştirilemez).
+- Kasa sayım farkı yetkili ("onay" izni) onayı olmadan deftere yazılmaz; onay farkı sayım gününe yazar, ret hiçbir şey yazmaz. Bekleyen farklar sonraki sayımın beklenen tutarına eklenir (çift sayım yok). Ret, daha yeni sayım varsa yapılamaz.
+- Şube masraflarında kendiliğinden onay müşteri genelinde ana ayarla açılır; pilot varsayılanı kapalı. Şube limitleri ve günlük sınır altyapısı korunur.
+- Canlı 6fc1bc2 salt okunur incelendi: finansal tablolar boş, hatalı kasa farkı kaydı yok; düzeltme gerekmedi.
+- Atlanan e2e (kasa-defteri-aralik.spec.ts:44) yalnız masaüstü projesinde atlanır; mobil üst çubuk menüsü testidir ve mobil projede çalışır. Kritik finansal/yetki testi değildir.

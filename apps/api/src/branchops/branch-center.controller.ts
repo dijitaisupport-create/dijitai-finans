@@ -88,7 +88,24 @@ export class BranchCenterController {
           links: links.map((l) => ({ id: l.id, label: l.label, createdAt: l.createdAt.toISOString(), expiresAt: l.expiresAt?.toISOString() ?? null, revokedAt: l.revokedAt?.toISOString() ?? null, lastUsedAt: l.lastUsedAt?.toISOString() ?? null, useCount: l.useCount, active: !l.revokedAt && (!l.expiresAt || l.expiresAt > new Date()) })),
         });
       }
-      return { canEdit: ctx.role === 'CENTER_ADMIN', branches: out };
+      const control = await tx.controlSetting.findUnique({ where: { tenantId: ctx.tenantId }, select: { branchAutoApprove: true } });
+      return { canEdit: ctx.role === 'CENTER_ADMIN', autoApproveEnabled: control?.branchAutoApprove ?? false, branches: out };
+    });
+  }
+
+  /**
+   * Şube masraflarında kendiliğinden onayın ana anahtarı (müşteri geneli). Kapalıyken şube limitleri saklanır ama
+   * uygulanmaz; her şube masrafı merkez onayına gider. Pilot başlangıçta kapalıdır.
+   */
+  @Roles('CENTER_ADMIN')
+  @Put('sube-ayarlari/kendiliginden-onay')
+  putAutoApprove(@Auth() ctx: AuthContext, @Body() body: unknown) {
+    const d = z.object({ enabled: z.boolean() }).strict().parse(body);
+    return this.db.tx(ctx, async (tx) => {
+      const before = await tx.controlSetting.findUnique({ where: { tenantId: ctx.tenantId }, select: { branchAutoApprove: true } });
+      await tx.controlSetting.upsert({ where: { tenantId: ctx.tenantId }, create: { tenantId: ctx.tenantId, branchAutoApprove: d.enabled, updatedById: ctx.userId }, update: { branchAutoApprove: d.enabled, updatedById: ctx.userId, updatedAt: new Date() } });
+      await tx.auditLog.create({ data: { tenantId: ctx.tenantId, userId: ctx.userId, action: 'control_setting.branch_auto_approve', entity: 'control_setting', entityId: ctx.tenantId, data: { before: before?.branchAutoApprove ?? false, after: d.enabled } } });
+      return { autoApproveEnabled: d.enabled };
     });
   }
 

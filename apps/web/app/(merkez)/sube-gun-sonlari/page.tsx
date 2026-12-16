@@ -119,7 +119,7 @@ function DayForm({ d, activities, onDone }: { d: Day; activities: { id: string; 
       method: 'POST',
       json: { action, ...(action === 'post' ? { activityId: activityId || null, ...(zv !== d.zReportTotal ? { zReportTotal: zv } : {}), ...(cv !== d.cardTotal ? { cardTotal: cv } : {}), ...(d.existingSales ? { allowExisting } : {}) } : {}), ...(note.trim() ? { note: note.trim() } : {}) },
     });
-    const countText = r.count ? (Number(r.count.difference) === 0 ? 'Kasa sayımı kaydedildi, fark yok.' : `Kasa sayımı kaydedildi, fark ${r.count.difference} TL incelemeye düştü.`) : r.countWaiting ? 'Kasa sayımı, merkeze gönderilen nakit teslim alınınca kaydedilecek.' : undefined;
+    const countText = r.count ? (Number(r.count.difference) === 0 ? 'Kasa sayımı kaydedildi, fark yok.' : `Kasa sayımı kaydedildi, fark ${r.count.difference} TL. Fark Kontrol ve mutabakat sayfasında onaylanana kadar deftere yazılmaz.`) : r.countWaiting ? 'Kasa sayımı, merkeze gönderilen nakit teslim alınınca kaydedilecek.' : undefined;
     await onDone({ tone: 'good', title: action === 'post' ? 'Satışlar deftere yazıldı' : 'Sayım kaydedildi, satış yazılmadı', text: countText });
   });
   return (

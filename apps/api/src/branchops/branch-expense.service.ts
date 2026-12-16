@@ -74,7 +74,9 @@ export class BranchExpenseService {
     const doc = file ? await storeBranchDocument(tx, { tenantId: ctx.tenantId, userId: ctx.userId, businessId: b.businessId, branchId: b.branchId, branchExpenseId: e.id, userType: d.docType ?? null, ocrEnabled: this.config.OCR_ENABLED === 'on' }, file) : null;
     const today = await tx.$queryRaw<{ s: string | null }[]>`
       SELECT sum(amount)::text s FROM branch_expense WHERE "branchId" = ${b.branchId}::uuid AND date = ${d.date}::date AND status = 'APPROVED' AND "autoApproved" AND id <> ${e.id}::uuid`;
+    const control = await tx.controlSetting.findUnique({ where: { tenantId: ctx.tenantId }, select: { branchAutoApprove: true } });
     const decision = core.approvalDecision({
+      autoApproveEnabled: control?.branchAutoApprove ?? false,
       amount: d.amount,
       autoApproveLimit: b.setting.autoApproveLimit,
       dailyAutoLimit: b.setting.dailyAutoLimit,

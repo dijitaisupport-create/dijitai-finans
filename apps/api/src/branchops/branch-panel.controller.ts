@@ -10,8 +10,7 @@ import { Auth, Roles } from '../auth/decorators';
 import { AuthContext } from '../auth/context';
 import { AppConfig, CONFIG } from '../config';
 import { LedgerService } from '../ledger/ledger.service';
-import { accountBalance } from '../accounts/accounts.controller';
-import { recordCashCount } from '../reconciliation/reconciliation.controller';
+import { expectedCash, recordCashCount, recordPhysicalCount } from '../reconciliation/reconciliation.controller';
 import { DOC_TYPES, MAX_DOC_BYTES, storeBranchDocument } from '../documents/doc-store';
 import { BranchCtx, branchCtx, branchPostingCtx } from './common';
 import { BranchExpenseService } from './branch-expense.service';
@@ -116,7 +115,8 @@ export class BranchPanelController {
         colleagues: staff,
         categories: categories.map((c) => ({ id: c.id, name: c.name, parentId: c.parentId })),
         employees: employees.map((e) => ({ id: e.id, name: e.fullName })),
-        limits: { autoApproveLimit: b.setting.autoApproveLimit, documentRequiredAbove: b.setting.documentRequiredAbove },
+        // Müşteri ayarında kendiliğinden onay kapalıysa şube limiti geçerli değildir: personele etkin sınır gösterilir
+        limits: { autoApproveLimit: (await tx.controlSetting.findUnique({ where: { tenantId: ctx.tenantId }, select: { branchAutoApprove: true } }))?.branchAutoApprove ? b.setting.autoApproveLimit : '0.00', documentRequiredAbove: b.setting.documentRequiredAbove },
         expenses: mine,
         remittances: await this.cashOps.listForStaff(tx, ctx.userId, b.branchId),
         todayClose: await (async () => {
@@ -141,9 +141,10 @@ export class BranchPanelController {
       const pending = await tx.cashHandover.findFirst({ where: { moneyAccountId: cash.id, status: 'PENDING' } });
       if (pending) throw new DomainError(pending.toUserId === ctx.userId ? 'Size bekleyen bir kasa devri var. Önce kasayı sayıp teslim alın.' : 'Kasa devri bekleniyor; teslim alacak kişi onaylamadan yeni vardiya açılamaz.', 'HANDOVER_PENDING', 409);
       await this.assertNoOpen(tx, cash.id);
-      const expected = await accountBalance(tx, cash.id, b.today);
+      const expected = await expectedCash(tx, cash.id, b.today);
       const timing = core.openTiming(b.hours, b.today, b.local);
       const s = await tx.shift.create({ data: { tenantId: ctx.tenantId, businessId: b.businessId, branchId: b.branchId, moneyAccountId: cash.id, businessDate: dateOf(b.today), openedById: ctx.userId, openingCount: tl(d.counted), openingExpected: expected, lateOpen: timing.late, note: d.note ?? null } });
+      await recordPhysicalCount(tx, ctx, { moneyAccountId: cash.id, businessId: b.businessId, branchId: b.branchId, businessDate: b.today, kind: 'OPEN', counted: tl(d.counted), shiftId: s.id });
       const diff = diffOf(d.counted, expected);
       if (!core.money(diff).isZero()) await this.review(tx, ctx, b, 'SHIFT_OPEN_DIFF', `${b.branchName}: vardiya açılış sayımında fark ${diff}`, diff, 'shift', s.id);
       if (timing.late) await this.review(tx, ctx, b, 'SHIFT_LATE_OPEN', `${b.branchName}: vardiya ${timing.minutes} dk geç açıldı`, null, 'shift', s.id);
@@ -162,7 +163,7 @@ export class BranchPanelController {
       const cash = this.needCash(b);
       const s = await this.myOpenShift(tx, ctx, cash.id);
       const bDate = fmtDate(s.businessDate)!;
-      const expected = await accountBalance(tx, cash.id, bDate);
+      const expected = await expectedCash(tx, cash.id, bDate);
       const timing = core.closeTiming(b.hours, bDate, b.local);
       // Z raporu girildiyse satış merkez onayına gider. Kasa sayımı, satış kararı ve o güne ait teslim alınmamış
       // nakit gönderimi kalmayana kadar bekletilir (yoksa günün satışı/teslimi sahte sayım farkı olur).
@@ -173,7 +174,9 @@ export class BranchPanelController {
       const blockers = await this.cashOps.countBlockers(tx, { moneyAccountId: cash.id, businessDate: s.businessDate, salesStatus });
       const defer = !existing && (blockers.salesPending || blockers.pendingRemit > 0);
       let cashCountId = existing?.id ?? null;
-      if (!existing && !defer) cashCountId = (await recordCashCount(tx, branchPostingCtx(ctx, b), this.ledger, cash.id, bDate, tl(d.counted))).id;
+      // Fiziksel sayım kapanış anında değiştirilemez kayıt olarak saklanır; bekletilen sayım da bu değeri kullanır
+      const pc = await recordPhysicalCount(tx, ctx, { moneyAccountId: cash.id, businessId: b.businessId, branchId: b.branchId, businessDate: bDate, kind: 'CLOSE', counted: tl(d.counted), shiftId: s.id });
+      if (!existing && !defer) cashCountId = (await recordCashCount(tx, branchPostingCtx(ctx, b), this.ledger, cash.id, bDate, tl(d.counted), { physicalCountId: pc.id })).id;
       await tx.shift.update({ where: { id: s.id }, data: { status: 'CLOSED', closedById: ctx.userId, closedAt: new Date(), closingCount: tl(d.counted), closingExpected: expected, closingKind: 'DAY_END', lateClose: timing.late, zReportTotal: d.zReportTotal ? tl(d.zReportTotal) : null, cardTotal: d.cardTotal ? tl(d.cardTotal) : null, cashCountId, note: d.note ?? s.note, salesStatus, countPending: defer } });
       if (timing.late) await this.review(tx, ctx, b, 'SHIFT_LATE_CLOSE', `${b.branchName}: gün sonu ${timing.minutes} dk geç kapatıldı`, null, 'shift', s.id);
       // Fark yalnız sayım kaydedildiyse bilinir; bekletilen sayımın farkı merkez onayından sonra hesaplanır
@@ -195,9 +198,10 @@ export class BranchPanelController {
       if (d.toUserId === ctx.userId) throw new DomainError('Kasayı kendinize devredemezsiniz', 'HANDOVER_SELF');
       const to = await tx.user.findFirst({ where: { id: d.toUserId, status: 'ACTIVE', role: 'BRANCH_STAFF', scopes: { some: { branchId: b.branchId } } } });
       if (!to) throw new DomainError('Teslim alacak kişi bu şubede çalışan etkin bir personel olmalı', 'HANDOVER_TARGET');
-      const expected = await accountBalance(tx, cash.id, fmtDate(s.businessDate)!);
+      const expected = await expectedCash(tx, cash.id, fmtDate(s.businessDate)!);
       await tx.shift.update({ where: { id: s.id }, data: { status: 'CLOSED', closedById: ctx.userId, closedAt: new Date(), closingCount: tl(d.counted), closingExpected: expected, closingKind: 'HANDOVER', note: d.note ?? s.note } });
       const h = await tx.cashHandover.create({ data: { tenantId: ctx.tenantId, branchId: b.branchId, moneyAccountId: cash.id, fromShiftId: s.id, fromUserId: ctx.userId, toUserId: to.id, declaredAmount: tl(d.counted), note: d.note ?? null } });
+      await recordPhysicalCount(tx, ctx, { moneyAccountId: cash.id, businessId: b.businessId, branchId: b.branchId, businessDate: fmtDate(s.businessDate)!, kind: 'HANDOVER', counted: tl(d.counted), shiftId: s.id, handoverId: h.id });
       const diff = diffOf(d.counted, expected);
       if (!core.money(diff).isZero()) await this.review(tx, ctx, b, 'SHIFT_CLOSE_DIFF', `${b.branchName}: devir öncesi sayımda fark ${diff}`, diff, 'shift', s.id);
       await this.audit(tx, ctx, 'handover.create', h.id, { to: to.id });
@@ -221,7 +225,8 @@ export class BranchPanelController {
       const received = tl(d.counted);
       const difference = diffOf(received, ho.declaredAmount.toFixed(2));
       const same = core.money(difference).isZero();
-      const s = await tx.shift.create({ data: { tenantId: ctx.tenantId, businessId: b.businessId, branchId: b.branchId, moneyAccountId: ho.moneyAccountId, businessDate: dateOf(b.today), openedById: ctx.userId, openingCount: received, openingExpected: await accountBalance(tx, ho.moneyAccountId, b.today), fromHandoverId: ho.id } });
+      const s = await tx.shift.create({ data: { tenantId: ctx.tenantId, businessId: b.businessId, branchId: b.branchId, moneyAccountId: ho.moneyAccountId, businessDate: dateOf(b.today), openedById: ctx.userId, openingCount: received, openingExpected: await expectedCash(tx, ho.moneyAccountId, b.today), fromHandoverId: ho.id } });
+      await recordPhysicalCount(tx, ctx, { moneyAccountId: ho.moneyAccountId, businessId: b.businessId, branchId: b.branchId, businessDate: b.today, kind: 'RECEIVE', counted: received, shiftId: s.id, handoverId: ho.id });
       await tx.cashHandover.update({ where: { id }, data: { status: same ? 'ACCEPTED' : 'DISPUTED', receivedAmount: received, difference, respondedAt: new Date(), responseNote: d.note ?? null, toShiftId: s.id } });
       if (!same) await this.review(tx, ctx, b, 'CASH_HANDOVER_DIFF', `${b.branchName}: kasa devrinde teslim eden ile alan arasında fark ${difference}`, difference, 'cash_handover', id);
       await this.audit(tx, ctx, 'handover.receive', id, { matched: same });
