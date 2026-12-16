@@ -702,6 +702,7 @@ model StockItem {
   tenantId String @db.Uuid
   name     String
   unit     String
+  active   Boolean @default(true)
 
   @@unique([tenantId, id])
   @@map("stock_item")
@@ -713,6 +714,7 @@ model Warehouse {
   businessId String  @db.Uuid
   branchId   String? @db.Uuid
   name       String
+  active     Boolean @default(true)
 
   @@unique([tenantId, id])
   @@map("warehouse")
@@ -730,6 +732,7 @@ model StockMovement {
   date        DateTime @db.Date
   createdById String?  @db.Uuid
   createdAt   DateTime @default(now())
+  receiptId   String?  @db.Uuid
 
   @@index([tenantId, itemId])
   @@map("stock_movement")
@@ -991,4 +994,60 @@ model PayrollCashReview {
   reviewedAt   DateTime @default(now())
 
   @@map("payroll_cash_review")
+}
+
+/// Mal kabulü (irsaliye) veya iade. Silinmez; iptal gerekçeyle işaretlenir.
+model GoodsReceipt {
+  id             String    @id @default(uuid()) @db.Uuid
+  tenantId       String    @db.Uuid
+  businessId     String    @db.Uuid
+  branchId       String?   @db.Uuid
+  warehouseId    String?   @db.Uuid
+  counterpartyId String    @db.Uuid
+  kind           String    @default("RECEIPT")
+  returnOfId     String?   @db.Uuid
+  waybillNo      String
+  waybillDate    DateTime  @db.Date
+  receivedDate   DateTime  @db.Date
+  source         String    @default("MANUAL")
+  externalRef    String?
+  note           String?
+  cancelledAt    DateTime?
+  cancelReason   String?
+  createdById    String?   @db.Uuid
+  createdAt      DateTime  @default(now())
+
+  @@unique([tenantId, id])
+  @@map("goods_receipt")
+}
+
+model GoodsReceiptLine {
+  id             String   @id @default(uuid()) @db.Uuid
+  tenantId       String   @db.Uuid
+  receiptId      String   @db.Uuid
+  lineNo         Int
+  itemId         String?  @db.Uuid
+  name           String
+  unit           String?
+  quantity       Decimal  @db.Decimal(18, 3)
+  unitPrice      Decimal? @db.Decimal(18, 4)
+  returnOfLineId String?  @db.Uuid
+
+  @@unique([tenantId, id])
+  @@map("goods_receipt_line")
+}
+
+/// Fatura ↔ irsaliye satırı dağıtımı
+model GoodsReceiptInvoice {
+  id          String   @id @default(uuid()) @db.Uuid
+  tenantId    String   @db.Uuid
+  eInvoiceId  String   @db.Uuid
+  receiptId   String   @db.Uuid
+  lineId      String   @db.Uuid
+  quantity    Decimal  @db.Decimal(18, 3)
+  createdById String?  @db.Uuid
+  createdAt   DateTime @default(now())
+
+  @@unique([tenantId, eInvoiceId, lineId])
+  @@map("goods_receipt_invoice")
 }

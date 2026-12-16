@@ -16,6 +16,10 @@
     "./ubl": {
       "types": "./dist/ubl.d.ts",
       "default": "./dist/ubl.js"
+    },
+    "./receipt": {
+      "types": "./dist/receipt.d.ts",
+      "default": "./dist/receipt.js"
     }
   },
   "scripts": {

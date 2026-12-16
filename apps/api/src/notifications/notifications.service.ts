@@ -222,6 +222,23 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
           drafts.push({ userId: r.id, kind: 'EXPECTED_INVOICE', dedupKey: `exp:${c.cardId}:${c.period}`, refKey: ref, severity: 'warning', title: `Beklenen fatura gelmedi: ${c.name}`, body: `${c.period} dönemi faturası ${trDate(expectedBy)} tarihinde bekleniyordu. ${amt}.`, href: `/masraf-kartlari?ay=${c.period}`, businessId: c.businessId, amount: c.expected });
       }
     }
+    // Mal kabul edildi, faturası 7 günden uzun süredir gelmedi (kısmi faturalanmış kabulde kalan miktar için)
+    const receipts = await this.db.tx({ tenantId }, (tx) => tx.$queryRaw<{ id: string; businessId: string; branchId: string | null; waybillNo: string; receivedDate: Date; supplier: string }[]>`
+      SELECT g.id, g."businessId", g."branchId", g."waybillNo", g."receivedDate", c.name supplier
+      FROM goods_receipt g JOIN counterparty c ON c.id = g."counterpartyId" AND c."tenantId" = g."tenantId"
+      WHERE g.kind = 'RECEIPT' AND g."cancelledAt" IS NULL AND EXISTS (
+        SELECT 1 FROM goods_receipt_line l WHERE l."receiptId" = g.id AND l."tenantId" = g."tenantId" AND l.quantity
+          - COALESCE((SELECT SUM(r.quantity) FROM goods_receipt_line r JOIN goods_receipt rg ON rg.id = r."receiptId" AND rg."tenantId" = r."tenantId" WHERE r."returnOfLineId" = l.id AND rg."cancelledAt" IS NULL), 0)
+          - COALESCE((SELECT SUM(i.quantity) FROM goods_receipt_invoice i WHERE i."lineId" = l.id), 0) > 0.0005)`);
+    for (const g of receipts) {
+      const ref = `receipt:${g.id}`;
+      openRefs.add(ref);
+      const received = g.receivedDate.toISOString().slice(0, 10);
+      const waited = core.daysBetween(received, today);
+      if (waited <= 7) continue;
+      for (const r of rcp.filter((x) => inScope(x.scope, g.businessId, g.branchId)))
+        drafts.push({ userId: r.id, kind: 'EXPECTED_INVOICE', dedupKey: `exp:receipt:${g.id}`, refKey: ref, severity: 'warning', title: `İrsaliyenin faturası gelmedi: ${g.supplier}`, body: `${g.waybillNo} numaralı irsaliyeyle ${trDate(received)} tarihinde mal kabul edildi; ${waited} gündür faturası eşleşmedi.`, href: `/mal-kabul/${g.id}`, businessId: g.businessId, amount: null });
+    }
     for (const [userId, o] of overdueByUser)
       drafts.push({ userId, kind: 'OVERDUE', dedupKey: `overdue:${today}`, refKey: null, severity: 'warning', title: `${o.n} ödemenin vadesi geçti`, body: `Toplam ${tl(o.amount)} gecikmiş borç var (günlük kontrol, ${trDate(today)}).`, href: '/odenecekler', businessId: null, amount: o.amount.toFixed(2) });
     return { drafts, openRefs };
