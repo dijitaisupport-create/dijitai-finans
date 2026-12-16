@@ -171,7 +171,13 @@ Migration içeren her sürümden önce sunucuda root ile çalıştırılır; can
 - Yayından önce `sudo deploy/scripts/secrets-key.sh` (dalın kitinden): `SECRETS_KEY` sunucuda üretilir, ekrana yazılmaz; `OCR_ENABLED=off` eklenir.
 - **SECRETS_KEY kurtarma:** şifreli kopya R2'de `…/anahtar/anahtar-secrets_key-<zaman>.age` (yedek temizliğinin dışında, değiştirilemez) ve sunucuda `BACKUP_DIR` altında. Sunucu kaybında sahibin bilgisayarındaki age özel anahtarıyla açılır: `age -d -i <sahip-anahtarı> anahtar-secrets_key-….age` → çıkan tek satır yeni sunucunun `api.env` dosyasına eklenir. Anahtar kaybolursa yalnız ekrandan girilen SMTP parolası ve VAPID anahtarı yeniden girilir; finansal veri bu anahtara bağlı değildir.
 - **Belge okuma (OCR):** `OCR_ENABLED=off` iken kuyruk çalışmaz ve ekrandan açılamaz. Yerel ölçüm: tek fiş okumasında API süreci yaklaşık 220 → 270 MB, okuma ~0,85 sn. Sunucuda boş bellek ve swap ölçülmeden `on` yapılmaz. Açıkken de sonuç yalnız öneridir; belge türü, Şube belgeleri ekranında yetkili kullanıcı onaylayınca uygulanır.
-- **Geri dönüş:** `release.sh 2bd07df` (kod). Şema geri alınmaz. Yerelde 2bd07df yeni şemayla denendi: giriş, panel, kasa defteri, hareketler, ödenecekler çalışır. **Sınır:** veritabanında şube personeli hesabı varsa eski sürümde Kullanıcılar listesi ve o hesapların girişi hata verir (500, kapalı başarısızlık; veri sızıntısı yok). Şube personeli açılmadan önceki geri dönüş temizdir.
+- **Geri dönüş (güvenli prosedür):**
+  1. `sudo deploy/scripts/rollback-compat.sh durum` — şube personeli sayısı.
+  2. Şube personeli varsa: `sudo deploy/scripts/rollback-compat.sh hazirla` — bu hesaplar geçici olarak kapalı, kapsamsız, izinsiz finans çalışanına çevrilir; özgün rol/durum/izin/kapsam `ops_rollback_role_hold` tablosunda saklanır, oturumları düşer. Finansal kayıtlara dokunulmaz.
+  3. `sudo /opt/dijitai-finans/current/deploy/scripts/release.sh 2bd07df` (yalnız kod; şema geri alınmaz, migration'lar ekleyici olduğu için eski kod yeni şemayla çalışır).
+  4. Yeniden Paket 04+ sürüme geçince: `release.sh <yeni sürüm>` sonra `sudo deploy/scripts/rollback-compat.sh geri-al` (BRANCH_STAFF enum değeri yoksa reddeder).
+- **İzole prova (2026-12-16, Paket 05):** geliştirme verisinin kopyası `finans_rb` (4 şube personeli). 2bd07df API: hazırlıktan önce Kullanıcılar 500 ve şube girişi 500; `hazirla` sonrası Kullanıcılar 200, panel 200, şube girişi 401 (hesap kapalı); `geri-al` sonrası güncel API'de şube girişi QR bağlantısıyla 200, 4 hesap özgün rolüyle geri geldi.
+- Eski sürümde yönetici bu hesapları yeniden açsa bile kapsamsız oldukları için giriş kapalı kalır (kapsamsız hesap kapalıdır).
 
 ## 10. Yayın kapısı (her sürüm)
 

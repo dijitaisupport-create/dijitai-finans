@@ -1,0 +1,71 @@
+#!/usr/bin/env bash
+# Dijitai Finans — Paket 04 (şube personeli rolü) için geri dönüş uyumluluğu.
+# 2bd07df ve öncesi `UserRole` içinde BRANCH_STAFF değerini tanımaz: bu roldeki bir hesap varken eski sürümde
+# Kullanıcılar listesi ve o hesabın girişi 500 verir. Bu betik eski sürüme dönmeden ÖNCE şube personeli hesaplarını
+# geçici olarak "kapalı finans çalışanı, kapsamsız, izinsiz" yapar ve özgün rol/durum/kapsamı ayrı tabloda saklar;
+# yeni sürüme yeniden geçtikten SONRA geri yükler. Finansal kayıtlara dokunmaz. Oturumlar düşer (scopeVersion artar).
+#
+# Kullanım (sunucuda, sahip rolüyle):
+#   sudo deploy/scripts/rollback-compat.sh hazirla [veritabanı]   # release.sh <eski sürüm> ÖNCESİ
+#   sudo deploy/scripts/rollback-compat.sh geri-al [veritabanı]   # release.sh <yeni sürüm> SONRASI
+#   sudo deploy/scripts/rollback-compat.sh durum   [veritabanı]
+# Yerelde: PSQL="psql postgresql://finans_owner:...@localhost/finans_rb" deploy/scripts/rollback-compat.sh hazirla
+set -euo pipefail
+mode="${1:?hazirla | geri-al | durum}"
+db="${2:-finans_prod}"
+PSQL="${PSQL:-sudo -u postgres psql -X -v ON_ERROR_STOP=1 -d $db}"
+run() { $PSQL -v ON_ERROR_STOP=1 -X -q "$@"; }
+
+run <<'SQL'
+SET client_min_messages = warning;
+CREATE TABLE IF NOT EXISTS ops_rollback_role_hold (
+  "userId" uuid PRIMARY KEY,
+  "tenantId" uuid NOT NULL,
+  role text NOT NULL,
+  status text NOT NULL,
+  permissions text[] NOT NULL,
+  scopes jsonb NOT NULL,
+  "heldAt" timestamptz NOT NULL DEFAULT now()
+);
+REVOKE ALL ON ops_rollback_role_hold FROM PUBLIC;
+SQL
+
+case "$mode" in
+  hazirla)
+    run <<'SQL'
+BEGIN;
+INSERT INTO ops_rollback_role_hold ("userId", "tenantId", role, status, permissions, scopes)
+SELECT u.id, u."tenantId", u.role::text, u.status::text, u.permissions::text[],
+       coalesce((SELECT jsonb_agg(jsonb_build_object('businessId', s."businessId", 'branchId', s."branchId")) FROM user_scope s WHERE s."userId" = u.id), '[]'::jsonb)
+FROM app_user u WHERE u.role::text = 'BRANCH_STAFF'
+ON CONFLICT ("userId") DO NOTHING;
+DELETE FROM user_scope s USING ops_rollback_role_hold h WHERE s."userId" = h."userId";
+UPDATE app_user u SET role = 'FINANCE_STAFF', status = 'DISABLED', permissions = '{}', "scopeVersion" = u."scopeVersion" + 1
+FROM ops_rollback_role_hold h WHERE u.id = h."userId";
+DO $$ BEGIN
+  IF EXISTS (SELECT 1 FROM app_user WHERE role::text = 'BRANCH_STAFF') THEN RAISE EXCEPTION 'BRANCH_STAFF hesabı kaldı'; END IF;
+END $$;
+COMMIT;
+SQL
+    ;;
+  geri-al)
+    run <<'SQL'
+BEGIN;
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_enum e JOIN pg_type t ON t.oid = e.enumtypid WHERE t.typname = 'UserRole' AND e.enumlabel = 'BRANCH_STAFF') THEN
+    RAISE EXCEPTION 'Önce Paket 04 veya sonrası sürüme geçin (UserRole içinde BRANCH_STAFF yok)';
+  END IF;
+END $$;
+UPDATE app_user u SET role = h.role::"UserRole", status = h.status::"UserStatus", permissions = h.permissions, "scopeVersion" = u."scopeVersion" + 1
+FROM ops_rollback_role_hold h WHERE u.id = h."userId";
+INSERT INTO user_scope (id, "tenantId", "userId", "businessId", "branchId")
+SELECT gen_random_uuid(), h."tenantId", h."userId", (x->>'businessId')::uuid, (x->>'branchId')::uuid
+FROM ops_rollback_role_hold h, jsonb_array_elements(h.scopes) x;
+DELETE FROM ops_rollback_role_hold;
+COMMIT;
+SQL
+    ;;
+  durum) ;;
+  *) echo "Bilinmeyen komut: $mode"; exit 2 ;;
+esac
+run -At -c "SELECT 'bekleyen_hesap=' || count(*) FROM ops_rollback_role_hold" -c "SELECT 'sube_personeli=' || count(*) FROM app_user WHERE role::text = 'BRANCH_STAFF'"
