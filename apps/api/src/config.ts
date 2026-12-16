@@ -18,6 +18,12 @@ const schema = z.object({
   NOTIFY_SCHEDULER: z.enum(['on', 'off']).default('off'),
   /** Belge okuma (OCR) özellik bayrağı. Kapalıyken okuma kuyruğa alınmaz, ekrandan da açılamaz. Sunucu belleği ölçülmeden açılmaz. */
   OCR_ENABLED: z.enum(['on', 'off']).default('off'),
+  /** Kontrollü okuma (Paket 05 ölçümü: tek belge ~90–185 MB ek, 3 eşzamanlı ~480 MB). Ayrı süreçte, sırayla. */
+  OCR_CONCURRENCY: z.coerce.number().int().min(1).max(4).default(1),
+  OCR_TIMEOUT_MS: z.coerce.number().int().min(5000).max(300000).default(60000),
+  OCR_MAX_RSS_MB: z.coerce.number().int().min(128).max(4096).default(400),
+  OCR_MIN_FREE_MB: z.coerce.number().int().min(0).max(65536).default(700),
+  OCR_MAX_PIXELS: z.coerce.number().int().min(100000).max(100000000).default(16000000),
   NOTIFY_INTERVAL_MIN: z.coerce.number().int().min(1).max(120).default(15),
   /** capture: hiçbir şey dışarı gönderilmez (geliştirme/test). live: yalnız üretimde, tanımlı kanallar gönderilir. */
   NOTIFY_TRANSPORT: z.enum(['capture', 'live']).default('capture'),

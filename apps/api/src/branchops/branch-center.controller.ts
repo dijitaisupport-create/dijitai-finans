@@ -35,7 +35,7 @@ const HoursDto = z
     });
   });
 const LinkDto = z.object({ label: z.string().trim().min(2).max(60), expiresInDays: z.number().int().min(1).max(730).nullable().optional() }).strict();
-const DecideDto = z.object({ note: z.string().trim().max(300).optional(), categoryId: uuid.optional() }).strict();
+const DecideDto = z.object({ note: z.string().trim().max(300).optional(), categoryId: uuid.optional(), counterpartyId: uuid.nullable().optional(), documentNo: z.string().trim().max(40).nullable().optional() }).strict();
 const RejectDto = z.object({ note: z.string().trim().min(5, 'Red gerekçesi en az 5 karakter').max(300) }).strict();
 const SuggestionDto = z.object({ action: z.enum(['accept', 'reject']), docType: z.enum(['FIS', 'FATURA', 'IRSALIYE', 'Z_RAPORU', 'POS_SLIP', 'DEKONT', 'DIGER']).optional() }).strict();
 const PayDto = z.object({ accountId: uuid, amount: money, date: isoDate, idempotencyKey: z.string().min(8).max(100) }).strict();
@@ -165,7 +165,8 @@ export class BranchCenterController {
       const reimburse = await this.expenses.listForCenter(tx, ctx, { reimbursement: true });
       const pending = f.durum === 'PENDING' ? items.length : (await this.expenses.listForCenter(tx, ctx, { status: 'PENDING' })).length;
       const categories = await tx.expenseCategory.findMany({ where: { active: true, kind: 'OPEX' }, select: { id: true, name: true }, orderBy: { name: 'asc' } });
-      return { items, pending, reimbursements: reimburse, categories, canDecide: ctx.permissions.includes('approve') };
+      const counterparties = await tx.counterparty.findMany({ where: { active: true, kind: { in: ['SUPPLIER', 'BOTH'] } }, select: { id: true, name: true, taxId: true }, orderBy: { name: 'asc' } });
+      return { items, pending, reimbursements: reimburse, categories, counterparties, canDecide: ctx.permissions.includes('approve') };
     });
   }
 

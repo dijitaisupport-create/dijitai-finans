@@ -23,7 +23,15 @@ export interface SubmitInput {
   paidFrom: 'CASH' | 'EMPLOYEE';
   employeeId?: string;
   docType?: core.DocType;
+  /** Paket 05: belgeden taslak. DOCUMENT kaynağı hiçbir zaman kendiliğinden onaylanmaz. */
+  source?: 'MANUAL' | 'DOCUMENT';
+  counterpartyId?: string | null;
+  documentNo?: string | null;
+  /** Taslakta zaten yüklenmiş belge: masrafa bağlanır */
+  existingDocumentId?: string;
 }
+
+export const DOCUMENT_DRAFT_REASON = 'Belgeden okunan taslak: merkez onayı gerekir';
 
 /**
  * Şube masrafı ve merkez onayı. Masraf, onaylanana kadar deftere yazılmaz. Kendiliğinden onay yalnız şube ayarındaki
@@ -60,8 +68,9 @@ export class BranchExpenseService {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`branch-expense:${b.branchId}`}))`;
     const shift = b.cash ? await tx.shift.findFirst({ where: { moneyAccountId: b.cash.id, status: 'OPEN', openedById: ctx.userId }, select: { id: true } }) : null;
     const e = await tx.branchExpense.create({
-      data: { tenantId: ctx.tenantId, businessId: b.businessId, branchId: b.branchId, shiftId: shift?.id ?? null, createdById: ctx.userId, date: dateOf(d.date), amount: core.money(d.amount).toFixed(2), categoryId: cat.id, description: d.description, paidFrom: d.paidFrom, employeeId: d.paidFrom === 'EMPLOYEE' ? d.employeeId! : null, idempotencyKey: d.idempotencyKey },
+      data: { tenantId: ctx.tenantId, businessId: b.businessId, branchId: b.branchId, shiftId: shift?.id ?? null, createdById: ctx.userId, date: dateOf(d.date), amount: core.money(d.amount).toFixed(2), categoryId: cat.id, description: d.description, paidFrom: d.paidFrom, employeeId: d.paidFrom === 'EMPLOYEE' ? d.employeeId! : null, idempotencyKey: d.idempotencyKey, source: d.source ?? 'MANUAL', counterpartyId: d.counterpartyId ?? null, documentNo: d.documentNo?.trim() || null },
     });
+    if (d.existingDocumentId) await tx.document.update({ where: { id: d.existingDocumentId }, data: { branchExpenseId: e.id, shiftId: shift?.id ?? undefined } });
     const doc = file ? await storeBranchDocument(tx, { tenantId: ctx.tenantId, userId: ctx.userId, businessId: b.businessId, branchId: b.branchId, branchExpenseId: e.id, userType: d.docType ?? null, ocrEnabled: this.config.OCR_ENABLED === 'on' }, file) : null;
     const today = await tx.$queryRaw<{ s: string | null }[]>`
       SELECT sum(amount)::text s FROM branch_expense WHERE "branchId" = ${b.branchId}::uuid AND date = ${d.date}::date AND status = 'APPROVED' AND "autoApproved" AND id <> ${e.id}::uuid`;
@@ -71,17 +80,29 @@ export class BranchExpenseService {
       dailyAutoLimit: b.setting.dailyAutoLimit,
       autoApprovedToday: today[0]?.s ?? '0',
       documentRequiredAbove: b.setting.documentRequiredAbove,
-      hasDocument: !!doc,
+      hasDocument: !!doc || !!d.existingDocumentId,
       paidFrom: d.paidFrom,
       duplicateSuspect: false,
     });
+    if (d.source === 'DOCUMENT') {
+      // OCR sonucu merkez onayı olmadan kesin hareket oluşturmaz
+      decision.auto = false;
+      decision.reasons = [DOCUMENT_DRAFT_REASON, ...decision.reasons.filter((r) => r !== DOCUMENT_DRAFT_REASON)];
+    }
+    if (e.documentNo && e.counterpartyId) {
+      const same = await tx.branchExpense.findFirst({ where: { id: { not: e.id }, businessId: e.businessId, documentNo: e.documentNo, counterpartyId: e.counterpartyId, status: { in: ['PENDING', 'APPROVED'] } }, select: { id: true } });
+      if (same) {
+        decision.auto = false;
+        decision.reasons.push(`Aynı belge no (${e.documentNo}) ile başka şube masrafı var`);
+      }
+    }
     if (decision.auto) {
       const journalId = await this.post(tx, branchPostingCtx(ctx, b), e.id, b.cash!.id, cat.name);
       await tx.branchExpense.update({ where: { id: e.id }, data: { status: 'APPROVED', autoApproved: true, approvalReason: 'Şube limiti içinde kendiliğinden onaylandı', decidedAt: new Date(), journalId } });
     } else {
       await tx.branchExpense.update({ where: { id: e.id }, data: { approvalReason: decision.reasons.join('; ') } });
     }
-    await tx.auditLog.create({ data: { tenantId: ctx.tenantId, userId: ctx.userId, action: 'branch_expense.submit', entity: 'branch_expense', entityId: e.id, data: { auto: decision.auto, paidFrom: d.paidFrom, hasDocument: !!doc } } });
+    await tx.auditLog.create({ data: { tenantId: ctx.tenantId, userId: ctx.userId, action: 'branch_expense.submit', entity: 'branch_expense', entityId: e.id, data: { auto: decision.auto, paidFrom: d.paidFrom, hasDocument: !!doc || !!d.existingDocumentId, source: d.source ?? 'MANUAL' } } });
     return { id: e.id, status: decision.auto ? 'APPROVED' : 'PENDING', autoApproved: decision.auto, reasons: decision.reasons, document: doc, repeated: false };
   }
 
@@ -101,6 +122,9 @@ export class BranchExpenseService {
       ...(e.paidFrom === 'CASH' ? { accountId: cashAccountId! } : {}),
       category: categoryName,
       memo: memo.slice(0, 300),
+      ...(e.counterpartyId ? { counterpartyId: e.counterpartyId } : {}),
+      // Belge no deftere yalnız cariyle birlikte yazılır: carisiz fiş numaraları (ör. 0042) farklı dükkânlarda tekrar eder
+      ...(e.documentNo && e.counterpartyId ? { documentNo: e.documentNo.slice(0, 40) } : {}),
     } as Parameters<TransactionsController['createEntry']>[2]);
     if (docs.length) await tx.document.updateMany({ where: { id: { in: docs.map((x) => x.id) } }, data: { journalId: r.id } });
     return r.id;
@@ -147,6 +171,8 @@ export class BranchExpenseService {
       tx.document.findMany({ where: { branchExpenseId: { in: ids }, removedAt: null }, select: { id: true, branchExpenseId: true, docType: true, docTypeSource: true, docTypeConfidence: true, extracted: true, duplicateOfId: true, fileName: true } }),
     ]);
     const jobs = await tx.ocrJob.findMany({ where: { documentId: { in: docs.map((d) => d.id) } }, select: { documentId: true, status: true } });
+    const drafts = await tx.expenseDraft.findMany({ where: { branchExpenseId: { in: ids } }, select: { branchExpenseId: true, readResult: true, suggestion: true } });
+    const cps = await tx.counterparty.findMany({ where: { id: { in: visible.map((r) => r.counterpartyId).filter(Boolean) as string[] } }, select: { id: true, name: true } });
     const name = <T extends { id: string }>(xs: T[], id: string | null, k: keyof T) => (id ? ((xs.find((x) => x.id === id)?.[k] as string | undefined) ?? '—') : null);
     return visible.map((r) => ({
       id: r.id,
@@ -172,6 +198,11 @@ export class BranchExpenseService {
       journalId: r.journalId,
       reimbursed: r.reimbursedAmount.toFixed(2),
       remaining: r.paidFrom === 'EMPLOYEE' ? r.amount.minus(r.reimbursedAmount).toFixed(2) : null,
+      source: r.source,
+      documentNo: r.documentNo,
+      counterpartyId: r.counterpartyId,
+      counterparty: name(cps, r.counterpartyId, 'name'),
+      read: (drafts.find((x) => x.branchExpenseId === r.id)?.readResult as core.ReceiptRead | null) ?? null,
       documents: docs
         .filter((d) => d.branchExpenseId === r.id)
         .map((d) => ({ id: d.id, fileName: d.fileName, docType: d.docType, source: d.docTypeSource, confidence: d.docTypeConfidence, extracted: d.extracted as core.Extracted | null, duplicateOfId: d.duplicateOfId, ocr: jobs.find((j) => j.documentId === d.id)?.status ?? null })),
@@ -186,7 +217,7 @@ export class BranchExpenseService {
   }
 
   /** Merkez onayı: gider başlığı düzeltilebilir; tutar değişecekse reddedilip şubeden yeniden girilir (iz kalır) */
-  async approve(ctx: AuthContext, id: string, d: { note?: string; categoryId?: string }) {
+  async approve(ctx: AuthContext, id: string, d: { note?: string; categoryId?: string; counterpartyId?: string | null; documentNo?: string | null }) {
     return this.db.tx(ctx, async (tx) => {
       const e = await this.lockOwn(tx, ctx, id);
       if (e.status !== 'PENDING') throw new DomainError(`Bu masraf zaten sonuçlandı (${EXPENSE_STATUS_LABEL[e.status]})`, 'EXPENSE_NOT_PENDING', 409);
@@ -200,10 +231,21 @@ export class BranchExpenseService {
         if (!c) throw new DomainError('Şubenin kasası tanımlı değil; Şube ayarlarından kasa seçin', 'BRANCH_CASH_MISSING');
         cashId = c.id;
       }
-      if (catId !== e.categoryId) await tx.branchExpense.update({ where: { id }, data: { categoryId: catId } });
+      // Merkez düzeltmesi: başlık, cari ve belge no (tutar değişecekse reddedilip yeniden girilir)
+      const fix: { categoryId?: string; counterpartyId?: string | null; documentNo?: string | null } = {};
+      if (catId !== e.categoryId) fix.categoryId = catId;
+      if (d.counterpartyId !== undefined && d.counterpartyId !== e.counterpartyId) {
+        if (d.counterpartyId) {
+          const cp = await tx.counterparty.findUnique({ where: { id: d.counterpartyId } });
+          if (!cp || !cp.active) throw new DomainError('Cariyi listeden seçin', 'UNKNOWN_COUNTERPARTY');
+        }
+        fix.counterpartyId = d.counterpartyId;
+      }
+      if (d.documentNo !== undefined && (d.documentNo?.trim() || null) !== e.documentNo) fix.documentNo = d.documentNo?.trim() || null;
+      if (Object.keys(fix).length) await tx.branchExpense.update({ where: { id }, data: fix });
       const journalId = await this.post(tx, ctx, id, cashId, cat.name);
       await tx.branchExpense.update({ where: { id }, data: { status: 'APPROVED', decidedById: ctx.userId, decidedAt: new Date(), decisionNote: d.note ?? null, journalId } });
-      await tx.auditLog.create({ data: { tenantId: ctx.tenantId, userId: ctx.userId, action: 'branch_expense.approve', entity: 'branch_expense', entityId: id, data: { categoryChanged: catId !== e.categoryId } } });
+      await tx.auditLog.create({ data: { tenantId: ctx.tenantId, userId: ctx.userId, action: 'branch_expense.approve', entity: 'branch_expense', entityId: id, data: { categoryChanged: catId !== e.categoryId, corrected: Object.keys(fix) } } });
       return { id, status: 'APPROVED', journalId };
     });
   }

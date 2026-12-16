@@ -1,6 +1,7 @@
 import { Body, Controller, Get, HttpCode, Inject, Post, Put } from '@nestjs/common';
 import { z } from 'zod';
-import { PrismaService } from '../common/prisma.service';
+import { OcrService } from '../documents/ocr.service';
+import { PrismaService, Tx } from '../common/prisma.service';
 import { DomainError } from '../common/errors';
 import { Auth, RequirePermission, Roles } from '../auth/decorators';
 import { AuthContext } from '../auth/context';
@@ -43,6 +44,7 @@ export class IntegrationSettingsController {
     private readonly svc: IntegrationService,
     private readonly notifications: NotificationsService,
     @Inject(CONFIG) private readonly config: AppConfig,
+    private readonly ocrSvc: OcrService,
   ) {}
 
   @Roles('CENTER_ADMIN')
@@ -59,11 +61,29 @@ export class IntegrationSettingsController {
         email: { host: r?.smtpHost ?? null, port: r?.smtpPort ?? null, secure: r?.smtpSecure ?? true, user: r?.smtpUser ?? null, hasPassword: !!r?.smtpPasswordEnc, mailFrom: r?.mailFrom ?? null, source: ch.source.email, ready: ch.email, reason: ch.reasons.email },
         push: { publicKey: r?.vapidPublicKey ?? null, hasPrivateKey: !!r?.vapidPrivateKeyEnc, subject: r?.vapidSubject ?? null, source: ch.source.push, ready: ch.push, reason: ch.reasons.push },
         delivery: { enabled: !!r?.deliveryEnabled, transport: ch.transport },
-        ocr: { serverEnabled: this.config.OCR_ENABLED === 'on', provider: r?.ocrProvider ?? 'none', unitCost: r ? r.ocrUnitCost.toString() : '0', monthlyLimit: r?.ocrMonthlyLimit ?? null, monthJobs: Number(usage[0]?.jobs ?? 0), monthPages: Number(usage[0]?.pages ?? 0), monthCost: usage[0]?.cost ?? '0' },
+        ocr: { serverEnabled: this.config.OCR_ENABLED === 'on', queue: await this.ocrQueue(tx), provider: r?.ocrProvider ?? 'none', unitCost: r ? r.ocrUnitCost.toString() : '0', monthlyLimit: r?.ocrMonthlyLimit ?? null, monthJobs: Number(usage[0]?.jobs ?? 0), monthPages: Number(usage[0]?.pages ?? 0), monthCost: usage[0]?.cost ?? '0' },
         keyDerived: this.svc.box.derived,
         updatedAt: r?.updatedAt.toISOString() ?? null,
       };
     });
+  }
+
+  /** Okuma kuyruğu: bekleyen, çalışan, başarısız işler, son ertelenme nedeni ve sunucu sınırları (belge içeriği yok) */
+  private async ocrQueue(tx: Tx) {
+    const rows = await tx.$queryRaw<{ status: string; n: bigint }[]>`SELECT status, count(*) n FROM ocr_job WHERE "createdAt" >= now() - interval '30 days' GROUP BY 1`;
+    const by = Object.fromEntries(rows.map((r) => [r.status, Number(r.n)]));
+    const last = await tx.ocrJob.findFirst({ where: { status: { in: ['QUEUED', 'FAILED'] }, error: { not: null } }, orderBy: { createdAt: 'desc' }, select: { status: true, error: true, createdAt: true } });
+    const c = this.config;
+    return {
+      queued: by.QUEUED ?? 0,
+      running: by.RUNNING ?? 0,
+      done: by.DONE ?? 0,
+      failed: by.FAILED ?? 0,
+      skipped: by.SKIPPED ?? 0,
+      lastProblem: last ? { status: last.status, reason: last.error, at: last.createdAt.toISOString() } : null,
+      limits: { concurrency: c.OCR_CONCURRENCY, timeoutSec: Math.round(c.OCR_TIMEOUT_MS / 1000), maxMemoryMb: c.OCR_MAX_RSS_MB, minFreeMb: c.OCR_MIN_FREE_MB, maxMegapixels: Math.round(c.OCR_MAX_PIXELS / 1e6) },
+      process: { lastMs: this.ocrSvc.runner.stats.lastMs, peakMemoryMb: this.ocrSvc.runner.stats.peakRssMb },
+    };
   }
 
   @Roles('CENTER_ADMIN')

@@ -9,3 +9,4 @@ export * from './allocation';
 export * from './cashbook';
 export * from './pos';
 export * from './branch';
+export * from './ocr-receipt';

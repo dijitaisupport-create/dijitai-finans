@@ -234,3 +234,14 @@ Bakiye göstergelerinde faaliyet filtresi uygulanmaz (nakit faaliyete bölünmez
 - **İş günü:** şubenin çalışma saatine göre; kapanış açılıştan önceyse (gece yarısını geçen) kapanıştan önceki saatler önceki iş gününe sayılır. Geç açılış eşiği 30 dk, geç gün sonu 60 dk. Saat tanımlı değilse geç işaretlenmez.
 - **Performans ekranı:** sayılar ilgili ayın iş günlerine göredir. Zamanında açılış oranı yalnız vardiya varsa üretilir (payda yoksa "—"). Ortalama onay süresi yalnız merkezin karar verdiği masraflardan. Kasa farkı toplamı gün sonu sayım farklarının toplamıdır.
 - **Belge okuma maliyeti:** okunan sayfa × yöneticinin girdiği sayfa başı iç maliyet; finansal sonuca eklenmez, yalnız kullanım izlemesidir.
+
+## 4u. Belgeden masraf taslağı (Paket 05; `POST /api/sube/belgeden-masraf`, `GET /api/sube/taslak/:id`, `POST /api/sube/taslak/:id/gonder`)
+- **Taslak finansal kayıt değildir.** Okunan alanlar (firma, VKN, belge no, tarih, satırlar, miktar/birim fiyat, iskonto, KDV oran ve tutarları, genel toplam, ödeme yöntemi) yalnız öneridir; personel kontrol edip gönderir.
+- **Belgeden gelen masraf (`source = DOCUMENT`) limit içinde olsa bile kendiliğinden onaylanmaz;** merkez onayıyla deftere yazılır. Okuma bitmeden elle doldurulan veya okuma kapalı/başarısız taslak elle girilmiş masraftır; normal kendiliğinden onay kuralları (§4t) geçerlidir.
+- **Tutar = belgenin genel toplamı (KDV dahil, ödenen tutar).** KDV dökümü bilgi amaçlıdır, ayrı KDV hareketi üretilmez; vergi dahil ve hariç tutar karıştırılmaz. Belgede yazmayan KDV oranı üretilmez (yalnız %0, 1, 8, 10, 18, 20 tanınır).
+- **Okunamayan alan boş kalır.** Tutar yalnız iki ondalıklı biçimde kabul edilir; OCR'ın virgülü rakam sanması gibi hatalar tutar üretmez.
+- **Alan güveni (0–100):** ölçülebilir kontrole dayanır: satır toplamı − iskonto = genel toplam (95), ödeme satırıyla tutma (85), VKN sağlama hanesi (92/40), KDV satırları toplamı = toplam KDV (90), miktar × birim fiyat = satır tutarı. Kontrol yoksa güven 45–75 aralığında ve "Kontrol edin" olarak gösterilir.
+- **Kategori önerisi:** önce aynı VKN'li carinin onaylanmış şube masraflarında en sık başlık; yoksa belgedeki sözcükler. Yalnız mevcut başlıklardan; eşleşme yoksa öneri yok.
+- **Cari eşleştirme:** VKN birebir (95) veya tek ve açık en iyi unvan benzerliği; belirsizse eşleştirme yapılmaz. Personel cari listesini görmez, yalnız öneriyi kabul eder; merkez onayda düzeltebilir.
+- **Ödeme kaynağı:** fişte "nakit" yazıyorsa şube kasası önerilir; kart/yemek kartında kimin ödediği belgeden anlaşılmadığı için öneri yapılmaz.
+- **Belge no deftere yalnız cariyle birlikte yazılır** (aynı fatura ikinci kez gider olmaz kuralı cari + belge no ile çalışır; carisiz fiş numaraları farklı dükkânlarda tekrar eder).

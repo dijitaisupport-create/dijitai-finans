@@ -6,14 +6,17 @@ import { useApi, useSubmit } from '@/lib/hooks';
 import { date, dateTime, DOC_TYPE_LABEL } from '@/lib/format';
 import { Alert, Button, Card, Dialog, EmptyState, ErrorState, Field, Loading, Money, MoneyInput, normalizeAmount, PageHeader, ProcedureNote, SearchSelect, Segmented, SelectOptions, StatusBadge, type Tone } from '@/components/ui';
 import { useMeta } from '@/components/shell/meta';
+import { ReadDetails, type ReceiptRead } from '@/components/receipt-read';
 
 interface Doc { id: string; fileName: string; docType: string | null; source: string | null; confidence: number | null; extracted: null | { date?: string | null; total?: string | null; documentNo?: string | null; taxId?: string | null; reviewed?: boolean; rejected?: boolean }; duplicateOfId: string | null; ocr: string | null }
 interface Item {
   id: string; date: string; createdAt: string; branchId: string; businessId: string; branch: string | null; amount: string; categoryId: string; category: string | null; description: string;
   paidFrom: 'CASH' | 'EMPLOYEE'; employee: string | null; createdBy: string | null; status: 'PENDING' | 'APPROVED' | 'REJECTED' | 'CANCELLED'; statusLabel: string; autoApproved: boolean; reasons: string[];
   decidedBy: string | null; decidedAt: string | null; decisionNote: string | null; journalId: string | null; reimbursed: string; remaining: string | null; documents: Doc[];
+  source: 'MANUAL' | 'DOCUMENT'; documentNo: string | null; counterpartyId: string | null; counterparty: string | null; read: ReceiptRead | null;
 }
-interface View { items: Item[]; pending: number; reimbursements: Item[]; categories: { id: string; name: string }[]; canDecide: boolean }
+interface Cp { id: string; name: string; taxId: string | null }
+interface View { items: Item[]; pending: number; reimbursements: Item[]; categories: { id: string; name: string }[]; counterparties: Cp[]; canDecide: boolean }
 type St = 'PENDING' | 'APPROVED' | 'REJECTED' | 'ALL';
 const TONE: Record<Item['status'], Tone> = { PENDING: 'warning', APPROVED: 'good', REJECTED: 'critical', CANCELLED: 'neutral' };
 const OCR_LABEL: Record<string, string> = { QUEUED: 'Okuma sırada', RUNNING: 'Okunuyor', DONE: 'Okundu', FAILED: 'Okunamadı', SKIPPED: 'Okunmadı' };
@@ -62,6 +65,15 @@ export default function BranchApprovalsPage() {
                       <span className="row" style={{ gap: 6 }}><strong><Money value={i.amount} /></strong><StatusBadge tone={TONE[i.status]}>{i.statusLabel}{i.autoApproved ? ' (limit içi)' : ''}</StatusBadge></span>
                     </div>
                     <p className="dj-dayend-note">{date(i.date)} · {i.category} · {i.paidFrom === 'EMPLOYEE' ? `Personel ödedi: ${i.employee}` : 'Şube kasasından'} · Giren: {i.createdBy} ({dateTime(i.createdAt)})</p>
+                    {i.source === 'DOCUMENT' || i.counterparty || i.documentNo ? (
+                      <p className="dj-dayend-note">{i.source === 'DOCUMENT' ? <StatusBadge tone="info">Belgeden okundu</StatusBadge> : null}{i.counterparty ? ` Cari: ${i.counterparty}` : ''}{i.documentNo ? ` · Belge no: ${i.documentNo}` : ''}</p>
+                    ) : null}
+                    {i.read ? (
+                      <details className="dj-branch-more">
+                        <summary>Belgeden okunan bilgiler{i.read.total.value && Number(i.read.total.value) !== Number(i.amount) ? ' (okunan toplam girilen tutardan farklı)' : ''}</summary>
+                        <div style={{ marginTop: 8 }}><ReadDetails read={i.read} /></div>
+                      </details>
+                    ) : null}
                     {i.reasons.length && i.status === 'PENDING' ? <p className="dj-dayend-note">Onaya düşme nedeni: {i.reasons.join(' ')}</p> : null}
                     {i.decisionNote && i.status !== 'PENDING' ? <p className="dj-dayend-note">Karar notu: {i.decisionNote} {i.decidedBy ? `(${i.decidedBy})` : ''}</p> : null}
                     <DocList docs={i.documents} amount={i.amount} />
@@ -100,7 +112,7 @@ export default function BranchApprovalsPage() {
         </div>
       ) : null}
       <Dialog open={!!deciding} onClose={() => setDeciding(null)} title={deciding?.kind === 'approve' ? 'Masrafı onayla' : 'Masrafı reddet'}>
-        {deciding && data ? <DecideForm item={deciding.item} kind={deciding.kind} categories={data.categories} onDone={done} /> : null}
+        {deciding && data ? <DecideForm item={deciding.item} kind={deciding.kind} categories={data.categories} counterparties={data.counterparties} onDone={done} /> : null}
       </Dialog>
       <Dialog open={!!paying} onClose={() => setPaying(null)} title="Personele geri öde">
         {paying ? <PayForm item={paying} onDone={done} /> : null}
@@ -131,11 +143,14 @@ function DocList({ docs, amount }: { docs: Doc[]; amount: string }) {
   );
 }
 
-function DecideForm({ item, kind, categories, onDone }: { item: Item; kind: 'approve' | 'reject'; categories: { id: string; name: string }[]; onDone: (m: { tone: Tone; title: string }) => Promise<void> }) {
+function DecideForm({ item, kind, categories, counterparties, onDone }: { item: Item; kind: 'approve' | 'reject'; categories: { id: string; name: string }[]; counterparties: Cp[]; onDone: (m: { tone: Tone; title: string }) => Promise<void> }) {
   const [note, setNote] = useState('');
   const [cat, setCat] = useState(item.categoryId);
+  const [cp, setCp] = useState(item.counterpartyId ?? '');
+  const [docNo, setDocNo] = useState(item.documentNo ?? '');
   const save = useSubmit(async () => {
-    if (kind === 'approve') await api(`/sube-onaylari/${item.id}/onayla`, { method: 'POST', json: { ...(note.trim() ? { note: note.trim() } : {}), ...(cat !== item.categoryId ? { categoryId: cat } : {}) } });
+    const corrections = { ...(cat !== item.categoryId ? { categoryId: cat } : {}), ...((cp || null) !== item.counterpartyId ? { counterpartyId: cp || null } : {}), ...((docNo.trim() || null) !== item.documentNo ? { documentNo: docNo.trim() || null } : {}) };
+    if (kind === 'approve') await api(`/sube-onaylari/${item.id}/onayla`, { method: 'POST', json: { ...(note.trim() ? { note: note.trim() } : {}), ...corrections } });
     else await api(`/sube-onaylari/${item.id}/reddet`, { method: 'POST', json: { note: note.trim() } });
     await onDone({ tone: kind === 'approve' ? 'good' : 'info', title: kind === 'approve' ? 'Masraf onaylandı ve deftere yazıldı' : 'Masraf reddedildi' });
   });
@@ -143,6 +158,12 @@ function DecideForm({ item, kind, categories, onDone }: { item: Item; kind: 'app
     <form className="dj-form dj-form-one" onSubmit={(e: FormEvent) => { e.preventDefault(); void save.run(); }}>
       <p style={{ margin: 0 }}><strong>{item.description}</strong> · {item.branch} · <Money value={item.amount} /></p>
       {kind === 'approve' ? <Field label="Gider başlığı" hint="Şubenin seçtiği başlık yanlışsa düzeltin">{(id) => <SearchSelect id={id} value={cat} onChange={setCat} options={categories} />}</Field> : null}
+      {kind === 'approve' ? (
+        <>
+          <Field label="Cari (tedarikçi)" optional hint={item.read?.taxId.value ? `Belgedeki VKN: ${item.read.taxId.value}` : 'Belgede VKN okunmadı'}>{(id) => <SearchSelect id={id} value={cp} onChange={setCp} options={[{ id: '', name: 'Cari yok' }, ...counterparties.map((c) => ({ id: c.id, name: c.taxId ? `${c.name} (${c.taxId})` : c.name }))]} placeholder="Cari seçin" />}</Field>
+          <Field label="Belge no" optional hint="Cari seçiliyse aynı belge ikinci kez gider olmaz">{(id) => <input id={id} value={docNo} onChange={(e) => setDocNo(e.target.value)} maxLength={40} />}</Field>
+        </>
+      ) : null}
       <Field label={kind === 'approve' ? 'Not' : 'Red gerekçesi'} optional={kind === 'approve'} hint={kind === 'reject' ? 'Şube personeli bu gerekçeyi görür' : undefined}>{(id) => <input id={id} value={note} onChange={(e) => setNote(e.target.value)} maxLength={300} required={kind === 'reject'} />}</Field>
       {kind === 'approve' ? <p className="muted" style={{ margin: 0 }}>{item.paidFrom === 'CASH' ? 'Şube kasasından gider olarak yazılır.' : 'Gider olarak yazılır ve personele geri ödenecek borç oluşur.'}</p> : null}
       {save.error ? <Alert tone="critical" title="Kaydedilemedi">{save.error.message}</Alert> : null}

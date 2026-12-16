@@ -1,9 +1,10 @@
 import { Inject, Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
-import path from 'node:path';
 import * as core from '@dijitai-finans/core';
 import { PrismaService } from '../common/prisma.service';
 import { AppConfig, CONFIG } from '../config';
 import { asJson, findSimilar } from './doc-store';
+import { OcrDeferred, OcrRejected, OcrRunner } from './ocr-runner';
+import { draftToManual, fillDraftFromText } from '../branchops/expense-draft';
 
 const MAX_ATTEMPTS = 3;
 /** Okuma önerisi: kullanıcı onayı olmadan uygulanmaz */
@@ -22,11 +23,21 @@ export class OcrService implements OnModuleInit, OnModuleDestroy {
   private running = false;
   /** Testte gerçek okuyucu yerine verilebilir */
   recognizer: Recognizer | null = null;
+  /** Ayrı süreçte, sınırlı eşzamanlılık, bellek ve süre sınırıyla okuma */
+  readonly runner: OcrRunner;
 
   constructor(
     private readonly db: PrismaService,
     @Inject(CONFIG) private readonly config: AppConfig,
-  ) {}
+  ) {
+    this.runner = new OcrRunner({ concurrency: config.OCR_CONCURRENCY, timeoutMs: config.OCR_TIMEOUT_MS, maxRssMb: config.OCR_MAX_RSS_MB, minFreeMb: config.OCR_MIN_FREE_MB, maxPixels: config.OCR_MAX_PIXELS });
+  }
+
+  /** Yükleme sonrası beklemeden okumayı başlat (kuyruk ve sınırlar aynı) */
+  kick(tenantId: string) {
+    if (this.config.OCR_ENABLED !== 'on') return;
+    void this.processTenant(tenantId).catch((e) => this.log.error(`Müşteri ${tenantId.slice(0, 8)}: ${e instanceof Error ? e.message : String(e)}`));
+  }
 
   onModuleInit() {
     if (this.config.NOTIFY_SCHEDULER !== 'on' || this.config.OCR_ENABLED !== 'on') return;
@@ -50,21 +61,15 @@ export class OcrService implements OnModuleInit, OnModuleDestroy {
 
   private async recognize(image: Buffer): Promise<string> {
     if (this.recognizer) return this.recognizer(image);
-    const { createWorker } = await import('tesseract.js');
-    const langPath = path.join(path.dirname(require.resolve('@tesseract.js-data/tur/package.json')), '4.0.0_best_int');
-    const w = await createWorker('tur', 1, { langPath, gzip: true, cacheMethod: 'none' });
-    try {
-      const r = await w.recognize(image);
-      return r.data.text;
-    } finally {
-      await w.terminate();
-    }
+    return this.runner.run(image);
   }
 
   /** Bir müşterinin bekleyen işleri (en çok 5). İş kilitlenir, okuma işlem dışında yapılır, sonuç ayrı işlemde yazılır. */
   async processTenant(tenantId: string, now = new Date()) {
-    const res = { done: 0, failed: 0, skipped: 0 };
+    const res = { done: 0, failed: 0, skipped: 0, deferred: 0 };
     const jobs = await this.db.tx({ tenantId }, async (tx) => {
+      // Süreç yarıda kaldıysa (yeniden başlatma) takılan iş 10 dakika sonra kuyruğa döner
+      await tx.ocrJob.updateMany({ where: { status: 'RUNNING', startedAt: { lt: new Date(now.getTime() - 600_000) } }, data: { status: 'QUEUED' } });
       const rows = await tx.$queryRaw<{ id: string; documentId: string; attempts: number }[]>`
         SELECT id, "documentId", attempts FROM ocr_job WHERE status = 'QUEUED' AND "nextAttemptAt" <= ${now}
         ORDER BY "createdAt" LIMIT 5 FOR UPDATE SKIP LOCKED`;
@@ -79,12 +84,12 @@ export class OcrService implements OnModuleInit, OnModuleDestroy {
         return { set, used: Number(used[0]?.pages ?? 0), content };
       });
       if (this.config.OCR_ENABLED !== 'on' || !s.set || s.set.ocrProvider === 'none' || !s.content) {
-        await this.finish(tenantId, j.id, { status: 'SKIPPED', error: 'Belge okuma kapalı' });
+        await this.finish(tenantId, j.id, { status: 'SKIPPED', error: 'Belge okuma kapalı' }, j.documentId);
         res.skipped++;
         continue;
       }
       if (s.set.ocrMonthlyLimit !== null && s.used + 1 > s.set.ocrMonthlyLimit) {
-        await this.finish(tenantId, j.id, { status: 'SKIPPED', error: 'Aylık okuma sınırı doldu' });
+        await this.finish(tenantId, j.id, { status: 'SKIPPED', error: 'Aylık okuma sınırı doldu' }, j.documentId);
         res.skipped++;
         continue;
       }
@@ -104,22 +109,35 @@ export class OcrService implements OnModuleInit, OnModuleDestroy {
           const simType = doc.docTypeSource === 'USER' ? doc.docType : c.type;
           const similar = await findSimilar(tx, { id: doc.id, docType: simType, extracted: fields });
           await tx.document.update({ where: { id: doc.id }, data: { extracted: asJson(extracted), duplicateOfId: similar?.id ?? null } });
+          // Belgeden masraf taslağı varsa okunan alanlar ve öneriler taslağa yazılır (yalnız öneri; gönderim personelde, onay merkezde)
+          await fillDraftFromText(tx, doc.id, text);
           if (similar) {
             await tx.reviewItem.create({ data: { tenantId, businessId: doc.businessId, branchId: doc.branchId, kind: 'DUPLICATE_DOCUMENT', title: `Benzer belge: ${core.DOC_TYPE_LABEL[(simType ?? 'DIGER') as core.DocType]} ${extracted.documentNo ?? ''}`.trim(), amount: extracted.total, refType: 'document', refId: doc.id } });
           }
         });
         res.done++;
       } catch (e) {
+        const msg = (e instanceof Error ? e.message : String(e)).slice(0, 300);
+        if (e instanceof OcrDeferred) {
+          // Bellek yetersiz: deneme sayılmaz, 2 dakika sonra yeniden
+          await this.finish(tenantId, j.id, { status: 'QUEUED', error: msg, nextAttemptAt: new Date(Date.now() + 120_000) });
+          res.deferred++;
+          continue;
+        }
         const attempts = j.attempts + 1;
-        const final = attempts >= MAX_ATTEMPTS;
-        await this.finish(tenantId, j.id, { status: final ? 'FAILED' : 'QUEUED', error: (e instanceof Error ? e.message : String(e)).slice(0, 300), attempts, nextAttemptAt: new Date(now.getTime() + 2 ** attempts * 60_000) });
+        const final = e instanceof OcrRejected || attempts >= MAX_ATTEMPTS;
+        await this.finish(tenantId, j.id, { status: final ? 'FAILED' : 'QUEUED', error: msg, attempts, nextAttemptAt: new Date(now.getTime() + 2 ** attempts * 60_000) }, final ? j.documentId : undefined);
         if (final) res.failed++;
       }
     }
     return res;
   }
 
-  private finish(tenantId: string, id: string, data: { status: string; error: string; attempts?: number; nextAttemptAt?: Date }) {
-    return this.db.tx({ tenantId }, (tx) => tx.ocrJob.update({ where: { id }, data: { ...data, finishedAt: data.status === 'QUEUED' ? null : new Date() } }));
+  /** documentId verilirse okuma kesin olarak yapılamadı: bekleyen taslak elle doldurulmaya düşer */
+  private finish(tenantId: string, id: string, data: { status: string; error: string; attempts?: number; nextAttemptAt?: Date }, documentId?: string) {
+    return this.db.tx({ tenantId }, async (tx) => {
+      await tx.ocrJob.update({ where: { id }, data: { ...data, startedAt: data.status === 'QUEUED' ? null : undefined, finishedAt: data.status === 'QUEUED' ? null : new Date() } });
+      if (documentId) await draftToManual(tx, documentId, data.error);
+    });
   }
 }

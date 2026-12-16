@@ -15,6 +15,8 @@ import { recordCashCount } from '../reconciliation/reconciliation.controller';
 import { DOC_TYPES, MAX_DOC_BYTES, storeBranchDocument } from '../documents/doc-store';
 import { BranchCtx, branchCtx, branchPostingCtx } from './common';
 import { BranchExpenseService } from './branch-expense.service';
+import { OcrService } from '../documents/ocr.service';
+import { DRAFT_STATUS_LABEL, DraftSuggestion } from './expense-draft';
 
 /** Sayım tutarı: 0 olabilir, virgül kabul edilir */
 const count = z
@@ -41,6 +43,23 @@ const ExpenseDto = z
   .superRefine((v, c) => {
     if (v.paidFrom === 'EMPLOYEE' && !v.employeeId) c.addIssue({ code: 'custom', path: ['employeeId'], message: 'Masrafı cebinden ödeyen personeli seçin' });
   });
+const DraftSubmitDto = z
+  .object({
+    idempotencyKey: z.string().min(8).max(100),
+    date: isoDate.optional(),
+    amount,
+    categoryId: uuid,
+    description: z.string().trim().min(2, 'Ne için harcandığını yazın').max(300),
+    paidFrom: z.enum(['CASH', 'EMPLOYEE']),
+    employeeId: uuid.optional(),
+    documentNo: z.string().trim().max(40).optional(),
+    /** Önerilen cari kabul edildi mi (personel cari listesi görmez; yalnız öneriyi kabul eder veya reddeder) */
+    useCounterparty: z.boolean().optional(),
+  })
+  .strict()
+  .superRefine((v, c) => {
+    if (v.paidFrom === 'EMPLOYEE' && !v.employeeId) c.addIssue({ code: 'custom', path: ['employeeId'], message: 'Masrafı cebinden ödeyen personeli seçin' });
+  });
 const DocDto = z.object({ docType: z.enum(DOC_TYPES).optional(), note: z.string().trim().max(200).optional() }).strict();
 
 const tl = (v: string | number) => core.money(String(v)).toFixed(2);
@@ -58,6 +77,7 @@ export class BranchPanelController {
     private readonly db: PrismaService,
     private readonly ledger: LedgerService,
     private readonly expenses: BranchExpenseService,
+    private readonly ocr: OcrService,
     @Inject(CONFIG) private readonly config: AppConfig,
   ) {}
 
@@ -268,6 +288,152 @@ export class BranchPanelController {
       const s = await this.myOpenShift(tx, ctx, cash.id);
       return storeBranchDocument(tx, { tenantId: ctx.tenantId, userId: ctx.userId, businessId: s.businessId, branchId: s.branchId, shiftId: s.id, userType: d.docType ?? null, note: d.note ?? null, ocrEnabled: this.config.OCR_ENABLED === 'on' }, file);
     });
+  }
+
+  // ------------------------------------------------------------ belgeden masraf (Paket 05)
+
+  /**
+   * Fotoğrafla başla: belge saklanır, okuma açıksa kuyruğa alınır ve hemen başlatılır. Taslak okunan alanlar ve
+   * önerilerle dolar; personel kontrol edip gönderir. Belgeden gelen masraf her zaman merkez onayına gider.
+   */
+  @HttpCode(201)
+  @Post('belgeden-masraf')
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: MAX_DOC_BYTES } }))
+  draftFromDoc(@Auth() ctx: AuthContext, @UploadedFile() file: Express.Multer.File | undefined, @Body() body: Record<string, string>) {
+    const d = DocDto.parse({ docType: body.docType || undefined, note: body.note || undefined });
+    if (!file) throw new DomainError('Belge fotoğrafı seçin', 'FILE_REQUIRED', 400);
+    return this.db
+      .tx(ctx, async (tx) => {
+        const b = await this.bctx(tx, ctx);
+        const doc = await storeBranchDocument(tx, { tenantId: ctx.tenantId, userId: ctx.userId, businessId: b.businessId, branchId: b.branchId, userType: d.docType ?? null, note: d.note ?? null, ocrEnabled: this.config.OCR_ENABLED === 'on' }, file);
+        const draft = await tx.expenseDraft.create({
+          data: { tenantId: ctx.tenantId, businessId: b.businessId, branchId: b.branchId, documentId: doc.id, createdById: ctx.userId, status: doc.ocrQueued ? 'READING' : 'MANUAL', readNote: doc.ocrQueued ? null : 'Belge okuma kapalı: tutarı ve gider başlığını girin' },
+        });
+        await this.audit(tx, ctx, 'expense_draft.create', draft.id, { ocr: doc.ocrQueued });
+        return { draft: await this.draftView(tx, draft.id), document: doc };
+      })
+      .then((r) => {
+        if (r.document.ocrQueued) this.ocr.kick(ctx.tenantId);
+        return r.draft;
+      });
+  }
+
+  @Get('taslaklar')
+  drafts(@Auth() ctx: AuthContext) {
+    return this.db.tx(ctx, async (tx) => {
+      const b = await this.bctx(tx, ctx);
+      const rows = await tx.expenseDraft.findMany({ where: { branchId: b.branchId, createdById: ctx.userId, status: { in: ['READING', 'READY', 'MANUAL'] } }, orderBy: { createdAt: 'desc' }, take: 20, select: { id: true } });
+      return Promise.all(rows.map((r) => this.draftView(tx, r.id)));
+    });
+  }
+
+  @Get('taslak/:id')
+  draft(@Auth() ctx: AuthContext, @Param('id') id: string) {
+    uuid.parse(id);
+    return this.db.tx(ctx, async (tx) => {
+      const b = await this.bctx(tx, ctx);
+      await this.ownDraft(tx, ctx, b, id);
+      return this.draftView(tx, id);
+    });
+  }
+
+  @HttpCode(201)
+  @Post('taslak/:id/gonder')
+  submitDraft(@Auth() ctx: AuthContext, @Param('id') id: string, @Body() body: unknown) {
+    uuid.parse(id);
+    const d = DraftSubmitDto.parse(body ?? {});
+    return this.db.tx(ctx, async (tx) => {
+      const b = await this.bctx(tx, ctx);
+      await tx.$queryRaw`SELECT id FROM expense_draft WHERE id = ${id}::uuid FOR UPDATE`;
+      const dr = await this.ownDraft(tx, ctx, b, id);
+      if (dr.status === 'SUBMITTED') {
+        const e = await tx.branchExpense.findUnique({ where: { id: dr.branchExpenseId! } });
+        if (e && e.idempotencyKey === d.idempotencyKey) return { id: e.id, status: e.status, autoApproved: e.autoApproved, reasons: e.approvalReason ? e.approvalReason.split('; ') : [], document: null, repeated: true };
+        throw new DomainError('Bu taslak zaten gönderildi', 'DRAFT_SUBMITTED', 409);
+      }
+      if (dr.status === 'DISCARDED') throw new DomainError('Bu taslaktan vazgeçildi', 'DRAFT_DISCARDED', 409);
+      const sug = dr.suggestion as DraftSuggestion | null;
+      // Okuma sonucu olan taslak, personel tüm alanları değiştirse bile belgeden gelmiş sayılır: merkez onayı zorunlu.
+      // Okuma bitmeden elle doldurulup gönderilen taslak elle girilmiş masraftır (okuma sonucu sonradan taslağa yazılmaz).
+      const fromRead = dr.status === 'READY';
+      const r = await this.expenses.submit(tx, ctx, b, {
+        idempotencyKey: d.idempotencyKey,
+        date: d.date ?? b.today,
+        amount: d.amount,
+        categoryId: d.categoryId,
+        description: d.description,
+        paidFrom: d.paidFrom,
+        employeeId: d.employeeId,
+        source: fromRead ? 'DOCUMENT' : 'MANUAL',
+        counterpartyId: d.useCounterparty && sug?.counterparty ? sug.counterparty.counterpartyId : null,
+        documentNo: d.documentNo || null,
+        existingDocumentId: dr.documentId,
+      });
+      await tx.expenseDraft.update({ where: { id }, data: { status: 'SUBMITTED', branchExpenseId: r.id } });
+      // Düzeltme izi: okunan değerden farklı gönderilen alanlar (ölçüm için; değerler değil yalnız alan adları)
+      const changed = fromRead && sug ? (['amount', 'date', 'documentNo'] as const).filter((k) => (sug[k] ?? null) !== ((k === 'amount' ? core.money(d.amount).toFixed(2) : k === 'date' ? (d.date ?? b.today) : d.documentNo || null) ?? null)) : [];
+      const catChanged = fromRead && sug?.category ? sug.category.categoryId !== d.categoryId : false;
+      await this.audit(tx, ctx, 'expense_draft.submit', id, { expenseId: r.id, fromRead, corrected: [...changed, ...(catChanged ? ['category'] : [])] });
+      return r;
+    });
+  }
+
+  @HttpCode(200)
+  @Post('taslak/:id/vazgec')
+  discardDraft(@Auth() ctx: AuthContext, @Param('id') id: string) {
+    uuid.parse(id);
+    return this.db.tx(ctx, async (tx) => {
+      const b = await this.bctx(tx, ctx);
+      const dr = await this.ownDraft(tx, ctx, b, id);
+      if (dr.status === 'SUBMITTED') throw new DomainError('Gönderilen taslaktan vazgeçilemez; masrafı iptal edin', 'DRAFT_SUBMITTED', 409);
+      if (dr.status !== 'DISCARDED') {
+        await tx.expenseDraft.update({ where: { id }, data: { status: 'DISCARDED' } });
+        await tx.document.update({ where: { id: dr.documentId }, data: { removedAt: new Date(), removedById: ctx.userId, removeReason: 'Şube taslaktan vazgeçti' } });
+        await this.audit(tx, ctx, 'expense_draft.discard', id, {});
+      }
+      return { ok: true };
+    });
+  }
+
+  private async ownDraft(tx: Tx, ctx: AuthContext, b: BranchCtx, id: string) {
+    const dr = await tx.expenseDraft.findUnique({ where: { id } });
+    if (!dr || dr.branchId !== b.branchId || dr.createdById !== ctx.userId) throw new NotFoundException({ message: 'Taslak bulunamadı', code: 'NOT_FOUND' });
+    return dr;
+  }
+
+  /** Personel görünümü: okunan alanlar, alan güveni ve öneriler. Ham metin ve başka kayıt gösterilmez. */
+  private async draftView(tx: Tx, id: string) {
+    const dr = await tx.expenseDraft.findUniqueOrThrow({ where: { id } });
+    const doc = await tx.document.findUnique({ where: { id: dr.documentId }, select: { fileName: true, docType: true } });
+    const job = await tx.ocrJob.findFirst({ where: { documentId: dr.documentId }, select: { status: true, error: true } });
+    const read = dr.readResult as core.ReceiptRead | null;
+    const sug = dr.suggestion as DraftSuggestion | null;
+    const cat = sug?.category ? await tx.expenseCategory.findUnique({ where: { id: sug.category.categoryId }, select: { name: true } }) : null;
+    return {
+      id: dr.id,
+      status: dr.status,
+      statusLabel: DRAFT_STATUS_LABEL[dr.status],
+      createdAt: dr.createdAt.toISOString(),
+      note: dr.readNote ?? (dr.status === 'READING' && job?.status === 'QUEUED' && job.error ? job.error : null),
+      document: { id: dr.documentId, fileName: doc?.fileName ?? null, docType: doc?.docType ?? null },
+      read: read
+        ? {
+            vendorName: read.vendorName,
+            taxId: read.taxId,
+            documentNo: read.documentNo,
+            date: read.date,
+            lines: read.lines,
+            discount: read.discount,
+            vat: read.vat,
+            vatTotal: read.vatTotal,
+            total: read.total,
+            paymentMethod: read.paymentMethod,
+            attention: read.attention,
+          }
+        : null,
+      suggestion: sug ? { ...sug, category: sug.category ? { ...sug.category, name: cat?.name ?? null } : null, counterparty: sug.counterparty ? { name: sug.counterparty.name, confidence: sug.counterparty.confidence, reason: sug.counterparty.reason } : null } : null,
+      expenseId: dr.branchExpenseId,
+    };
   }
 
   private needCash(b: BranchCtx) {

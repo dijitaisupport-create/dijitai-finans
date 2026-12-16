@@ -9,7 +9,10 @@ interface Integration {
   email: { host: string | null; port: number | null; secure: boolean; user: string | null; hasPassword: boolean; mailFrom: string | null; source: 'env' | 'settings' | null; ready: boolean; reason: string | null };
   push: { publicKey: string | null; hasPrivateKey: boolean; subject: string | null; source: 'env' | 'settings' | null; ready: boolean; reason: string | null };
   delivery: { enabled: boolean; transport: 'live' | 'capture' | 'off' };
-  ocr: { serverEnabled: boolean; provider: 'none' | 'local'; unitCost: string; monthlyLimit: number | null; monthJobs: number; monthPages: number; monthCost: string };
+  ocr: {
+    serverEnabled: boolean; provider: 'none' | 'local'; unitCost: string; monthlyLimit: number | null; monthJobs: number; monthPages: number; monthCost: string;
+    queue?: { queued: number; running: number; done: number; failed: number; skipped: number; lastProblem: null | { status: string; reason: string; at: string }; limits: { concurrency: number; timeoutSec: number; maxMemoryMb: number; minFreeMb: number; maxMegapixels: number }; process: { lastMs: number | null; peakMemoryMb: number | null } };
+  };
   keyDerived: boolean;
   updatedAt: string | null;
 }
@@ -202,6 +205,13 @@ export function IntegrationSettingsCard() {
           </div>
           {!x.ocr.serverEnabled ? <p className="dj-small"><StatusBadge tone="warning">Sunucuda kapalı</StatusBadge> Belge okuma özellik bayrağıyla kapalı. Sunucu belleği ölçüldükten sonra sistem yöneticisi açar.</p> : <p className="dj-small">Okunan tür ve tutarlar yalnız öneridir; Şube belgeleri ekranında kontrol edilip onaylanmadan uygulanmaz.</p>}
           <p className="muted dj-small">Bu ay: {x.ocr.monthJobs} belge, {x.ocr.monthPages} sayfa, maliyet <Money value={x.ocr.monthCost} />.</p>
+          {x.ocr.queue ? (
+            <p className="muted dj-small">
+              Okuma kuyruğu (son 30 gün): {x.ocr.queue.queued} bekleyen, {x.ocr.queue.running} okunan, {x.ocr.queue.done} tamamlanan, {x.ocr.queue.failed} okunamayan.
+              {' '}Sınırlar: aynı anda {x.ocr.queue.limits.concurrency} belge, belge başına en çok {x.ocr.queue.limits.timeoutSec} sn ve {x.ocr.queue.limits.maxMemoryMb} MB; sunucuda {x.ocr.queue.limits.minFreeMb} MB boş bellek yoksa okuma ertelenir.
+              {x.ocr.queue.lastProblem ? <> Son sorun: {x.ocr.queue.lastProblem.reason}</> : null}
+            </p>
+          ) : null}
         </fieldset>
         <div className="dj-form-actions">
           <Button variant="primary" type="submit" busy={save.busy} disabled={!edit}>Bağlantı ayarlarını kaydet</Button>

@@ -5,6 +5,7 @@ import { api, ApiError, newKey } from '@/lib/api';
 import { useApi, useSubmit, type Me } from '@/lib/hooks';
 import { DOC_TYPE_LABEL, DOC_TYPES, date } from '@/lib/format';
 import { Alert, Button, Card, Dialog, EmptyState, ErrorState, Field, Loading, Money, MoneyInput, normalizeAmount, SearchSelect, Segmented, StatusBadge, type Tone, useConfirm } from '@/components/ui';
+import { DraftReview, PhotoStart, type Draft } from './draft';
 
 interface Expense { id: string; date: string; amount: string; category: string; description: string; paidFrom: 'CASH' | 'EMPLOYEE'; status: 'PENDING' | 'APPROVED' | 'REJECTED' | 'CANCELLED'; statusLabel: string; autoApproved: boolean; reason: string | null; documents: (string | null)[]; reimbursed: string | null }
 interface Durum {
@@ -22,7 +23,7 @@ interface Durum {
   limits: { autoApproveLimit: string; documentRequiredAbove: string };
   expenses: Expense[];
 }
-type Panel = 'open' | 'close' | 'handover' | 'receive' | 'expense' | 'doc' | null;
+type Panel = 'open' | 'close' | 'handover' | 'receive' | 'expense' | 'doc' | 'photo' | null;
 const STATUS_TONE: Record<Expense['status'], Tone> = { PENDING: 'warning', APPROVED: 'good', REJECTED: 'critical', CANCELLED: 'neutral' };
 const time = (iso: string) => new Date(iso).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Istanbul' });
 
@@ -33,7 +34,9 @@ const time = (iso: string) => new Date(iso).toLocaleTimeString('tr-TR', { hour: 
 export default function BranchPanel() {
   const me = useApi<Me>('/auth/ben');
   const d = useApi<Durum>(me.data?.user.role === 'BRANCH_STAFF' ? '/sube/durum' : null);
+  const drafts = useApi<Draft[]>(me.data?.user.role === 'BRANCH_STAFF' ? '/sube/taslaklar' : null);
   const [panel, setPanel] = useState<Panel>(null);
+  const [draftId, setDraftId] = useState<string | null>(null);
   const [done, setDone] = useState<{ tone: Tone; title: string; text?: string } | null>(null);
   const [confirmEl, confirm] = useConfirm();
   if (me.data && me.data.user.role !== 'BRANCH_STAFF') {
@@ -41,7 +44,9 @@ export default function BranchPanel() {
     return <Loading label="Yönlendiriliyor…" />;
   }
   const logout = async () => { await api('/auth/cikis', { method: 'POST' }); window.location.replace('/sube/giris'); };
-  const finish = async (msg: { tone: Tone; title: string; text?: string }) => { setPanel(null); setDone(msg); await d.reload(); window.scrollTo({ top: 0, behavior: 'smooth' }); };
+  const finish = async (msg: { tone: Tone; title: string; text?: string }) => { setPanel(null); setDraftId(null); setDone(msg); await Promise.all([d.reload(), drafts.reload()]); window.scrollTo({ top: 0, behavior: 'smooth' }); };
+  const openDraft = (id: string) => { setDraftId(id); setPanel('photo'); };
+  const closePhoto = () => { setPanel(null); setDraftId(null); void drafts.reload(); };
   const data = d.data;
   const s = data?.shift;
   const myShift = !!s?.mine;
@@ -100,7 +105,8 @@ export default function BranchPanel() {
             ) : null}
 
             <section className="dj-branch-actions" aria-label="İşlemler">
-              <Button variant={myShift ? 'primary' : 'secondary'} onClick={() => setPanel('expense')}>Masraf gir</Button>
+              <Button variant={myShift ? 'primary' : 'secondary'} onClick={() => { setDraftId(null); setPanel('photo'); }}>Fişle masraf gir</Button>
+              <Button onClick={() => setPanel('expense')}>Fişsiz masraf gir</Button>
               {myShift ? <Button onClick={() => setPanel('doc')}>Belge ekle</Button> : null}
               {myShift ? <Button onClick={() => setPanel('handover')} disabled={!data.colleagues.length} title={!data.colleagues.length ? 'Şubede başka personel hesabı yok' : undefined}>Kasayı devret</Button> : null}
               {myShift ? <Button onClick={() => setPanel('close')}>Gün sonunu yap</Button> : null}
@@ -112,8 +118,21 @@ export default function BranchPanel() {
               </Card>
             ) : null}
 
+            {drafts.data?.length ? (
+              <Card title="Tamamlanmamış taslaklar" subtitle="Fotoğrafı çekilmiş ama henüz gönderilmemiş masraflar">
+                <ul className="dj-draft-list">
+                  {drafts.data.map((x) => (
+                    <li key={x.id}>
+                      <span>{x.read?.vendorName.value ?? x.suggestion?.description ?? 'Belge'}{x.suggestion?.amount ? <> · <Money value={x.suggestion.amount} /></> : null} <StatusBadge tone={x.status === 'READING' ? 'info' : 'warning'}>{x.statusLabel}</StatusBadge></span>
+                      <Button size="sm" onClick={() => openDraft(x.id)}>Kontrol et ve gönder</Button>
+                    </li>
+                  ))}
+                </ul>
+              </Card>
+            ) : null}
+
             <Card title="Masraflarım" subtitle={`${Number(data.limits.autoApproveLimit) > 0 ? `${fmt(data.limits.autoApproveLimit)} ₺'ye kadar kasa masrafları kendiliğinden onaylanır; üstü merkez onayına gider. ` : 'Tüm masraflar merkez onayına gider. '}${Number(data.limits.documentRequiredAbove) > 0 ? `${fmt(data.limits.documentRequiredAbove)} ₺ üstünde belge fotoğrafı gerekir.` : 'Her masrafa belge fotoğrafı ekleyin.'}`}>
-              {data.expenses.length ? <ExpenseList items={data.expenses} onDone={finish} /> : <EmptyState title="Henüz masraf girmediniz" reason="Şube için yaptığınız harcamaları “Masraf gir” ile kaydedin. Fişin fotoğrafını eklemeyi unutmayın." />}
+              {data.expenses.length ? <ExpenseList items={data.expenses} onDone={finish} /> : <EmptyState title="Henüz masraf girmediniz" reason="Şube için yaptığınız harcamada “Fişle masraf gir” ile fişin fotoğrafını çekin; bilgiler okunup forma yazılır." />}
             </Card>
 
             <details className="dj-branch-more">
@@ -143,7 +162,10 @@ export default function BranchPanel() {
           <CloseForm onSubmit={async (v) => { const r = await api<{ hasDifference: boolean }>('/sube/vardiya-kapat', { method: 'POST', json: v }); await finish({ tone: 'good', title: 'Gün sonu kaydedildi', text: r.hasDifference ? 'Kasa sayımında fark var; merkez inceleyecek.' : 'Z raporu ve POS slipini “Belge ekle” ile yüklemeyi unutmayın.' }); }} />
           ) : null}
         </Dialog>
-        <Dialog open={panel === 'expense'} onClose={() => setPanel(null)} title="Masraf gir">
+        <Dialog open={panel === 'photo'} onClose={closePhoto} title={draftId ? 'Masrafı kontrol et' : 'Fişle masraf gir'}>
+          {panel === 'photo' && data ? (draftId ? <DraftReview id={draftId} ctx={data} onDone={finish} onDiscard={finish} /> : <PhotoStart onCreated={(x) => { setDraftId(x.id); void drafts.reload(); }} />) : null}
+        </Dialog>
+        <Dialog open={panel === 'expense'} onClose={() => setPanel(null)} title="Fişsiz masraf gir">
           {panel === 'expense' && data ? <ExpenseForm d={data} onDone={finish} /> : null}
         </Dialog>
         <Dialog open={panel === 'doc'} onClose={() => setPanel(null)} title="Belge ekle">

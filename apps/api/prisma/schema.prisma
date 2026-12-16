@@ -1244,10 +1244,36 @@ model BranchExpense {
   journalId        String?   @db.Uuid
   reimbursedAmount Decimal   @default(0) @db.Decimal(18, 2)
   idempotencyKey   String
+  /// Paket 05: belgeden okunan taslaktan gelen masrafta cari ve belge no (onayda deftere taşınır)
+  counterpartyId   String?   @db.Uuid
+  documentNo       String?
+  /// MANUAL veya DOCUMENT (belgeden taslak: merkez onayı zorunlu)
+  source           String    @default("MANUAL")
 
   @@unique([tenantId, id])
   @@unique([tenantId, idempotencyKey])
   @@map("branch_expense")
+}
+
+/// Paket 05: belgeden masraf taslağı. Okuma sonucu yalnız öneridir; personel kontrol edip gönderir, merkez onaylar.
+model ExpenseDraft {
+  id              String   @id @default(uuid()) @db.Uuid
+  tenantId        String   @db.Uuid
+  businessId      String   @db.Uuid
+  branchId        String   @db.Uuid
+  documentId      String   @db.Uuid
+  createdById     String   @db.Uuid
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @default(now()) @updatedAt
+  status          String   @default("READING")
+  readResult      Json?
+  suggestion      Json?
+  readNote        String?
+  branchExpenseId String?  @db.Uuid
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, documentId])
+  @@map("expense_draft")
 }
 
 /// Personel masraf iadesi ödemesi (kısmi olabilir)

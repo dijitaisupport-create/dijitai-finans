@@ -1,0 +1,163 @@
+'use client';
+import { FormEvent, useEffect, useRef, useState } from 'react';
+import { api, ApiError, newKey } from '@/lib/api';
+import { useSubmit } from '@/lib/hooks';
+import { shrinkImage } from '@/lib/image';
+import { date } from '@/lib/format';
+import { Alert, Button, Field, Loading, Money, MoneyInput, normalizeAmount, SearchSelect, Segmented, type Tone, useConfirm } from '@/components/ui';
+import { ConfidenceTag, ReadDetails, type ReceiptRead } from '@/components/receipt-read';
+
+export interface Draft {
+  id: string;
+  status: 'READING' | 'READY' | 'MANUAL' | 'SUBMITTED' | 'DISCARDED';
+  statusLabel: string;
+  createdAt: string;
+  note: string | null;
+  document: { id: string; fileName: string | null; docType: string | null };
+  read: ReceiptRead | null;
+  suggestion: null | {
+    amount: string | null; date: string | null; documentNo: string | null; description: string | null;
+    category: null | { categoryId: string; name: string | null; confidence: number; reason: string };
+    counterparty: null | { name: string; confidence: number; reason: string };
+    paidFrom: 'CASH' | null; paidFromHint: string | null;
+  };
+}
+interface Ctx { cash: { id: string } | null; today: string; categories: { id: string; name: string; parentId: string | null }[]; employees: { id: string; name: string }[] }
+type Done = (m: { tone: Tone; title: string; text?: string }) => Promise<void>;
+const trAmount = (v: string | null) => (v ? Number(v).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '');
+const addDays = (d: string, n: number) => new Date(Date.parse(`${d}T12:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
+
+/** 1. adım: fotoğraf. Seçilir seçilmez küçültülüp yüklenir; ek alan sorulmaz. */
+export function PhotoStart({ onCreated }: { onCreated: (d: Draft) => void }) {
+  const ref = useRef<HTMLInputElement>(null);
+  const up = useSubmit(async (file: File) => {
+    const f = new FormData();
+    f.set('file', await shrinkImage(file));
+    onCreated(await api<Draft>('/sube/belgeden-masraf', { method: 'POST', body: f }));
+  });
+  return (
+    <div className="dj-form dj-form-one">
+      <p className="muted" style={{ margin: 0 }}>Fişin veya faturanın tamamı görünecek şekilde, düz ve aydınlık bir yerde fotoğrafını çekin. Tutar, tarih ve firma okunup forma yazılır; siz yalnızca kontrol edersiniz.</p>
+      <input ref={ref} className="sr-only" id="dj-photo" type="file" accept="image/jpeg,image/png,image/webp,application/pdf" capture="environment" onChange={(e) => { const f = e.target.files?.[0]; if (f) void up.run(f); }} />
+      <Button variant="primary" busy={up.busy} onClick={() => ref.current?.click()}>{up.busy ? 'Yükleniyor…' : 'Fotoğrafı çek'}</Button>
+      <p className="dj-small muted" style={{ margin: 0 }}>Kamera açılmazsa aynı düğmeyle galeriden seçebilirsiniz. Belge yalnız bu sunucuda saklanır ve okunur.</p>
+      {up.error ? <Alert tone="critical" title={up.error.code === 'DUPLICATE_DOCUMENT' ? 'Bu belge daha önce yüklenmiş' : 'Yüklenemedi'}>{up.error.message}</Alert> : null}
+    </div>
+  );
+}
+
+/** 2. adım: okunan bilgileri kontrol edip merkeze gönder. Okuma bitene kadar bekleme ekranı; istenirse elle doldurulur. */
+export function DraftReview({ id, ctx, onDone, onDiscard }: { id: string; ctx: Ctx; onDone: Done; onDiscard: Done }) {
+  const [d, setD] = useState<Draft | null>(null);
+  const [err, setErr] = useState<ApiError | null>(null);
+  const [manual, setManual] = useState(false);
+  const [waited, setWaited] = useState(0);
+  useEffect(() => {
+    let alive = true;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const load = async (n: number) => {
+      try {
+        const x = await api<Draft>(`/sube/taslak/${id}`);
+        if (!alive) return;
+        setD(x);
+        setWaited(n);
+        if (x.status === 'READING' && n < 40) timer = setTimeout(() => void load(n + 1), 1500);
+      } catch (e) {
+        if (alive) setErr(e instanceof ApiError ? e : new ApiError(0, 'NETWORK', 'Sunucuya ulaşılamadı'));
+      }
+    };
+    void load(0);
+    return () => { alive = false; if (timer) clearTimeout(timer); };
+  }, [id]);
+  if (err) return <Alert tone="critical" title="Taslak açılamadı">{err.message}</Alert>;
+  if (!d) return <Loading label="Taslak açılıyor…" />;
+  if (d.status === 'READING' && !manual) {
+    return (
+      <div className="dj-form dj-form-one" aria-live="polite">
+        <Loading label="Belge okunuyor…" />
+        <p className="muted" style={{ margin: 0 }}>{waited > 10 ? 'Okuma beklenenden uzun sürüyor. Bekleyebilir veya bilgileri kendiniz girebilirsiniz.' : 'Genellikle birkaç saniye sürer.'}{d.note ? ` ${d.note}` : ''}</p>
+        <Button onClick={() => setManual(true)}>Beklemeden elle doldur</Button>
+      </div>
+    );
+  }
+  return <DraftForm key={`${d.id}-${d.status}`} d={d} ctx={ctx} onDone={onDone} onDiscard={onDiscard} />;
+}
+
+function DraftForm({ d, ctx, onDone, onDiscard }: { d: Draft; ctx: Ctx; onDone: Done; onDiscard: Done }) {
+  const s = d.suggestion;
+  const [key] = useState(newKey);
+  const [amount, setAmount] = useState(trAmount(s?.amount ?? null));
+  const [categoryId, setCat] = useState(s?.category?.categoryId ?? '');
+  const [description, setDesc] = useState(s?.description ?? '');
+  const minDate = addDays(ctx.today, -7);
+  const readDate = s?.date && s.date >= minDate && s.date <= ctx.today ? s.date : null;
+  const [day, setDay] = useState(readDate ?? ctx.today);
+  const [paidFrom, setPaidFrom] = useState<'CASH' | 'EMPLOYEE' | ''>(s?.paidFrom ?? (s ? '' : ctx.cash ? 'CASH' : 'EMPLOYEE'));
+  const [employeeId, setEmp] = useState('');
+  const [documentNo, setDocNo] = useState(s?.documentNo ?? '');
+  const [useCp, setUseCp] = useState(!!s?.counterparty && s.counterparty.confidence >= 80);
+  const [confirmEl, confirm] = useConfirm();
+  const fromRead = d.status === 'READY';
+  const save = useSubmit(async () => {
+    const r = await api<{ status: string; autoApproved: boolean; reasons: string[] }>(`/sube/taslak/${d.id}/gonder`, {
+      method: 'POST',
+      json: { idempotencyKey: key, amount: normalizeAmount(amount), categoryId, description: description.trim(), paidFrom, ...(paidFrom === 'EMPLOYEE' ? { employeeId } : {}), date: day, ...(documentNo.trim() ? { documentNo: documentNo.trim() } : {}), useCounterparty: useCp },
+    });
+    await onDone(r.autoApproved ? { tone: 'good', title: 'Masraf kaydedildi', text: 'Limit içinde olduğu için onaylandı.' } : { tone: 'info', title: 'Masraf merkez onayına gönderildi', text: fromRead ? 'Belgeden okunan masraflar merkez kontrol edip onaylayınca kasaya işlenir.' : r.reasons.join(' ') });
+  });
+  const discard = async () => {
+    if (!(await confirm({ title: 'Bu taslaktan vazgeçilsin mi?', message: 'Fotoğraf ve okunan bilgiler masraf olarak gönderilmez.', undo: 'Gerekirse fotoğrafı yeniden çekebilirsiniz.', confirmLabel: 'Taslaktan vazgeç', danger: true }))) return;
+    try { await api(`/sube/taslak/${d.id}/vazgec`, { method: 'POST' }); await onDiscard({ tone: 'info', title: 'Taslaktan vazgeçildi' }); }
+    catch (e) { await onDiscard({ tone: 'critical', title: 'Vazgeçilemedi', text: e instanceof ApiError ? e.message : 'Tekrar deneyin' }); }
+  };
+  const cats = ctx.categories.map((c) => ({ id: c.id, name: c.parentId ? `${ctx.categories.find((p) => p.id === c.parentId)?.name ?? ''} › ${c.name}` : c.name }));
+  const read = d.read;
+  const amountChanged = !!s?.amount && normalizeAmount(amount) !== '' && Number(normalizeAmount(amount)) !== Number(s.amount);
+  return (
+    <form className="dj-form dj-form-one" onSubmit={(e: FormEvent) => { e.preventDefault(); void save.run(); }}>
+      {fromRead ? (
+        <Alert tone="info" title="Belgeden okundu, lütfen kontrol edin">Okunan değerler öneridir. Yanlış olanı düzeltin; masraf merkez onayından sonra kasaya işlenir.</Alert>
+      ) : (
+        <Alert tone="neutral" title="Bilgileri girin">{d.note ?? 'Belge okunamadı.'} Fotoğraf masrafa eklenecek.</Alert>
+      )}
+      <Field label="Tutar" hint={read?.total.value ? read.total.reason : 'Fişteki genel toplam (KDV dahil)'}>{(id) => (
+        <div className="dj-read-field"><MoneyInput id={id} value={amount} onChange={setAmount} required />{read ? <ConfidenceTag f={read.total} /> : null}</div>
+      )}</Field>
+      {amountChanged ? <p className="dj-small muted" style={{ margin: 0 }}>Okunan tutar <Money value={s!.amount} />. Değiştirdiğiniz tutar merkezde ayrıca görünür.</p> : null}
+      <Field label="Gider başlığı" hint={s?.category ? `Öneri: ${s.category.reason}` : 'Başlık önerilemedi; listeden seçin'}>{(id) => <SearchSelect id={id} value={categoryId} onChange={setCat} options={cats} placeholder="Başlık seçin" />}</Field>
+      <Field label="Ne için harcandı?">{(id) => <input id={id} value={description} onChange={(e) => setDesc(e.target.value)} required minLength={2} maxLength={300} placeholder="Örn. temizlik malzemesi" />}</Field>
+      <div className="dj-field">
+        <span className="dj-field-label">Kim ödedi?</span>
+        <Segmented label="Kim ödedi" value={paidFrom || ('' as 'CASH')} onChange={setPaidFrom} options={[...(ctx.cash ? [{ value: 'CASH' as const, label: 'Şube kasasından' }] : []), { value: 'EMPLOYEE' as const, label: 'Kendi cebinden' }]} />
+        {s?.paidFromHint ? <span className="dj-small muted">{s.paidFromHint}</span> : null}
+      </div>
+      {paidFrom === 'EMPLOYEE' ? (
+        <Field label="Ödeyen personel" hint="Merkez onaylayınca kişiye geri ödenecek tutar olarak izlenir">{(id) => <select id={id} value={employeeId} onChange={(e) => setEmp(e.target.value)} required><option value="">Seçin</option>{ctx.employees.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select>}</Field>
+      ) : null}
+      {s?.counterparty ? (
+        <label className="dj-check">
+          <input type="checkbox" checked={useCp} onChange={(e) => setUseCp(e.target.checked)} />
+          <span>Firma: <strong>{s.counterparty.name}</strong> <span className="dj-small muted">({s.counterparty.reason})</span></span>
+        </label>
+      ) : null}
+      <details className="dj-branch-more">
+        <summary>Tarih, belge no ve okunan diğer bilgiler</summary>
+        <div className="stack" style={{ marginTop: 10 }}>
+          <Field label="Harcama tarihi" hint={s?.date && !readDate ? `Okunan tarih ${date(s.date)}; son 7 gün dışında olduğu için bugün yazıldı` : 'Son 7 gün içinde olmalı'}>{(id) => (
+            <div className="dj-read-field"><input id={id} type="date" value={day} min={minDate} max={ctx.today} onChange={(e) => setDay(e.target.value)} required />{read ? <ConfidenceTag f={read.date} /> : null}</div>
+          )}</Field>
+          <Field label="Belge no" optional>{(id) => (
+            <div className="dj-read-field"><input id={id} value={documentNo} onChange={(e) => setDocNo(e.target.value)} maxLength={40} />{read ? <ConfidenceTag f={read.documentNo} /> : null}</div>
+          )}</Field>
+          {read ? <ReadDetails read={read} /> : null}
+        </div>
+      </details>
+      {save.error ? <Alert tone="critical" title="Gönderilemedi">{save.error.message}</Alert> : null}
+      <div className="dj-form-actions">
+        <Button type="button" onClick={discard}>Taslaktan vazgeç</Button>
+        <Button variant="primary" type="submit" busy={save.busy} disabled={!amount.trim() || !categoryId || description.trim().length < 2 || !paidFrom || (paidFrom === 'EMPLOYEE' && !employeeId)}>Masrafı gönder</Button>
+      </div>
+      {confirmEl}
+    </form>
+  );
+}

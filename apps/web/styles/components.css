@@ -351,3 +351,17 @@ button.dj-info-drill:focus-visible { outline: 2px solid var(--dj-focus, var(--dj
 .dj-hours input[type='time'] { min-width: 0; width: 100%; }
 @media (max-width: 480px) { .dj-hours { grid-template-columns: 1fr 1fr; } .dj-hours > .dj-hours-day { grid-column: 1 / -1; margin-top: var(--dj-space-2); } }
 .dj-doc-thumbs { display: flex; flex-wrap: wrap; gap: var(--dj-space-2); }
+
+/* Paket 05: belgeden masraf taslağı ve okunan alanlar */
+.dj-check { display: flex; gap: var(--dj-space-2); align-items: flex-start; min-height: 44px; padding: 8px 0; cursor: pointer; }
+.dj-check input { width: 20px; height: 20px; margin-top: 2px; flex: 0 0 auto; accent-color: var(--dj-accent, currentColor); }
+.dj-read-field { display: flex; gap: var(--dj-space-2); align-items: center; flex-wrap: wrap; }
+.dj-read-field > input, .dj-read-field > .dj-input-unit { flex: 1 1 160px; min-width: 0; }
+.dj-read { display: grid; gap: var(--dj-space-3); }
+.dj-read-table th[scope='row'] { white-space: nowrap; font-weight: 600; width: 1%; }
+.dj-read-value { display: flex; gap: var(--dj-space-2); align-items: center; flex-wrap: wrap; overflow-wrap: anywhere; }
+.dj-read-reason { display: block; margin-top: 2px; }
+.dj-read-vat { display: inline-block; margin-right: var(--dj-space-2); }
+.dj-draft-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--dj-space-2); }
+.dj-draft-list li { display: flex; justify-content: space-between; gap: var(--dj-space-2); align-items: center; flex-wrap: wrap; padding: 8px 0; border-bottom: 1px solid var(--dj-border); }
+.dj-draft-list li:last-child { border-bottom: 0; }
