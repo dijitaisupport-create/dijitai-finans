@@ -8,7 +8,7 @@
 # Kullanım (sunucuda, sahip rolüyle):
 #   sudo deploy/scripts/rollback-compat.sh hazirla [veritabanı]   # release.sh <eski sürüm> ÖNCESİ
 #   sudo deploy/scripts/rollback-compat.sh geri-al [veritabanı]   # release.sh <yeni sürüm> SONRASI
-#   sudo deploy/scripts/rollback-compat.sh durum   [veritabanı]
+#   sudo deploy/scripts/rollback-compat.sh durum   [veritabanı]   # yalnız okur, tablo oluşturmaz
 # Yerelde: PSQL="psql postgresql://finans_owner:...@localhost/finans_rb" deploy/scripts/rollback-compat.sh hazirla
 set -euo pipefail
 mode="${1:?hazirla | geri-al | durum}"
@@ -16,7 +16,10 @@ db="${2:-finans_prod}"
 PSQL="${PSQL:-sudo -u postgres psql -X -v ON_ERROR_STOP=1 -d $db}"
 run() { $PSQL -v ON_ERROR_STOP=1 -X -q "$@"; }
 
-run <<'SQL'
+# Bekletme tablosu yalnız "hazirla" ile oluşturulur ve "geri-al" sonunda kaldırılır. "durum" hiçbir şey yazmaz.
+# Tablo yedek rolüne okunur kılınır: aksi halde pg_dump (finans_backup) "permission denied" ile yedeği bozar.
+create_hold() {
+  run <<'SQL'
 SET client_min_messages = warning;
 CREATE TABLE IF NOT EXISTS ops_rollback_role_hold (
   "userId" uuid PRIMARY KEY,
@@ -28,10 +31,16 @@ CREATE TABLE IF NOT EXISTS ops_rollback_role_hold (
   "heldAt" timestamptz NOT NULL DEFAULT now()
 );
 REVOKE ALL ON ops_rollback_role_hold FROM PUBLIC;
+DO $$ BEGIN
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'finans_backup') THEN GRANT SELECT ON ops_rollback_role_hold TO finans_backup; END IF;
+END $$;
 SQL
+}
+has_hold() { [ "$(run -At -c "SELECT to_regclass('public.ops_rollback_role_hold') IS NOT NULL")" = "t" ]; }
 
 case "$mode" in
   hazirla)
+    create_hold
     run <<'SQL'
 BEGIN;
 INSERT INTO ops_rollback_role_hold ("userId", "tenantId", role, status, permissions, scopes)
@@ -49,6 +58,7 @@ COMMIT;
 SQL
     ;;
   geri-al)
+    has_hold || { echo "Bekletilen hesap tablosu yok; geri alınacak bir şey yok"; exit 0; }
     run <<'SQL'
 BEGIN;
 DO $$ BEGIN
@@ -62,13 +72,15 @@ INSERT INTO user_scope (id, "tenantId", "userId", "businessId", "branchId")
 SELECT gen_random_uuid(), h."tenantId", h."userId", (x->>'businessId')::uuid, (x->>'branchId')::uuid
 FROM ops_rollback_role_hold h, jsonb_array_elements(h.scopes) x;
 DELETE FROM ops_rollback_role_hold;
+DROP TABLE ops_rollback_role_hold;
 COMMIT;
 SQL
     ;;
   durum) ;;
   *) echo "Bilinmeyen komut: $mode"; exit 2 ;;
 esac
-run -At -c "SELECT 'bekleyen_hesap=' || count(*) FROM ops_rollback_role_hold" -c "SELECT 'sube_personeli=' || count(*) FROM app_user WHERE role::text = 'BRANCH_STAFF'"
+if has_hold; then run -At -c "SELECT 'bekleyen_hesap=' || count(*) FROM ops_rollback_role_hold"; else echo "bekleyen_hesap=0"; fi
+run -At -c "SELECT 'sube_personeli=' || count(*) FROM app_user WHERE role::text = 'BRANCH_STAFF'"
 # Paket 05 (6fc1bc2'ye dönüşten önce sıfır olmalı): eski sürüm bunları göstermez veya farklı işler.
 # Tablo/sütun yoksa (Paket 05 migration'ı uygulanmadı) satır yazılmaz.
 for q in \
