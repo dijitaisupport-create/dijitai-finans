@@ -6,11 +6,14 @@ import { AuthContext, hasPermission } from '../auth/context';
 import { AiDataService } from './ai-data.service';
 import { AiGatewayService } from './gateway.service';
 import { cashGap, supplierChanges } from './agents';
+import { PlanningService } from '../planning/planning.service';
+import { budgetCompare } from '../budget/budget.controller';
 import { dayTr, monthTr, pctTr, SourceLink, tl, untrusted } from './types';
 
 export type Intent =
   | 'CASH_NOW' | 'CASH_GAP' | 'TOP_EXPENSE_BRANCH' | 'LOSS_BRANCH' | 'SGK' | 'PERSONNEL_PCT' | 'WHY_INCREASE'
-  | 'PAYABLES' | 'RECEIVABLES' | 'PAYMENTS_SOON' | 'PRICE_INCREASE_SUPPLIER' | 'YESTERDAY_SALES' | 'UNKNOWN';
+  | 'PAYABLES' | 'RECEIVABLES' | 'PAYMENTS_SOON' | 'PRICE_INCREASE_SUPPLIER' | 'YESTERDAY_SALES'
+  | 'REVENUE' | 'EXPENSE_TOTAL' | 'PROFIT' | 'COMPARE' | 'BREAK_EVEN' | 'BUDGET' | 'PERIOD_END_CASH' | 'EXPECTED_IN' | 'TOP_SALES_BRANCH' | 'UNKNOWN';
 
 export interface Answer {
   intent: Intent;
@@ -40,16 +43,32 @@ export const EXAMPLES = [
   'Personel maliyeti cironun yüzde kaçı?',
   'Son 3 ayda en çok zam yapan tedarikçi hangisi?',
   'Önümüzdeki ay nakit açığı olacak mı?',
+  'Geçen ay ciro ne kadardı?',
+  'Bu ay kâr ne durumda?',
+  'Son 3 ayda toplam gider ne kadar?',
+  'Kasım ayında elektriğe ne ödedik?',
+  'Bu ayı geçen ayla karşılaştır',
+  'En çok satan şube hangisi?',
+  'Başa baş noktası ne?',
+  'Bütçeyi aşan kalem var mı?',
+  'Ay sonunda ne kadar nakit kalır?',
+  'Bu ay daha ne kadar tahsilat bekliyoruz?',
 ];
 
 /** Türkçe karakterleri sadeleştirir: büyük/küçük harf ve ı/i, ş/s, ğ/g, ü/u, ö/o, ç/c farkı aranmaz */
 export function norm(s: string): string {
-  return s.toLocaleLowerCase('tr-TR').replace(/ı/g, 'i').replace(/ş/g, 's').replace(/ğ/g, 'g').replace(/ü/g, 'u').replace(/ö/g, 'o').replace(/ç/g, 'c').replace(/[^a-z0-9% ]+/g, ' ').replace(/\s+/g, ' ').trim();
+  return s.toLocaleLowerCase('tr-TR').replace(/ı/g, 'i').replace(/ş/g, 's').replace(/ğ/g, 'g').replace(/ü/g, 'u').replace(/ö/g, 'o').replace(/ç/g, 'c').replace(/[âà]/g, 'a').replace(/[îì]/g, 'i').replace(/[ûù]/g, 'u').replace(/[^a-z0-9% ]+/g, ' ').replace(/\s+/g, ' ').trim();
 }
 
 /** Soru → niyet. Yalnız sabit kalıplar; soru metni sorguya, SQL'e veya talimata dönüşmez. */
-export function detectIntent(q: string): Intent {
+export function detectIntent(q: string, opts: { category?: boolean } = {}): Intent {
   const s = norm(q);
+  if (/basa ?bas|kac (lira|tl) sat|satis hedef|hedef ciro|gunluk hedef/.test(s)) return 'BREAK_EVEN';
+  if (/butce/.test(s)) return 'BUDGET';
+  if (/(ay|donem) sonu(nda)?.*(nakit|para|bakiye)|(nakit|para|bakiye).*(ay|donem) sonu/.test(s)) return 'PERIOD_END_CASH';
+  if (/(beklenen|gelecek|gelmesi gereken|bekledigimiz|bekliyoruz).*(tahsilat|para)|tahsilat.*(bekl|gelecek)/.test(s)) return 'EXPECTED_IN';
+  if (/karsilastir|kiyasla|(gecen|onceki) (aya|yila|haftaya|yilin ayni) ?(gore)?/.test(s)) return 'COMPARE';
+  if (/en (cok|fazla|yuksek|iyi) (satis|ciro|satan|kazandiran|kazanan)|en cok satan|en iyi (sube|isletme)/.test(s)) return 'TOP_SALES_BRANCH';
   if (/zam|fiyat (art|yuksel)/.test(s) && /tedarikci|firma|satici/.test(s)) return 'PRICE_INCREASE_SUPPLIER';
   if (/(nakit )?acig|acik ver|nakit yet|nakit tahmin|(onumuzdeki|gelecek) (ay|hafta|gun).*nakit|nakit.*(onumuzdeki|gelecek)/.test(s)) return 'CASH_GAP';
   if (/sgk/.test(s)) return 'SGK';
@@ -57,10 +76,13 @@ export function detectIntent(q: string): Intent {
   if (/(neden|niye|nicin|sebebi|nedeni)/.test(s) && /(art|yuksel|fazla|cok)/.test(s)) return 'WHY_INCREASE';
   if (/zarar/.test(s)) return 'LOSS_BRANCH';
   if (/(en (fazla|cok|yuksek)|hangi sube).*(gider|harcama|masraf)|(gider|harcama|masraf).*(en (fazla|cok|yuksek))/.test(s)) return 'TOP_EXPENSE_BRANCH';
-  if (/odeme|odenecek|odeyecek/.test(s) && /(bu hafta|hafta|bugun|yarin|yakin|7 gun)/.test(s)) return 'PAYMENTS_SOON';
+  if (/odeme|odenecek|odeyecek/.test(s) && /(hafta|bugun|yarin|yakin|gun|onumuzdeki|gelecek)/.test(s)) return 'PAYMENTS_SOON';
   if (/borc/.test(s) && !/alacak/.test(s)) return 'PAYABLES';
   if (/alacak|tahsil edilmemis/.test(s)) return 'RECEIVABLES';
-  if (/dun/.test(s) && /(satis|ciro|hasilat|gelir)/.test(s)) return 'YESTERDAY_SALES';
+  if (/\bdun\b/.test(s) && /(satis|ciro|hasilat|gelir)/.test(s) && !/(gider|masraf|kar)/.test(s)) return 'YESTERDAY_SALES';
+  if (/\bkar\b|\bkari\b|karli|kazanc|kazandi|faaliyet sonuc|zararda miyiz|net sonuc/.test(s)) return 'PROFIT';
+  if (/ciro|satis|hasilat|gelir/.test(s) && !/(gider|masraf|harcama)/.test(s)) return 'REVENUE';
+  if (/gider|masraf|harcama|ne odedik|odedigimiz/.test(s) || (opts.category && /(ne kadar|toplam|kac|tutar)/.test(s))) return 'EXPENSE_TOTAL';
   if (/(ne kadar|toplam|mevcut|kac).*(para|nakit|bakiye)|(para|nakit|bakiye).*(ne kadar|var)|kasada|bankada/.test(s)) return 'CASH_NOW';
   return 'UNKNOWN';
 }
@@ -79,6 +101,7 @@ export class AiAssistantService {
     private readonly db: PrismaService,
     private readonly data: AiDataService,
     private readonly gateway: AiGatewayService,
+    private readonly plan: PlanningService,
   ) {}
 
   async ask(ctx: AuthContext, question: string): Promise<Answer> {
@@ -86,9 +109,19 @@ export class AiAssistantService {
     const q = question.replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 300);
     if (q.length < 3) throw new DomainError('Sorunuzu yazın', 'QUESTION_REQUIRED');
     const t0 = Date.now();
-    const intent = detectIntent(q);
     const today = core.todayInTz();
     const n = await this.data.names(ctx);
+    // Kalem, işletme ve şube adı yalnız kullanıcının yetkili olduğu listeden eşleştirilir; tahmin yapılmaz
+    const catMatch = core.matchName(q, n.categories.map((c) => ({ id: c.name, names: [c.name] })));
+    const unitMatch = core.matchName(q, [
+      ...[...n.business].map(([id, nm]) => ({ id, names: [nm, n.businessShort.get(id) ?? nm], kind: 'business' as const })),
+      ...[...n.branch].map(([id, nm]) => ({ id, names: [nm], kind: 'branch' as const })),
+    ]);
+    const unit = unitMatch.match;
+    const filter = unit ? (unit.kind === 'business' ? { businessId: unit.id } : { businessId: n.branchBusiness.get(unit.id), branchId: unit.id }) : {};
+    const unitLabel = unit ? (unit.kind === 'business' ? n.business.get(unit.id)! : `${n.business.get(n.branchBusiness.get(unit.id) ?? '') ?? 'İşletme'} › ${n.branch.get(unit.id)}`) : null;
+    const intent = detectIntent(q, { category: !!catMatch.match });
+    const range = core.parseTrRange(q, today);
     const scope = ctx.scope.all ? 'Tüm grup (yetki kapsamınız)' : `Yetkili olduğunuz ${n.business.size} işletme${ctx.scope.branchIds.length ? ` ve ${ctx.scope.branchIds.length} şube` : ''}`;
     const fr = await this.data.freshness(ctx);
     const freshness = fr.sources
@@ -98,9 +131,13 @@ export class AiAssistantService {
     const name = (biz: string, br: string | null, alloc?: string | null) => `${n.business.get(biz) ?? 'İşletme'}${br ? ` › ${n.branch.get(br) ?? 'Şube'}` : alloc === 'UNALLOCATED' ? ' › dağıtılmamış' : ' › merkez'}`;
     const wantsLast = /gecen ay|onceki ay/.test(norm(q));
     const month = wantsLast ? core.addMonths(today.slice(0, 7), -1) : today.slice(0, 7);
-    const mFrom = `${month}-01`;
-    const mTo = month === today.slice(0, 7) ? today : monthEnd(month);
-    const period = { from: mFrom, to: mTo, label: month === today.slice(0, 7) ? `${monthTr(month)} (ay başından bugüne)` : monthTr(month) };
+    // Sorudaki geçmiş tarih ifadesi dönemi belirler; yoksa bu ay (başından bugüne)
+    const past = range && !range.future && range.from <= today ? range : null;
+    const mFrom = past ? past.from : `${month}-01`;
+    const mTo = past ? (past.to > today ? today : past.to) : month === today.slice(0, 7) ? today : monthEnd(month);
+    const period = past ? { from: mFrom, to: mTo, label: past.to > today ? `${past.label} (bugüne kadar)` : past.label } : { from: mFrom, to: mTo, label: month === today.slice(0, 7) ? `${monthTr(month)} (ay başından bugüne)` : monthTr(month) };
+    const scopeNote = unitLabel ? [`Kapsam: ${untrusted(unitLabel, 80)}.`] : unitMatch.ambiguous.length ? [`Sorudaki ad birden fazla birimle eşleşti (${unitMatch.ambiguous.slice(0, 3).map((u) => untrusted(u.names[0], 40)).join(', ')}); tüm kapsam gösterildi.`] : [];
+    const fq = (p: string) => `${p}${filter.businessId ? `${p.includes('?') ? '&' : '?'}businessId=${filter.businessId}${'branchId' in filter && filter.branchId ? `&branchId=${filter.branchId}` : ''}` : ''}`;
 
     let a: Answer;
     switch (intent) {
@@ -253,15 +290,15 @@ export class AiAssistantService {
       }
       case 'PAYMENTS_SOON': {
         const s = norm(q);
-        const days = /bugun/.test(s) ? 0 : /yarin/.test(s) ? 1 : 6;
-        const f = await this.data.forecast(ctx, [7]);
+        const days = range?.future ? Math.min(90, Math.max(0, Math.round((Date.parse(range.to) - Date.parse(today)) / 86400000))) : /bugun/.test(s) ? 0 : /yarin/.test(s) ? 1 : 6;
+        const f = await this.data.forecast(ctx, [Math.max(7, days + 1)]);
         const outs = f.allItems.filter((i) => m0(i.amount).lt(0) && i.date <= core.addDays(today, days)).sort((x, y) => x.date.localeCompare(y.date));
         const total = outs.reduce((x, i) => x.plus(i.amount), m0(0)).abs();
         const CERT: Record<string, string> = { RECEIVABLE: 'Kesin', PAYABLE: 'Kesin', LOAN: 'Kesin', EXPENSE_CARD: 'Planlı', RENT: 'Planlı', SALARY: 'Planlı', POS: 'Tahmini' };
         a = { ...base, intent, answered: true, title: days === 0 ? 'Bugünkü ödemeler' : 'Yakın ödemeler',
           text: outs.length ? [`${days === 0 ? 'Bugün' : `${dayTr(today)}–${dayTr(core.addDays(today, days))} arasında`} ${outs.length} ödeme bekleniyor, toplam ${tl(total.toFixed(2))}.`] : ['Bu aralıkta kayıtlı ödeme yok.'],
           table: outs.length ? { columns: ['Tarih', 'Ödeme', 'Tür', 'Tutar'], align: ['left', 'left', 'left', 'right'], rows: outs.slice(0, 20).map((i) => [dayTr(i.date), untrusted(i.label, 60), CERT[i.source] ?? 'Tahmini', tl(m0(i.amount).abs().toFixed(2))]) } : null,
-          period: { from: today, to: core.addDays(today, days), label: days === 0 ? 'Bugün' : 'Bu hafta (7 gün)' },
+          period: { from: today, to: core.addDays(today, days), label: days === 0 ? 'Bugün' : range?.future ? range.label : 'Bu hafta (7 gün)' },
           sources: [{ label: 'Ödenecekler', href: '/odenecekler' }, { label: 'Nakit tahmini', href: '/nakit-tahmini' }],
           method: 'Vadeli borçlar, kredi taksitleri, masraf kartları ve (bordro izniyle) maaşlar; vadesi geçmişler ayrı listededir.',
           caveats: [...(f.salaryIncluded ? [] : ['Maaşlar bordro izni gerektirdiği için dahil değil.']), ...(f.overdue.count ? [`Ayrıca ${f.overdue.count} vadesi geçmiş kalem var (Ödenecekler).`] : [])] };
@@ -288,6 +325,112 @@ export class AiAssistantService {
           table: null, period: { from: y, to: y, label: dayTr(y) },
           sources: [{ label: 'Günlük özet', href: '/gunluk-ozet' }, { label: 'Gün sonu', href: `/gun-sonu?tarih=${y}` }],
           method: 'Grup paneliyle aynı hesap, tek gün.', caveats: k.netRevenue.status !== 'final' && k.netRevenue.note ? [k.netRevenue.note] : [] };
+        break;
+      }
+      case 'REVENUE':
+      case 'EXPENSE_TOTAL':
+      case 'PROFIT': {
+        const p = await this.data.panel(ctx, mFrom, mTo, filter.businessId, 'branchId' in filter ? filter.branchId : undefined);
+        const k = p.kpis;
+        const cat = intent === 'EXPENSE_TOTAL' ? catMatch.match?.id ?? null : null;
+        let text: string[];
+        let answered = true;
+        let table: Answer['table'] = null;
+        const caveats: string[] = [...scopeNote];
+        if (intent === 'REVENUE') {
+          answered = k.netRevenue.current !== null;
+          text = answered ? [`${period.label}: net satış ${tl(k.netRevenue.current!)}${k.collections.current ? `; aynı dönemde kasa ve bankaya giren tahsilat ${tl(k.collections.current)}` : ''}.`] : [`${period.label} için satış kaydı yok (veri eksik olabilir, sıfır anlamına gelmez).`];
+        } else if (intent === 'PROFIT') {
+          answered = k.managementResult.current !== null;
+          text = answered ? [`${period.label}: net satış ${tl(k.netRevenue.current ?? '0')}, maliyet ve giderler ${tl(k.costsAndExpenses.current ?? '0')}, yönetimsel sonuç ${tl(k.managementResult.current!)}.`] : [`${period.label} için kayıt yok; sonuç hesaplanamadı.`];
+          if (k.managementResult.status !== 'final') caveats.push(k.managementResult.note ?? 'Maliyet verisi eksik: sonuç kesin değil.');
+        } else if (cat) {
+          const mx = (await this.data.expenseMatrix(ctx, mFrom, mTo)).filter((r) => r.category === cat && (!filter.businessId || r.businessId === filter.businessId) && (!('branchId' in filter) || r.branchId === filter.branchId));
+          const total = mx.reduce((s, r) => s.plus(r.amount), m0(0));
+          const by = new Map<string, core.Decimal>();
+          for (const r of mx) by.set(name(r.businessId, r.branchId), (by.get(name(r.businessId, r.branchId)) ?? m0(0)).plus(r.amount));
+          text = mx.length ? [`${period.label}: ${untrusted(cat, 40)} gideri ${tl(total.toFixed(2))}.`] : [`${period.label} için ${untrusted(cat, 40)} kalemine yazılmış gider yok. Kayıt henüz girilmemiş olabilir.`];
+          table = by.size > 1 ? { columns: ['Birim', 'Tutar'], align: ['left', 'right'], rows: [...by].sort((x, y) => y[1].comparedTo(x[1])).slice(0, 10).map(([w, v]) => [w, tl(v.toFixed(2))]) } : null;
+        } else {
+          answered = k.costsAndExpenses.current !== null;
+          text = answered ? [`${period.label}: satılan ürün/hizmet maliyeti ${tl(k.cogs.current ?? '0')}, faaliyet giderleri ${tl(k.opex.current ?? '0')}; toplam ${tl(k.costsAndExpenses.current!)}.`] : [`${period.label} için gider kaydı yok.`];
+          const top = p.expenseDiffs.filter((e) => e.current && m0(e.current).gt(0)).sort((x, y) => Number(y.current) - Number(x.current)).slice(0, 6);
+          if (top.length && !filter.businessId) table = { columns: ['Kalem', 'Tutar'], align: ['left', 'right'], rows: top.map((e) => [untrusted(e.category, 40), tl(e.current!)]) };
+        }
+        a = { ...base, intent, answered, title: intent === 'REVENUE' ? 'Satış (ciro)' : intent === 'PROFIT' ? 'Kâr / yönetimsel sonuç' : cat ? `${untrusted(cat, 40)} gideri` : 'Giderler',
+          text, table, period, sources: [{ label: 'Grup Finans Paneli', href: fq(`/panel?compare=custom&from=${mFrom}&to=${mTo}`) }],
+          method: intent === 'PROFIT' ? 'Yönetimsel sonuç = net satış − satılan ürün/hizmet maliyeti − faaliyet giderleri (tahakkuk esaslı, KDV hariç). Ortak/sermaye ve kredi anaparası dahil değildir.' : 'Tahakkuk esaslı defter tutarları (satış/gider tarihi; ödeme tarihi değil), KDV hariç.',
+          caveats };
+        break;
+      }
+      case 'COMPARE': {
+        const preset: core.ComparePreset = /gecen yil|yilin ayni/.test(norm(q)) ? 'last_year' : /hafta/.test(norm(q)) ? 'week' : /son 12 ay/.test(norm(q)) ? 'last12' : /son 6 ay/.test(norm(q)) ? 'last6' : /son 3 ay|son uc ay/.test(norm(q)) ? 'last3' : /\bdun\b/.test(norm(q)) ? 'yesterday' : /bugun/.test(norm(q)) ? 'today' : 'month';
+        const by = /sube/.test(norm(q)) ? 'branch' : 'business';
+        const r = await this.plan.compare(ctx, { preset, by, businessId: filter.businessId, branchId: 'branchId' in filter ? filter.branchId : undefined });
+        const t = r.total;
+        const pc = (x: { percent: string | null }) => (x.percent === null ? 'karşılaştırılamaz' : pctTr(x.percent));
+        a = { ...base, intent, answered: true, title: 'Dönem karşılaştırması',
+          text: [`${r.range.label} (${dayTr(r.range.from)}–${dayTr(r.range.to)}) ile ${r.range.previousLabel.toLocaleLowerCase('tr-TR')} (${dayTr(r.range.previousFrom)}–${dayTr(r.range.previousTo)}):`, `Net satış ${tl(t.netRevenue.current)} / ${t.netRevenue.previous === null ? 'veri yok' : tl(t.netRevenue.previous)} (${pc(t.netRevenue)}). Maliyet ve gider ${tl(t.costs.current)} / ${t.costs.previous === null ? 'veri yok' : tl(t.costs.previous)} (${pc(t.costs)}).`],
+          table: r.items.length > 1 ? { columns: [by === 'branch' ? 'Şube' : 'İşletme', 'Net satış', 'Önceki', 'Değişim', 'Not'], align: ['left', 'right', 'right', 'right', 'left'], rows: r.items.map((i) => [untrusted(i.name, 60), tl(i.netRevenue.current), i.netRevenue.previous === null ? '—' : tl(i.netRevenue.previous), pc(i.netRevenue), i.netRevenue.notes.join('; ')]) } : null,
+          period: { from: r.range.from, to: r.range.to, label: r.range.label },
+          sources: [{ label: 'Karşılaştırmalar', href: `/karsilastirma?preset=${preset}&by=${by}` }],
+          method: 'Aynı uzunlukta iki dönem; önceki dönemde veri yoksa veya birim dönem içinde başladıysa yüzde verilmez; satış günü farklıysa günlük ortalama ayrıca not edilir.',
+          caveats: [...scopeNote, ...t.netRevenue.notes] };
+        break;
+      }
+      case 'TOP_SALES_BRANCH': {
+        const r = await this.plan.compare(ctx, { preset: 'custom', from: mFrom, to: mTo, by: 'branch', businessId: filter.businessId });
+        const rows = [...r.items].filter((i) => m0(i.netRevenue.current).gt(0)).sort((x, y) => Number(y.netRevenue.current) - Number(x.netRevenue.current));
+        a = { ...base, intent, answered: rows.length > 0, title: 'En çok satan şube',
+          text: rows.length ? [`${period.label} döneminde en yüksek net satış ${untrusted(rows[0].name, 60)} şubesinde: ${tl(rows[0].netRevenue.current)}.`] : [`${period.label} döneminde şubeye yazılmış satış yok.`],
+          table: rows.length ? { columns: ['Şube', 'Net satış', 'Satış günü', 'Günlük ortalama'], align: ['left', 'right', 'right', 'right'], rows: rows.slice(0, 10).map((i) => [untrusted(i.name, 60), tl(i.netRevenue.current), String(i.salesDays.current), i.netRevenue.currentPerDay ? tl(i.netRevenue.currentPerDay) : '—']) } : null,
+          period, sources: [{ label: 'Karşılaştırmalar', href: '/karsilastirma?by=branch' }],
+          method: 'Şubeye yazılmış net satış (tahakkuk esaslı); şubesiz merkez satışları dahil değildir.', caveats: ['Şubeler farklı gün sayısı çalıştıysa günlük ortalamaya bakın.', ...scopeNote] };
+        break;
+      }
+      case 'BREAK_EVEN': {
+        const L = past ? past.from.slice(0, 7) : core.addMonths(today.slice(0, 7), -1);
+        const r = await this.plan.breakEven(ctx, { month: L, by: 'business', businessId: filter.businessId, branchId: 'branchId' in filter ? filter.branchId : undefined });
+        const t = r.total;
+        a = { ...base, intent, answered: t.status !== 'not_computable', title: 'Başa baş noktası',
+          text: t.status === 'not_computable' ? [t.reason ?? 'Başa baş hesaplanamadı.'] : [`${monthTr(L)}: sabit giderler ${tl(t.fixedCosts)}, katkı oranı ${pctTr(t.contributionRatioPct!)}. Başa baş cirosu ${tl(t.breakEvenRevenue!)}; gerçekleşen net satış ${tl(t.netRevenue)} (fark ${tl(t.marginOfSafety!)}).`, `Önerilen satış hedefi: günlük ${tl(t.dailyTarget!)}, aylık ${tl(t.monthlyTarget!)}.`],
+          table: r.items.length > 1 ? { columns: ['İşletme', 'Başa baş cirosu', 'Net satış', 'Durum'], align: ['left', 'right', 'right', 'left'], rows: r.items.map((i) => [untrusted(i.name, 60), i.breakEvenRevenue ? tl(i.breakEvenRevenue) : '—', tl(i.netRevenue), i.status === 'final' ? 'Kesin' : i.status === 'provisional' ? 'Geçici' : 'Hesaplanamadı']) } : null,
+          period: { from: r.from, to: r.to, label: monthTr(L) }, sources: [{ label: 'Başa baş', href: `/basabas?ay=${L}` }],
+          method: 'Katkı payı = net satış − değişken giderler (satılan ürün maliyeti ve değişken işaretli kalemler); başa baş cirosu = sabit giderler ÷ katkı oranı.',
+          caveats: [...(t.status === 'provisional' ? [t.reason ?? 'Maliyet verisi eksik: sonuç kesin değil.'] : []), ...t.missing.map((x) => untrusted(x, 100)), ...scopeNote] };
+        break;
+      }
+      case 'BUDGET': {
+        const L = past ? past.from.slice(0, 7) : today.slice(0, 7);
+        const bizIds = filter.businessId ? [filter.businessId] : [...n.business.keys()];
+        const c = await this.db.tx(ctx, (tx) => budgetCompare(tx, bizIds, L, 'branchId' in filter ? filter.branchId ?? null : null, today));
+        const over = c.rows.filter((r) => r.overrun || (r.expectedRatio && Number(r.expectedRatio) > 100 && r.kind !== 'REVENUE'));
+        a = { ...base, intent, answered: c.hasBudget, title: 'Bütçe durumu',
+          text: !c.hasBudget ? [`${monthTr(L)} için bütçe girilmemiş.`] : [`${monthTr(L)}: gider bütçesi ${c.totals.expenses.budget ? tl(c.totals.expenses.budget) : '—'}, gerçekleşen ${tl(c.totals.expenses.actual)}${c.totals.expenses.expectedMonthEnd ? `, ay sonu beklenen ${tl(c.totals.expenses.expectedMonthEnd)}` : ''}.`, over.length ? `${over.length} kalem bütçeyi aştı veya ay sonunda aşması bekleniyor.` : 'Bütçeyi aşan kalem yok.'],
+          table: over.length ? { columns: ['Kalem', 'Bütçe', 'Gerçekleşen', 'Aşım', 'Ay sonu beklenen'], align: ['left', 'right', 'right', 'right', 'right'], rows: over.slice(0, 10).map((r) => [untrusted(r.category || 'Satış', 40), r.budget ? tl(r.budget) : '—', tl(r.actual), r.overrun ? tl(r.overrun) : '—', r.expectedMonthEnd ? tl(r.expectedMonthEnd) : '—']) } : null,
+          period: { from: `${L}-01`, to: monthEnd(L), label: monthTr(L) }, sources: [{ label: 'Bütçe', href: `/butce?ay=${L}` }],
+          method: 'Gerçekleşen = aynı ayın tahakkuk esaslı defter tutarları; ay sonu beklenen = gerçekleşen ÷ geçen gün × ayın gün sayısı.',
+          caveats: [...(c.unbudgetedActual ? [`${c.unbudgetedActual} kalemde bütçesiz gider var.`] : []), ...scopeNote] };
+        break;
+      }
+      case 'PERIOD_END_CASH':
+      case 'EXPECTED_IN': {
+        if ('branchId' in filter && filter.branchId) {
+          a = { ...base, intent, answered: false, title: 'Nakit beklentisi', text: ['Nakit beklentisi şube düzeyinde değil, işletme veya grup düzeyinde hesaplanır. İşletme adıyla yeniden sorun.'], table: null, period: null, sources: [{ label: 'Finansal takvim', href: '/finansal-takvim' }], method: 'Nakit hesapları işletmeye aittir.', caveats: [] };
+          break;
+        }
+        const s = await this.plan.status(ctx, { businessId: filter.businessId });
+        const e = s.expected;
+        a = { ...base, intent, answered: true, title: intent === 'EXPECTED_IN' ? 'Beklenen tahsilatlar' : 'Dönem sonu nakit',
+          text: intent === 'EXPECTED_IN'
+            ? [`Ay sonuna kadar beklenen giriş: kesin (vadeli alacak) ${tl(e.firm.inflow)}, tahmini (kira, POS geçişi) ${tl(e.estimated.inflow)}.`, s.overdue.count ? `Ayrıca vadesi geçmiş ${tl(s.overdue.inflow)} tahsilat bekliyor (tahmine katılmadı).` : '']
+            : [`Bugün kullanılabilir nakit ${tl(s.currentCash)}. Ay sonunda yalnız kesin hareketlerle ${tl(s.periodEndCash.firmOnly)}, tahminlerle birlikte ${tl(s.periodEndCash.withEstimates)} bekleniyor.`, `Kalan beklenen giriş ${tl(m0(e.firm.inflow).plus(e.estimated.inflow).toFixed(2))}, çıkış ${tl(m0(e.firm.outflow).plus(e.estimated.outflow).toFixed(2))}.`],
+          table: { columns: ['', 'Giriş', 'Çıkış'], align: ['left', 'right', 'right'], rows: [['Gerçekleşen (ay başından)', tl(m0(s.realized.operatingIn).plus(s.realized.financingIn).toFixed(2)), tl(m0(s.realized.operatingOut).plus(s.realized.financingOut).toFixed(2))], ['Kesin (kayıtlı vade)', tl(e.firm.inflow), tl(e.firm.outflow)], ['Tahmini', tl(e.estimated.inflow), tl(e.estimated.outflow)]] },
+          period: { from: today, to: s.periodEnd, label: `Bugünden ay sonuna (${dayTr(s.periodEnd)})` },
+          sources: [{ label: 'Finansal takvim', href: fq('/finansal-takvim') }, { label: 'Grup Finans Paneli', href: '/panel' }],
+          method: 'Gerçekleşen, kesin ve tahmini hareketler ayrıdır; açılış bakiyeleri ve hesaplar arası transfer akış sayılmaz; vadesi geçmiş kalemler dönem sonu tahminine katılmaz.',
+          caveats: [...s.gaps.map((x) => untrusted(x, 160)), ...scopeNote].filter(Boolean) };
+        a.text = a.text.filter(Boolean);
         break;
       }
       default:

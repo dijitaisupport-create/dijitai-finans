@@ -68,8 +68,8 @@ export class AiDataService {
   }
 
   /** Grup paneli (dönem toplamları, anlık bakiyeler, satırlar, kaynak güncelliği) */
-  panel(ctx: AuthContext, from: string, to: string, businessId?: string) {
-    return this.reportsCtl.panel(ctx, { compare: 'custom', from, to, ...(businessId ? { businessId } : {}) });
+  panel(ctx: AuthContext, from: string, to: string, businessId?: string, branchId?: string) {
+    return this.reportsCtl.panel(ctx, { compare: 'custom', from, to, ...(businessId ? { businessId } : {}), ...(branchId ? { branchId } : {}) });
   }
   monthPanel(ctx: AuthContext, month: string) {
     return this.reportsCtl.panel(ctx, { compare: core.monthOf(core.todayInTz()) === month ? 'mtd' : 'full_month', month });
@@ -136,7 +136,7 @@ export class AiDataService {
   names(ctx: AuthContext) {
     return this.db.tx(ctx, async (tx) => {
       const [biz, br, cats] = await Promise.all([
-        tx.business.findMany({ select: { id: true, name: true } }),
+        tx.business.findMany({ select: { id: true, name: true, shortName: true } }),
         tx.branch.findMany({ select: { id: true, name: true } }),
         tx.expenseCategory.findMany({ where: { active: true }, select: { name: true, kind: true } }),
       ]);
@@ -146,6 +146,7 @@ export class AiDataService {
       return {
         business: new Map(visibleBiz.map((b) => [b.id, b.name])),
         branch: new Map(visibleBr.map((b) => [b.id, b.name])),
+        businessShort: new Map(visibleBiz.map((b) => [b.id, b.shortName])),
         branchBusiness: new Map(asg.map((a) => [a.branchId, a.businessId])),
         categories: cats,
       };

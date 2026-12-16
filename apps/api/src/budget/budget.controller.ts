@@ -45,7 +45,7 @@ export class BudgetController {
     const m = f.month ?? today.slice(0, 7);
     return this.db.tx(ctx, async (tx) => {
       const sc = await this.scope(tx, ctx, f.businessId, f.branchId);
-      return { month: m, businessId: f.businessId ?? null, branchId: f.branchId ?? null, editable: !!f.businessId && ctx.role === 'CENTER_ADMIN', ...(await compare(tx, sc.businessIds, m, f.branchId ?? null, today)) };
+      return { month: m, businessId: f.businessId ?? null, branchId: f.branchId ?? null, editable: !!f.businessId && ctx.role === 'CENTER_ADMIN', ...(await budgetCompare(tx, sc.businessIds, m, f.branchId ?? null, today)) };
     });
   }
 
@@ -58,10 +58,10 @@ export class BudgetController {
     const y = f.year ?? Number(today.slice(0, 4));
     return this.db.tx(ctx, async (tx) => {
       const sc = await this.scope(tx, ctx, f.businessId, f.branchId);
-      const months: { month: string; state: 'closed' | 'current' | 'future'; totals: Awaited<ReturnType<typeof compare>>['totals']; hasBudget: boolean }[] = [];
+      const months: { month: string; state: 'closed' | 'current' | 'future'; totals: Awaited<ReturnType<typeof budgetCompare>>['totals']; hasBudget: boolean }[] = [];
       for (let i = 1; i <= 12; i++) {
         const m = `${y}-${String(i).padStart(2, '0')}`;
-        const c = await compare(tx, sc.businessIds, m, f.branchId ?? null, today);
+        const c = await budgetCompare(tx, sc.businessIds, m, f.branchId ?? null, today);
         months.push({ month: m, state: m < today.slice(0, 7) ? 'closed' : m === today.slice(0, 7) ? 'current' : 'future', totals: c.totals, hasBudget: c.hasBudget });
       }
       const sum = (k: 'revenue' | 'expenses' | 'result', f2: 'budget' | 'actual', filter: (x: (typeof months)[number]) => boolean = () => true) => {
@@ -179,7 +179,7 @@ async function setLine(tx: Tx, ctx: AuthContext, k: { businessId: string; branch
  * (işletme bütçe satırları + şube bütçeleri toplamı, tüm gerçekleşen). Bu ay için ay sonu beklenen kullanım = gerçekleşen
  * ÷ geçen gün × ayın gün sayısı (gider ve gelir); geçmiş ayda beklenen = gerçekleşen.
  */
-async function compare(tx: Tx, businessIds: string[], m: string, branchId: string | null = null, today = core.todayInTz()) {
+export async function budgetCompare(tx: Tx, businessIds: string[], m: string, branchId: string | null = null, today = core.todayInTz()) {
   const [y, mm] = m.split('-').map(Number);
   const from = `${m}-01`;
   const to = new Date(Date.UTC(y, mm, 0)).toISOString().slice(0, 10);
