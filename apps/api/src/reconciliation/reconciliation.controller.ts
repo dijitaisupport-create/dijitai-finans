@@ -44,14 +44,15 @@ export async function recordPhysicalCount(tx: Tx, ctx: AuthContext, p: { moneyAc
  * Fark kesin gelir/gider OLUŞTURMAZ: inceleme kuyruğuna düşer ve yalnız "onay" izni olan kişi onaylarsa
  * sayım tarihine (iş gününe) deftere yazılır.
  */
-export async function recordCashCount(tx: Tx, ctx: AuthContext, _ledger: LedgerService, accountId: string, date: string, counted: string, opts: { physicalCountId?: string } = {}) {
+export async function recordCashCount(tx: Tx, ctx: AuthContext, _ledger: LedgerService, accountId: string, date: string, counted: string, opts: { physicalCountId?: string; expected?: string } = {}) {
   const acc = await tx.moneyAccount.findUnique({ where: { id: accountId } });
   if (!acc || acc.kind !== 'CASH') throw new DomainError('Kasa hesabı seçin', 'ACCOUNT_KIND');
   if (!inScope(ctx.scope, acc.businessId, acc.branchId)) throw new DomainError('Kapsam dışı', 'OUT_OF_SCOPE', 403);
   if (acc.informal && !canSeeInformal(ctx)) throw new DomainError('Belgesiz kasa sayımı "Belgesiz kasalar" izni gerektirir', 'PERMISSION_REQUIRED', 403);
   const prev = await tx.cashCount.findUnique({ where: { tenantId_moneyAccountId_date: { tenantId: ctx.tenantId, moneyAccountId: acc.id, date: dateOf(date) } } });
   if (prev) throw new DomainError('Bu kasa için bu tarihte sayım zaten girilmiş', 'DUPLICATE', 409);
-  const expected = await expectedCash(tx, acc.id, date);
+  // Şube gün sonu sayımı: sayım ANINDAKİ beklenen (sayımdan sonraki nakit hareketleri hariç) dışarıdan verilir
+  const expected = opts.expected ?? (await expectedCash(tx, acc.id, date));
   const r = core.cashCountDifference({ businessId: acc.businessId, branchId: acc.branchId, date, cashKey: acc.id, expected, counted });
   const physicalCountId = opts.physicalCountId ?? (await recordPhysicalCount(tx, ctx, { moneyAccountId: acc.id, businessId: acc.businessId, branchId: acc.branchId, businessDate: date, kind: 'CENTER', counted })).id;
   const cc = await tx.cashCount.create({ data: { tenantId: ctx.tenantId, moneyAccountId: acc.id, date: dateOf(date), expected, counted, difference: r.difference, journalId: null, createdById: ctx.userId, diffStatus: r.journal ? 'PENDING' : 'NONE', physicalCountId } });

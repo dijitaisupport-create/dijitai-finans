@@ -824,6 +824,8 @@ model Document {
   /// Okunan alanlar: tarih, toplam, belge no, VKN (öneri; kullanıcı onaylar)
   extracted         Json?
   duplicateOfId     String?  @db.Uuid
+  /// Paket 08: POS kapanış raporunun ait olduğu cihaz
+  posTerminalId     String?  @db.Uuid
 
   @@unique([tenantId, id])
   @@index([tenantId, journalId], map: "document_tenant_journal_idx")
@@ -1664,4 +1666,88 @@ model PlanScenario {
   archived    Boolean  @default(false)
 
   @@map("plan_scenario")
+}
+
+/// Paket 08: şube POS cihazı (aktiflik dönemiyle; geçmiş bildirimler kendi cihazlarını korur)
+model PosTerminal {
+  id                  String    @id @default(uuid()) @db.Uuid
+  tenantId            String    @db.Uuid
+  businessId          String    @db.Uuid
+  branchId            String    @db.Uuid
+  name                String
+  bankName            String?
+  terminalNo          String?
+  posAccountId        String    @db.Uuid
+  settlementAccountId String?   @db.Uuid
+  commissionRate      Decimal?  @db.Decimal(6, 3)
+  settlementDays      Int?
+  activeFrom          DateTime  @db.Date
+  activeTo            DateTime? @db.Date
+  createdById         String?   @db.Uuid
+  createdAt           DateTime  @default(now())
+
+  @@unique([tenantId, id], map: "pos_terminal_tenant_id")
+  @@index([tenantId, branchId], map: "pos_terminal_branch_idx")
+  @@map("pos_terminal")
+}
+
+/// Paket 08: şube gün sonu bildirimi (şube + iş günü başına bir tane). SUBMITTED, CORRECTION (düzeltme istendi), DONE
+model DayEndReport {
+  id               String    @id @default(uuid()) @db.Uuid
+  tenantId         String    @db.Uuid
+  businessId       String    @db.Uuid
+  branchId         String    @db.Uuid
+  shiftId          String    @db.Uuid
+  moneyAccountId   String    @db.Uuid
+  businessDate     DateTime  @db.Date
+  idempotencyKey   String
+  status           String    @default("SUBMITTED")
+  version          Int       @default(1)
+  cashSales        Decimal?  @db.Decimal(18, 2)
+  otherLines       Json      @default("[]")
+  returnsTotal     Decimal?  @db.Decimal(18, 2)
+  compsTotal       Decimal?  @db.Decimal(18, 2)
+  discountsTotal   Decimal?  @db.Decimal(18, 2)
+  missingDocs      Json      @default("[]")
+  note             String?
+  submittedById    String    @db.Uuid
+  submittedAt      DateTime  @default(now())
+  correctionReason String?
+  correctionById   String?   @db.Uuid
+  correctionAt     DateTime?
+  verifyResult     Json?
+
+  @@unique([tenantId, id], map: "day_end_report_tenant_id")
+  @@unique([tenantId, idempotencyKey], map: "day_end_report_key")
+  @@unique([tenantId, shiftId], map: "day_end_report_shift_key")
+  @@unique([tenantId, branchId, businessDate], map: "day_end_report_day_key")
+  @@map("day_end_report")
+}
+
+model DayEndPosLine {
+  id         String   @id @default(uuid()) @db.Uuid
+  tenantId   String   @db.Uuid
+  reportId   String   @db.Uuid
+  terminalId String   @db.Uuid
+  closeRef   String   @default("")
+  amount     Decimal? @db.Decimal(18, 2)
+  noActivity Boolean  @default(false)
+
+  @@unique([tenantId, id], map: "day_end_pos_line_tenant_id")
+  @@unique([tenantId, reportId, terminalId, closeRef], map: "day_end_pos_line_key")
+  @@map("day_end_pos_line")
+}
+
+model DayEndRevision {
+  id          String   @id @default(uuid()) @db.Uuid
+  tenantId    String   @db.Uuid
+  reportId    String   @db.Uuid
+  version     Int
+  snapshot    Json
+  reason      String?
+  createdById String   @db.Uuid
+  createdAt   DateTime @default(now())
+
+  @@unique([tenantId, reportId, version], map: "day_end_revision_key")
+  @@map("day_end_revision")
 }

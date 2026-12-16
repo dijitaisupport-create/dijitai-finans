@@ -35,24 +35,72 @@ export class BranchCashService {
     this.entries = new TransactionsController(db, ledger);
   }
 
-  /** Günün sayımı kaydedilebilir mi: satış kararı verilmiş ve o güne ait teslim alınmamış nakit gönderimi yok */
-  async countBlockers(tx: Tx, shift: { moneyAccountId: string; businessDate: Date; salesStatus: string }) {
-    const pendingRemit = await tx.cashRemittance.count({ where: { fromAccountId: shift.moneyAccountId, declaredDate: shift.businessDate, status: 'PENDING' } });
-    return { salesPending: shift.salesStatus === 'PENDING', pendingRemit };
+  /** Kapanış sayımının anı (değiştirilemez fiziksel sayım; yoksa vardiya kapanışı) */
+  private async countedAt(tx: Tx, shift: { id?: string; closedAt?: Date | null }) {
+    if (!shift.id) return null;
+    const pc = await tx.physicalCount.findFirst({ where: { shiftId: shift.id, kind: 'CLOSE' }, orderBy: { countedAt: 'desc' }, select: { countedAt: true } });
+    return pc?.countedAt ?? shift.closedAt ?? null;
   }
 
-  /** Bekletilen gün sonu sayımını, engel kalmadıysa kaydeder */
+  /**
+   * Günün sayımı kaydedilebilir mi: satış kararı verilmiş ve SAYIMDAN ÖNCE bildirilmiş, teslim alınmamış nakit gönderimi
+   * yok. Sayımdan sonra bildirilen gönderim sayımı etkilemez (beklemez; sayım anındaki beklenene katılmaz).
+   */
+  async countBlockers(tx: Tx, shift: { id?: string; moneyAccountId: string; businessDate: Date; salesStatus: string; closedAt?: Date | null }) {
+    const at = await this.countedAt(tx, shift);
+    const pendingRemit = await tx.cashRemittance.count({ where: { fromAccountId: shift.moneyAccountId, declaredDate: shift.businessDate, status: 'PENDING', ...(at ? { createdAt: { lte: at } } : {}) } });
+    // Paket 08: sayımdan önce kasadan ödenip henüz merkez kararı verilmemiş masraf da sayımı bekletir (yoksa sahte açık
+    // oluşur). Yalnız Paket 08 gün sonu bildirimiyle kapanan günlerde; eski akış değişmez.
+    const branchId = shift.id ? (await tx.dayEndReport.findFirst({ where: { shiftId: shift.id }, select: { branchId: true } }))?.branchId : null;
+    const pendingExpense = branchId && at ? await tx.branchExpense.count({ where: { branchId, date: shift.businessDate, paidFrom: 'CASH', status: 'PENDING', createdAt: { lte: at } } }) : 0;
+    return { salesPending: shift.salesStatus === 'PENDING', pendingRemit, pendingExpense };
+  }
+
+  /**
+   * Sayım anında beklenen kasa: iş günü sonu defter bakiyesi − sayımdan SONRA deftere yazılmış nakit hareketleri
+   * (merkeze teslim, şube kasası masrafı) geri alınarak. Böylece teslim kaydı sonradan gelse de sahte fark oluşmaz.
+   * includePendingBeforeCount: karar öncesi ön izlemede, sayımdan önce bildirilen ama henüz teslim alınmamış gönderimler düşülür.
+   */
+  async expectedAtCountFor(tx: Tx, shiftId: string, opts: { includePendingBeforeCount?: boolean } = { includePendingBeforeCount: true }) {
+    const s = await tx.shift.findUniqueOrThrow({ where: { id: shiftId } });
+    const date = fmtDate(s.businessDate)!;
+    const at = await this.countedAt(tx, s);
+    const end = await expectedCash(tx, s.moneyAccountId, date);
+    if (!at) return end;
+    const after: core.CashMoveAfterCount[] = [];
+    const remits = await tx.cashRemittance.findMany({ where: { fromAccountId: s.moneyAccountId, declaredDate: s.businessDate, status: { in: ['RECEIVED', 'DISPUTED', ...(opts.includePendingBeforeCount ? ['PENDING'] : [])] } } });
+    for (const r of remits) {
+      if (r.status === 'PENDING') {
+        // Henüz deftere yazılmadı: sayımdan önce bildirildiyse kasadan çıkmış sayılır (ön izleme)
+        if (r.createdAt <= at) after.push({ direction: 'IN', amount: r.declaredAmount.toFixed(2) });
+        continue;
+      }
+      if (r.createdAt > at && r.transferId && r.receivedAmount) after.push({ direction: 'OUT', amount: r.receivedAmount.toFixed(2) });
+    }
+    const exps = await tx.branchExpense.findMany({ where: { branchId: s.branchId, date: s.businessDate, status: 'APPROVED', paidFrom: 'CASH', createdAt: { gt: at }, journalId: { not: null } } });
+    for (const e of exps) after.push({ direction: 'OUT', amount: e.amount.toFixed(2) });
+    return core.expectedAtCount(end, after);
+  }
+
+  /** Bir şube ve iş günü için bekletilen sayımları yeniden dener (masraf kararı, teslim teyidi sonrası) */
+  async settleCountsFor(tx: Tx, ctx: AuthContext, branchId: string, date: Date) {
+    const shifts = await tx.shift.findMany({ where: { branchId, businessDate: date, countPending: true }, select: { id: true } });
+    for (const s of shifts) await this.recordDeferredCount(tx, ctx, s.id);
+  }
+
+  /** Bekletilen gün sonu sayımını, engel kalmadıysa sayım anındaki beklenene göre kaydeder */
   async recordDeferredCount(tx: Tx, ctx: AuthContext, shiftId: string) {
     const s = await tx.shift.findUnique({ where: { id: shiftId } });
     if (!s || !s.countPending || s.closingCount === null) return null;
     const bl = await this.countBlockers(tx, s);
-    if (bl.salesPending || bl.pendingRemit) return null;
+    if (bl.salesPending || bl.pendingRemit || bl.pendingExpense) return null;
     const date = fmtDate(s.businessDate)!;
     const existing = await tx.cashCount.findFirst({ where: { moneyAccountId: s.moneyAccountId, date: s.businessDate } });
     // Kapanışta yazılan değiştirilemez fiziksel sayım esas alınır (vardiya satırındaki değer değil)
     const pc = await tx.physicalCount.findFirst({ where: { shiftId: s.id, kind: 'CLOSE' }, orderBy: { countedAt: 'desc' } });
     const counted = pc ? pc.counted.toFixed(2) : s.closingCount.toFixed(2);
-    const id = existing ? existing.id : (await recordCashCount(tx, { ...ctx, permissions: [...ctx.permissions, 'informal_cash'] }, this.ledger, s.moneyAccountId, date, counted, pc ? { physicalCountId: pc.id } : {})).id;
+    const expected = await this.expectedAtCountFor(tx, s.id, { includePendingBeforeCount: false });
+    const id = existing ? existing.id : (await recordCashCount(tx, { ...ctx, permissions: [...ctx.permissions, 'informal_cash'] }, this.ledger, s.moneyAccountId, date, counted, { ...(pc ? { physicalCountId: pc.id } : {}), expected })).id;
     const cc = await tx.cashCount.findUnique({ where: { id } });
     await tx.shift.update({ where: { id: s.id }, data: { countPending: false, cashCountId: id, closingExpected: cc?.expected ?? s.closingExpected } });
     return { id, difference: cc?.difference.toFixed(2) ?? null, recordedBefore: !!existing };
@@ -92,7 +140,9 @@ export class BranchCashService {
       orderBy: [{ businessDate: 'desc' }, { closedAt: 'desc' }],
       take: 100,
     });
-    const visible = rows.filter((s) => inScope(ctx.scope, s.businessId, s.branchId));
+    // Paket 08 bildirimi olan günler ayrı listede (cihaz bazında); burada yalnız eski biçim gün sonları
+    const withReport = new Set((await tx.dayEndReport.findMany({ where: { shiftId: { in: rows.map((s) => s.id) } }, select: { shiftId: true } })).map((r) => r.shiftId));
+    const visible = rows.filter((s) => inScope(ctx.scope, s.businessId, s.branchId) && !withReport.has(s.id));
     const users = new Map((await tx.user.findMany({ where: { id: { in: visible.flatMap((s) => [s.closedById, s.salesDecidedById].filter(Boolean) as string[]) } }, select: { id: true, name: true } })).map((u) => [u.id, u.name]));
     const branches = new Map((await tx.branch.findMany({ where: { id: { in: visible.map((s) => s.branchId) } }, select: { id: true, name: true } })).map((b) => [b.id, b.name]));
     const out = [];
@@ -142,6 +192,7 @@ export class BranchCashService {
   async decideDay(ctx: AuthContext, id: string, d: { action: 'post' | 'skip'; activityId?: string | null; zReportTotal?: string; cardTotal?: string; allowExisting?: boolean; note?: string }) {
     return this.db.tx(ctx, async (tx) => {
       const s = await this.lockShift(tx, ctx, id);
+      if (await tx.dayEndReport.findFirst({ where: { shiftId: id }, select: { id: true } })) throw new DomainError('Bu gün sonu cihaz bazında bildirildi; kararı gün sonu ayrıntısından verin', 'USE_DAY_END_REPORT', 409);
       if (s.salesStatus !== 'PENDING') throw new DomainError(`Bu gün sonu zaten sonuçlandı (${SALES_STATUS_LABEL[s.salesStatus]})`, 'DAY_NOT_PENDING', 409);
       const date = fmtDate(s.businessDate)!;
       const z = core.money(d.zReportTotal ?? s.zReportTotal!.toFixed(2));

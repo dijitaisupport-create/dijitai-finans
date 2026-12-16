@@ -17,6 +17,7 @@ import { BranchExpenseService } from './branch-expense.service';
 import { OcrService } from '../documents/ocr.service';
 import { DRAFT_STATUS_LABEL, DraftSuggestion } from './expense-draft';
 import { BranchCashService, SALES_STATUS_LABEL } from './branch-cash.service';
+import { DayEndService, ResubmitDayEndDto, SubmitDayEndDto } from './day-end.service';
 
 /** Sayım tutarı: 0 olabilir, virgül kabul edilir */
 const count = z
@@ -62,6 +63,8 @@ const DraftSubmitDto = z
   });
 const RemitDto = z.object({ idempotencyKey: z.string().min(8).max(100), amount, carrier: z.string().trim().max(80).optional(), note }).strict();
 const DocDto = z.object({ docType: z.enum(DOC_TYPES).optional(), note: z.string().trim().max(200).optional() }).strict();
+/** Vardiya belgesi: POS kapanış raporu hangi cihazın, yemek kartı raporu mu */
+const ShiftDocDto = DocDto.extend({ posTerminalId: uuid.optional(), mealCard: z.enum(['1']).optional() }).strict();
 
 const tl = (v: string | number) => core.money(String(v)).toFixed(2);
 const diffOf = (a: string, b: string) => core.money(a).minus(core.money(b)).toFixed(2);
@@ -80,6 +83,7 @@ export class BranchPanelController {
     private readonly expenses: BranchExpenseService,
     private readonly ocr: OcrService,
     private readonly cashOps: BranchCashService,
+    private readonly dayEnd: DayEndService,
     @Inject(CONFIG) private readonly config: AppConfig,
   ) {}
 
@@ -119,6 +123,8 @@ export class BranchPanelController {
         limits: { autoApproveLimit: (await tx.controlSetting.findUnique({ where: { tenantId: ctx.tenantId }, select: { branchAutoApprove: true } }))?.branchAutoApprove ? b.setting.autoApproveLimit : '0.00', documentRequiredAbove: b.setting.documentRequiredAbove },
         expenses: mine,
         remittances: await this.cashOps.listForStaff(tx, ctx.userId, b.branchId),
+        dayEnds: await this.dayEnd.listForStaff(tx, b.branchId),
+        terminalCount: (await this.dayEnd.terminalsOn(tx, b.branchId, open ? fmtDate(open.businessDate)! : b.today)).length,
         todayClose: await (async () => {
           if (open || !b.cash) return null;
           const c = await tx.shift.findFirst({ where: { moneyAccountId: b.cash.id, businessDate: dateOf(b.today), status: 'CLOSED', closingKind: 'DAY_END' }, orderBy: { closedAt: 'desc' } });
@@ -318,18 +324,93 @@ export class BranchPanelController {
     });
   }
 
-  /** Vardiya belgesi: Z raporu, POS slipi, irsaliye vb. Açık vardiyaya bağlanır. */
+  /** Vardiya belgesi: Z raporu, POS kapanış raporu (cihaz seçilerek), yemek kartı raporu, irsaliye vb. Açık vardiyaya bağlanır. */
   @HttpCode(201)
   @Post('belge')
   @UseInterceptors(FileInterceptor('file', { limits: { fileSize: MAX_DOC_BYTES } }))
   shiftDoc(@Auth() ctx: AuthContext, @UploadedFile() file: Express.Multer.File | undefined, @Body() body: Record<string, string>) {
-    const d = DocDto.parse({ docType: body.docType || undefined, note: body.note || undefined });
+    const d = ShiftDocDto.parse({ docType: body.docType || undefined, note: body.note || undefined, posTerminalId: body.posTerminalId || undefined, mealCard: body.mealCard || undefined });
     if (!file) throw new DomainError('Belge fotoğrafı seçin', 'FILE_REQUIRED', 400);
     return this.db.tx(ctx, async (tx) => {
       const b = await this.bctx(tx, ctx);
       const cash = this.needCash(b);
       const s = await this.myOpenShift(tx, ctx, cash.id);
-      return storeBranchDocument(tx, { tenantId: ctx.tenantId, userId: ctx.userId, businessId: s.businessId, branchId: s.branchId, shiftId: s.id, userType: d.docType ?? null, note: d.note ?? null, ocrEnabled: this.config.OCR_ENABLED === 'on' }, file);
+      return this.storeShiftDoc(tx, ctx, b, s, d, file);
+    });
+  }
+
+  private async storeShiftDoc(tx: Tx, ctx: AuthContext, b: BranchCtx, s: { id: string; businessId: string; branchId: string; businessDate: Date }, d: z.infer<typeof ShiftDocDto>, file: Express.Multer.File) {
+    let docType = d.docType ?? null;
+    if (d.posTerminalId) {
+      const t = (await this.dayEnd.terminalsOn(tx, b.branchId, fmtDate(s.businessDate)!)).find((x) => x.id === d.posTerminalId);
+      if (!t) throw new DomainError('Cihazı listeden seçin', 'INVALID_REFERENCE');
+      docType = 'POS_SLIP';
+    }
+    if (d.mealCard) docType = 'POS_SLIP';
+    const note = d.mealCard ? `Yemek kartı raporu${d.note ? ` · ${d.note}` : ''}` : (d.note ?? null);
+    const doc = await storeBranchDocument(tx, { tenantId: ctx.tenantId, userId: ctx.userId, businessId: s.businessId, branchId: s.branchId, shiftId: s.id, userType: docType as core.DocType | null, note, ocrEnabled: this.config.OCR_ENABLED === 'on' }, file);
+    if (d.posTerminalId) await tx.document.update({ where: { id: doc.id }, data: { posTerminalId: d.posTerminalId } });
+    return { ...doc, posTerminalId: d.posTerminalId ?? null, ocrNote: doc.ocrQueued ? 'Belge okunuyor; okunan tutar yalnız öneri olarak gösterilir.' : 'Otomatik okuma yapılmadı (belge okuma kapalı veya PDF). Tutarları elle girin.' };
+  }
+
+  // ------------------------------------------------------------ gün sonu (Paket 08)
+
+  /** Gün sonu formu: aktif POS cihazları ve vardiya belgeleri. Beklenen kasa bakiyesi dönmez (kör sayım). */
+  @Get('gun-sonu')
+  dayEndForm(@Auth() ctx: AuthContext) {
+    return this.db.tx(ctx, async (tx) => this.dayEnd.form(tx, ctx, await this.bctx(tx, ctx)));
+  }
+
+  /** Tek gönderi: satışlar (nakit + cihaz bazında POS + diğer), eksik belge gerekçeleri ve kör kasa sayımı */
+  @HttpCode(201)
+  @Post('gun-sonu')
+  submitDayEnd(@Auth() ctx: AuthContext, @Body() body: unknown) {
+    const d = SubmitDayEndDto.parse(body);
+    return this.db.tx(ctx, async (tx) => {
+      const again = await this.dayEnd.repeated(tx, ctx, d.idempotencyKey);
+      if (again) return again;
+      const b = await this.bctx(tx, ctx);
+      const cash = this.needCash(b);
+      const s = await this.myOpenShift(tx, ctx, cash.id);
+      return this.dayEnd.submit(tx, ctx, b, s, d);
+    });
+  }
+
+  @Get('gun-sonlarim')
+  myDayEnds(@Auth() ctx: AuthContext) {
+    return this.db.tx(ctx, async (tx) => this.dayEnd.listForStaff(tx, (await this.bctx(tx, ctx)).branchId));
+  }
+
+  @Get('gun-sonu/:id')
+  dayEndDetail(@Auth() ctx: AuthContext, @Param('id') id: string) {
+    uuid.parse(id);
+    return this.db.tx(ctx, async (tx) => this.dayEnd.detailForStaff(tx, await this.bctx(tx, ctx), id));
+  }
+
+  /** Düzeltme istenen gün sonunu yeniden gönder (önceki sürüm saklanır; kasa sayımı değişmez) */
+  @HttpCode(200)
+  @Post('gun-sonu/:id/duzelt')
+  resubmitDayEnd(@Auth() ctx: AuthContext, @Param('id') id: string, @Body() body: unknown) {
+    uuid.parse(id);
+    const d = ResubmitDayEndDto.parse(body);
+    return this.db.tx(ctx, async (tx) => this.dayEnd.resubmit(tx, ctx, await this.bctx(tx, ctx), id, d));
+  }
+
+  /** Gönderilmiş gün sonuna eksik belge ekleme (sonuçlanmamışsa) */
+  @HttpCode(201)
+  @Post('gun-sonu/:id/belge')
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: MAX_DOC_BYTES } }))
+  dayEndDoc(@Auth() ctx: AuthContext, @Param('id') id: string, @UploadedFile() file: Express.Multer.File | undefined, @Body() body: Record<string, string>) {
+    uuid.parse(id);
+    const d = ShiftDocDto.parse({ docType: body.docType || undefined, note: body.note || undefined, posTerminalId: body.posTerminalId || undefined, mealCard: body.mealCard || undefined });
+    if (!file) throw new DomainError('Belge fotoğrafı seçin', 'FILE_REQUIRED', 400);
+    return this.db.tx(ctx, async (tx) => {
+      const b = await this.bctx(tx, ctx);
+      const r = await tx.dayEndReport.findUnique({ where: { id } });
+      if (!r || r.branchId !== b.branchId) throw new NotFoundException({ message: 'Gün sonu bulunamadı', code: 'NOT_FOUND' });
+      if (r.status === 'DONE') throw new DomainError('Sonuçlanan gün sonuna belge eklenmez; merkeze iletin', 'DAY_END_DONE', 409);
+      const s = await tx.shift.findUniqueOrThrow({ where: { id: r.shiftId } });
+      return this.storeShiftDoc(tx, ctx, b, s, d, file);
     });
   }
 

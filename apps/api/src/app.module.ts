@@ -59,6 +59,8 @@ import { BranchPanelController } from './branchops/branch-panel.controller';
 import { BranchCenterController } from './branchops/branch-center.controller';
 import { BranchExpenseService } from './branchops/branch-expense.service';
 import { BranchCashService } from './branchops/branch-cash.service';
+import { DayEndService } from './branchops/day-end.service';
+import { DayEndCenterController } from './branchops/day-end.controller';
 import { OcrService } from './documents/ocr.service';
 import { DataHealthService } from './reports/data-health.service';
 import { IntegrationsController } from './integrations/integrations.controller';
@@ -70,7 +72,7 @@ export class AppModule {
     return {
       module: AppModule,
       controllers: [HealthController, AuthController, OrgController, AccountsController, TransactionsController, TransfersController, ReconciliationController, PeriodsController, StockController, UsersController, ReportsController, SummaryController, ImportsController, SetupController,
-    GoLiveController, CounterpartiesController, ExpensesController, EInvoicesController, LeasesController, EmployeesController, DocumentsController, ForecastController, LoansController, BudgetController, ProfitabilityController, DayEndController, IntercoController, CorrectionsController, BriefController, CashBookController, BillsController, ControlSettingsController, NotificationsController, PayrollController, ReceiptsController, IntegrationSettingsController, BranchPanelController, BranchCenterController, IntegrationsController, OpsController, UatController, AiController, PartnersController, PlanningController],
+    GoLiveController, CounterpartiesController, ExpensesController, EInvoicesController, LeasesController, EmployeesController, DocumentsController, ForecastController, LoansController, BudgetController, ProfitabilityController, DayEndController, IntercoController, CorrectionsController, BriefController, CashBookController, BillsController, ControlSettingsController, NotificationsController, PayrollController, ReceiptsController, IntegrationSettingsController, BranchPanelController, BranchCenterController, DayEndCenterController, IntegrationsController, OpsController, UatController, AiController, PartnersController, PlanningController],
       providers: [
         { provide: CONFIG, useValue: config },
         PrismaService,
@@ -88,6 +90,7 @@ export class AppModule {
         IntegrationService,
         BranchExpenseService,
         BranchCashService,
+        DayEndService,
         OcrService,
         { provide: APP_GUARD, useClass: AuthGuard },
         { provide: APP_FILTER, useClass: AllExceptionsFilter },

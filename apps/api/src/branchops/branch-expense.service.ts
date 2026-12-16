@@ -5,6 +5,7 @@ import { DomainError } from '../common/errors';
 import { dateOf, fmtDate } from '../common/validate';
 import { AuthContext, inScope } from '../auth/context';
 import { LedgerService } from '../ledger/ledger.service';
+import { BranchCashService } from './branch-cash.service';
 import { TransactionsController } from '../transactions/transactions.controller';
 import { storeBranchDocument } from '../documents/doc-store';
 import { AppConfig, CONFIG } from '../config';
@@ -46,6 +47,7 @@ export class BranchExpenseService {
     private readonly db: PrismaService,
     ledger: LedgerService,
     @Inject(CONFIG) private readonly config: AppConfig,
+    private readonly cashOps: BranchCashService,
   ) {
     this.entries = new TransactionsController(db, ledger);
   }
@@ -248,6 +250,8 @@ export class BranchExpenseService {
       const journalId = await this.post(tx, ctx, id, cashId, cat.name);
       await tx.branchExpense.update({ where: { id }, data: { status: 'APPROVED', decidedById: ctx.userId, decidedAt: new Date(), decisionNote: d.note ?? null, journalId } });
       await tx.auditLog.create({ data: { tenantId: ctx.tenantId, userId: ctx.userId, action: 'branch_expense.approve', entity: 'branch_expense', entityId: id, data: { categoryChanged: catId !== e.categoryId, corrected: Object.keys(fix) } } });
+      // Paket 08: bu masraf yüzünden bekletilen gün sonu sayımı varsa artık kaydedilir
+      await this.cashOps.settleCountsFor(tx, ctx, e.branchId, e.date);
       return { id, status: 'APPROVED', journalId };
     });
   }
@@ -258,6 +262,7 @@ export class BranchExpenseService {
       if (e.status !== 'PENDING') throw new DomainError(`Bu masraf zaten sonuçlandı (${EXPENSE_STATUS_LABEL[e.status]})`, 'EXPENSE_NOT_PENDING', 409);
       await tx.branchExpense.update({ where: { id }, data: { status: 'REJECTED', decidedById: ctx.userId, decidedAt: new Date(), decisionNote: note } });
       await tx.auditLog.create({ data: { tenantId: ctx.tenantId, userId: ctx.userId, action: 'branch_expense.reject', entity: 'branch_expense', entityId: id, data: { note } } });
+      await this.cashOps.settleCountsFor(tx, ctx, e.branchId, e.date);
       return { id, status: 'REJECTED' };
     });
   }

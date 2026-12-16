@@ -12,3 +12,4 @@ export * from './branch';
 export * from './ocr-receipt';
 export * from './planning';
 export * from './tr-query';
+export * from './branch-dayend';
