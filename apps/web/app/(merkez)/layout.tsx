@@ -49,6 +49,7 @@ const NAV: { group: string; collapsible?: boolean; items: NavItem[] }[] = [
       { href: '/masraf-kartlari', label: 'Masraf kartları' },
       { href: '/gider-basliklari', label: 'Gider başlıkları' },
       { href: '/e-fatura', label: 'e-Fatura' },
+      { href: '/mal-kabul', label: 'Mal kabulü' },
     ] },
     { href: '/kiralar', label: 'Kiralar' },
     { href: '/personel', label: 'Personel ve maaş' },

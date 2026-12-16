@@ -226,9 +226,14 @@ const UNIT_BASE: Record<string, { base: string; f: number; label: string }> = {
   C62: { base: 'C62', f: 1, label: 'adet' }, NIU: { base: 'C62', f: 1, label: 'adet' }, H87: { base: 'C62', f: 1, label: 'adet' }, DZN: { base: 'C62', f: 12, label: 'adet' },
   MTR: { base: 'MTR', f: 1, label: 'm' }, CMT: { base: 'MTR', f: 0.01, label: 'm' }, MTK: { base: 'MTK', f: 1, label: 'm²' }, MTQ: { base: 'MTQ', f: 1, label: 'm³' },
   KWH: { base: 'KWH', f: 1, label: 'kWh' }, MWH: { base: 'KWH', f: 1000, label: 'kWh' },
+  // Elle girilen Türkçe birimler (mal kabulü): e-Fatura kodlarıyla aynı temel birime düşer
+  ADET: { base: 'C62', f: 1, label: 'adet' }, AD: { base: 'C62', f: 1, label: 'adet' }, DÜZINE: { base: 'C62', f: 12, label: 'adet' },
+  KG: { base: 'KGM', f: 1, label: 'kg' }, KILO: { base: 'KGM', f: 1, label: 'kg' }, G: { base: 'KGM', f: 0.001, label: 'kg' }, GR: { base: 'KGM', f: 0.001, label: 'kg' }, GRAM: { base: 'KGM', f: 0.001, label: 'kg' }, TON: { base: 'KGM', f: 1000, label: 'kg' },
+  LT: { base: 'LTR', f: 1, label: 'lt' }, L: { base: 'LTR', f: 1, label: 'lt' }, LITRE: { base: 'LTR', f: 1, label: 'lt' }, ML: { base: 'LTR', f: 0.001, label: 'lt' }, CL: { base: 'LTR', f: 0.01, label: 'lt' },
+  M: { base: 'MTR', f: 1, label: 'm' }, METRE: { base: 'MTR', f: 1, label: 'm' }, CM: { base: 'MTR', f: 0.01, label: 'm' }, M2: { base: 'MTK', f: 1, label: 'm²' }, 'M²': { base: 'MTK', f: 1, label: 'm²' }, M3: { base: 'MTQ', f: 1, label: 'm³' }, 'M³': { base: 'MTQ', f: 1, label: 'm³' },
 };
 export function baseUnitOf(unit: string | null): { base: string; factor: number; label: string } {
-  const u = (unit ?? '').trim().toUpperCase();
+  const u = (unit ?? '').trim().toLocaleUpperCase('tr-TR').replace(/İ/g, 'I').replace(/\.$/, '');
   const hit = UNIT_BASE[u];
   return hit ? { base: hit.base, factor: hit.f, label: hit.label } : { base: u, factor: 1, label: unit ?? '' };
 }

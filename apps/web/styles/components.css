@@ -40,6 +40,7 @@
 .dj-form { display: grid; gap: var(--dj-space-3) var(--dj-space-4); grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr)); }
 .dj-form fieldset { border: 0; padding: 0; margin: 0; display: contents; }
 .dj-form .dj-form-actions { grid-column: 1 / -1; display: flex; gap: var(--dj-space-3); flex-wrap: wrap; }
+.dj-form-actions { display: flex; gap: var(--dj-space-3); flex-wrap: wrap; }
 
 .dj-badge { display: inline-flex; align-items: center; gap: 6px; font-size: var(--dj-text-xs); font-weight: var(--dj-weight-medium); padding: 3px 8px; border-radius: 999px; border: 1px solid transparent; white-space: nowrap; }
 .dj-badge[data-tone='good'] { background: var(--dj-good-soft); color: var(--dj-good); border-color: var(--dj-good-line); }
@@ -290,3 +291,12 @@ button.dj-info-drill:focus-visible { outline: 2px solid var(--dj-focus, var(--dj
 .dj-pos-ask input { max-width: 200px; }
 .dj-pos-table td:first-child, .dj-pos-table th:first-child { min-width: 150px; }
 .dj-pos-table td:nth-child(2) { min-width: 120px; }
+/* Mal kabulü: irsaliye satırları */
+.dj-lines { border: 1px solid var(--dj-border); border-radius: var(--dj-radius-md); padding: var(--dj-space-3); margin: 0; display: grid; gap: var(--dj-space-3); min-width: 0; }
+.dj-lines > legend { font-weight: 600; padding: 0 var(--dj-space-2); }
+.dj-line-row { display: grid; gap: var(--dj-space-2) var(--dj-space-3); grid-template-columns: minmax(0, 2.2fr) minmax(0, 1fr) minmax(0, 0.9fr) minmax(0, 1fr) auto; align-items: end; }
+@media (max-width: 640px) { .dj-line-row { grid-template-columns: 1fr 1fr; padding-bottom: var(--dj-space-3); border-bottom: 1px solid var(--dj-border); } .dj-line-row > :first-child { grid-column: 1 / -1; } }
+.dj-receipt-match { display: grid; gap: var(--dj-space-3); border-top: 1px solid var(--dj-border); padding-top: var(--dj-space-3); min-width: 0; }
+.dj-pick-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--dj-space-2); }
+.dj-pick-list label { display: flex; gap: var(--dj-space-2); align-items: flex-start; min-height: 32px; }
+.dj-receipt-match .dj-table td:first-child > div { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }

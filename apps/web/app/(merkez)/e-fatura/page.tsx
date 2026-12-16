@@ -5,6 +5,7 @@ import { FormEvent, Suspense, useMemo, useRef, useState } from 'react';
 import { api, ApiError, newKey } from '@/lib/api';
 import { useApi, useSubmit } from '@/lib/hooks';
 import { date, tl } from '@/lib/format';
+import { ReceiptMatchCard } from '@/components/receipt-match';
 import { DocumentsCard } from '@/components/documents';
 import { Alert, Button, Card, Dialog, EmptyState, ErrorState, Field, Loading, Money, PageHeader, ProcedureNote, SearchSelect, Segmented, SelectOptions, StatusBadge, useConfirm } from '@/components/ui';
 import { InvoiceAnalysis, PriceAnalysis, PriceSummaryRows } from '@/components/price-analysis';
@@ -242,6 +243,7 @@ function DetailBody({ d, canImport, onDone }: { d: Detail; canImport: boolean; o
         </details>
       ) : null}
       {d.warnings.map((w, i) => <Alert key={i} tone="warning" title="Kontrol edin">{w}</Alert>)}
+      {d.direction === 'IN' && d.status !== 'IGNORED' ? <ReceiptMatchCard eInvoiceId={d.id} canImport={canImport} /> : null}
       <DocumentsCard target={{ eInvoiceId: d.id }} defaultKind="INVOICE" />
 
       {d.status === 'PENDING' && canImport ? (

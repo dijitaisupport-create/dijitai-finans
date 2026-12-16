@@ -56,23 +56,26 @@ test('ödenecekler: özet kutuları, liste ve sekmelerle masraf kartları / gide
 test('personel: şubelere göre personel, maaş, resmi/elden ve SGK tablosu; bordro izni olmayan tutar görmez', async ({ page }) => {
   await login(page, 'yonetici');
   await page.goto('/personel');
+  // Paket 03/6: şube maliyeti ayrı bölümde; maaş ayrıntıları brüt/net/ek ödemeler/SGK işçi-işveren olarak ayrıldı
+  await page.getByRole('group', { name: 'Personel bölümleri' }).getByRole('button', { name: 'Şube maliyeti' }).click();
   const card = page.locator('section', { has: page.getByRole('heading', { name: 'Şubelere göre personel ve maliyet' }) });
   await expect(card).toBeVisible();
-  for (const h of ['Personel', 'Aylık maaş', 'Resmi', 'Elden', 'SGK (aylık)', 'Toplam maliyet']) await expect(card.getByRole('columnheader', { name: h, exact: true })).toBeVisible();
+  for (const h of ['Personel', 'Net maaş', 'Brüt', 'SGK işçi / işveren', 'İşverene maliyet']) await expect(card.getByRole('columnheader', { name: h, exact: true })).toBeVisible();
   await noHorizontalOverflow(page);
   await shots('personel-subeler', page);
   // Kart formunda resmi kısım ve SGK alanları
+  await page.getByRole('group', { name: 'Personel bölümleri' }).getByRole('button', { name: 'Personel listesi' }).click();
   await page.getByRole('button', { name: 'Kartı düzenle' }).first().click();
   const dlg = page.getByRole('dialog');
   await expect(dlg.getByLabel(/Resmi \(bordrolu\) kısım/)).toBeVisible();
-  await expect(dlg.getByLabel(/Aylık SGK işveren maliyeti/)).toBeVisible();
+  await expect(dlg.getByLabel(/Aylık SGK işveren payı/)).toBeVisible();
   await page.keyboard.press('Escape');
 
   await page.context().clearCookies();
   await login(page, 'finans2');
   await page.goto('/personel');
   await expect(page.getByText('Maaş bilgileri gizli')).toBeVisible();
-  await expect(page.getByRole('columnheader', { name: 'SGK (aylık)' })).toHaveCount(0);
+  await expect(page.getByRole('columnheader', { name: 'SGK işçi / işveren' })).toHaveCount(0);
 });
 
 test('kasa defteri: üstte bugün / bu ay / şu an kasada bilgi şeridi; filtre satırı hizalı', async ({ page }) => {

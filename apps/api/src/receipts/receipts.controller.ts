@@ -313,7 +313,7 @@ export class ReceiptsController {
       const settings = await controlSettings(tx);
       const linked = await tx.goodsReceiptInvoice.findMany({ where: { eInvoiceId } });
       const invLines = ((e.lines as unknown as UblLine[]) ?? []).map((l) => ({ name: l.name, unit: l.unit, quantity: l.quantity, unitPrice: l.unitPrice }));
-      if (!e.counterpartyId) return { invoice: { id: e.id, number: e.number, waybillNo: e.waybillNo }, linked: false, candidates: [], suggested: [], analysis: null, reason: 'Faturanın tedarikçisi bir cariye bağlı değil. Önce e-Fatura ekranında cariyi eşleştirin.' };
+      if (!e.counterpartyId) return { invoice: { id: e.id, number: e.number, waybillNo: e.waybillNo }, linked: false, candidates: [], suggested: [], analysis: null, reason: 'Fatura henüz bir cariye bağlı değil. Faturayı cari seçerek kaydettikten sonra teslim alınan irsaliyelerle eşleştirebilirsiniz.' };
       const cands = (await tx.goodsReceipt.findMany({ where: { kind: 'RECEIPT', cancelledAt: null, businessId: e.businessId, counterpartyId: e.counterpartyId }, orderBy: { receivedDate: 'asc' } })).filter((r) => inScope(ctx.scope, r.businessId, r.branchId));
       const lines = await this.linesOf(tx, cands.map((c) => c.id));
       // Bu faturanın kendi dağıtımı "açık" miktara geri eklenir (yeniden hesaplama için)

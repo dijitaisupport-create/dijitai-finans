@@ -42,3 +42,15 @@ describe('irsaliye ↔ fatura eşleştirmesi', () => {
     expect(r.rows[0]).toMatchObject({ status: 'NO_QUANTITY', allocations: [] });
   });
 });
+
+describe('Türkçe birimler', () => {
+  it('elle yazılan birim e-Fatura birim koduyla aynı temel birime düşer', async () => {
+    const { baseUnitOf } = await import('../src/ubl');
+    expect(baseUnitOf('adet').base).toBe(baseUnitOf('C62').base);
+    expect(baseUnitOf('Kg').base).toBe('KGM');
+    expect(baseUnitOf('gr').factor).toBe(0.001);
+    expect(baseUnitOf('litre').base).toBe('LTR');
+    expect(baseUnitOf('Litre').base).toBe('LTR');
+    expect(baseUnitOf('koli').base).toBe('KOLI');
+  });
+});

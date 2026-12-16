@@ -191,7 +191,7 @@ function BookPage() {
         {mode === 'month' ? (
           <>
             <Field label="Ay">{(id) => <input id={id} type="month" value={m} max={data?.today.slice(0, 7)} onChange={(e) => { setMonth(e.target.value); setDay(''); }} />}</Field>
-            <Field label="Hareket listesi günü" optional hint="Boşsa ayın tüm hareketleri">{(id) => <input id={id} type="date" value={day} min={data?.periods.current.from} max={data?.periods.current.to} onChange={(e) => setDay(e.target.value)} />}</Field>
+            <Field label="Gün" optional hint="Boşsa ayın tüm hareketleri">{(id) => <input id={id} type="date" value={day} min={data?.periods.current.from} max={data?.periods.current.to} onChange={(e) => setDay(e.target.value)} />}</Field>
           </>
         ) : (
           <>
