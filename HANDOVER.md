@@ -1,6 +1,13 @@
 # Devir notu (HANDOVER)
 
-Son güncelleme: 2026-12-16 — Paket 03 YAYINDA (2bd07df, ~14:05 TSİ). Paket 04 ayrı dalda geliştirildi, YAYINDA DEĞİL.
+Son güncelleme: 2026-12-16 — Paket 04 YAYINDA (6fc1bc2, ~15:46 TSİ, kontrollü pilot; kullanıcı yazılı onayı 15:28). OCR_ENABLED=off.
+
+## Canlı durum (6fc1bc2)
+- Önceki 2bd07df. Ön kontrol yedeği finans_finans_prod_20261216T124328Z.dump.age; release yedeği finans_finans_prod_20261216T124524Z.dump.age. 30 migration, hatalı 0. Veri özeti önce/sonra aynı (journal 0, app_user 1, document 0).
+- SECRETS_KEY sunucuda üretildi (değer hiçbir yere yazılmadı); kurtarma kopyası R2 dijitai-finans-yedek/anahtar/anahtar-secrets_key-20261216T124241Z.age (age, yedek alıcıları; test anahtarıyla doğrulandı). api.env yedeği api.env.bak-20261216T124241Z. YENİDEN ÜRETİLMEZ.
+- Kaynak: 5 vCPU (yük 0,16), kullanılabilir RAM ~2,5 GB (VM'de görünen 9,9 GB'ın ~6 GB'ı balon sürücüsüyle alınmış), swap 1,9 GB (neredeyse boş), disk %10. API 199 MB (sınır 768), web 43 MB (sınır 512), PG 11 MB, 6/100 bağlantı.
+- Oturumlu canlı kontrol (giriş, şube paneli, kasa, masraf, onay) yapılmadı: canlıda kayıt oluşturulmadı. Kullanıcı pilot şubeyle denemeli.
+- OCR açılmadan önce: sağlayıcıyla bellek (balon) netleştirilmeli, sunucuda okuma sırasında bellek ölçülmeli, gerçek belge doğruluk testi.
 
 ## Paket 04 (dal `claude/paket-04-sube-ocr-onay`, f8a9898 üstüne) — onaysız yayın YOK
 - Kullanıcı isteği (13:51 TSİ): Şube Paneli, OCR ve Merkez Onay Sistemi + 10 ek madde, SMTP/VAPID yönetim ekranı. "Paket 04'ü ayrıca onay almadan yayınlama."
