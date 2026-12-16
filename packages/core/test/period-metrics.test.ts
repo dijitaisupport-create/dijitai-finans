@@ -69,3 +69,15 @@ describe('özet metrikleri', () => {
     expect(formatTRY('1234567.891').replace(/\s/g, ' ')).toMatch(/1\.234\.567,89/);
   });
 });
+
+describe('veri sağlığı eksikleri (Paket 05)', () => {
+  it('sonucu etkileyen eksik varsa yönetimsel sonuç geçici, tutar aynı kalır', async () => {
+    const { computeSummary } = await import('../src');
+    const flows = { REVENUE: '-1000.00', OPEX: '300.00' };
+    const ok = computeSummary(flows, {}, { costsComplete: true, cashSourcesComplete: true });
+    expect(ok.managementResult).toMatchObject({ value: '700.00', status: 'final' });
+    const gap = computeSummary(flows, {}, { costsComplete: true, cashSourcesComplete: true, resultGaps: ['Kafe: 2 bekleyen masraf onayı'] });
+    expect(gap.managementResult).toMatchObject({ value: '700.00', status: 'provisional' });
+    expect(gap.managementResult.note).toContain('Eksik veri: Kafe: 2 bekleyen masraf onayı');
+  });
+});

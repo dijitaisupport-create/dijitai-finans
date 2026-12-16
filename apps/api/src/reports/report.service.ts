@@ -4,6 +4,7 @@ import { Prisma } from '../generated/prisma/client';
 import { Tx } from '../common/prisma.service';
 import { dateOf } from '../common/validate';
 import { AuthContext, inScope, Scope, scopeFilter } from '../auth/context';
+import { DataHealthService } from './data-health.service';
 
 export interface ReportFilter {
   businessId?: string;
@@ -17,6 +18,13 @@ const MONEY = ['CASH', 'BANK'];
 /** Tek hesaplama motoru: panel, Patron Özeti ve karşılaştırmalar aynı fonksiyonları kullanır */
 @Injectable()
 export class ReportService {
+  constructor(private readonly health: DataHealthService) {}
+
+  /** Veri tamlığı ve güvenilirlik (işletme ve şube bazında) */
+  dataHealth(tx: Tx, scope: Scope, f: ReportFilter, r: core.DateRange, today?: string) {
+    return this.health.assess(tx, scope, f, r, today);
+  }
+
   assertFilter(ctx: AuthContext, f: ReportFilter) {
     if (f.businessId && !inScope(ctx.scope, f.businessId) && !(f.branchId && f.branchId !== 'none' && inScope(ctx.scope, f.businessId, f.branchId))) {
       throw new ForbiddenException({ message: 'Seçilen işletme yetki kapsamınız dışında', code: 'OUT_OF_SCOPE' });
@@ -106,7 +114,10 @@ export class ReportService {
   }
 
   async summary(tx: Tx, scope: Scope, f: ReportFilter, r: core.DateRange) {
-    const [flows, balances, coverage, cash] = await Promise.all([this.flows(tx, scope, f, r), this.balances(tx, scope, f, r.to), this.coverage(tx, scope, f, r), this.cashFlows(tx, scope, f, r)]);
+    const [flows, balances, cov, cash] = await Promise.all([this.flows(tx, scope, f, r), this.balances(tx, scope, f, r.to), this.coverage(tx, scope, f, r), this.cashFlows(tx, scope, f, r)]);
+    // Veri sağlığı: sonucu etkileyen eksikler (bekleyen onay, işlenmemiş fatura, eksik maaş/kira tahakkuku, satış/maliyet yok)
+    const health = cov.noData ? null : await this.health.assess(tx, scope, f, r);
+    const coverage = { ...cov, resultGaps: health?.gaps ?? [] };
     return { metrics: core.computeSummary(flows, balances, coverage), coverage, cash };
   }
 

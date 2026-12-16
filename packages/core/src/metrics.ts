@@ -20,6 +20,11 @@ export interface CoverageInput {
   /** Banka ve kasa kaynakları güncel mi (son başarılı güncelleme dönem sonunu kapsıyor) */
   cashSourcesComplete: boolean;
   missingSources?: string[];
+  /**
+   * Paket 05 veri sağlığı: sonucu etkileyen eksikler (ör. bekleyen masraf onayı, işlenmemiş gelen fatura, eksik maaş
+   * veya kira tahakkuku). Varsa yönetimsel sonuç "geçici" olur; tutar sıfırla tamamlanmaz.
+   */
+  resultGaps?: string[];
   /** Kapsamda dönem sonuna kadar hiç kayıt yok: göstergeler sıfır değil "eksik" gösterilir */
   noData?: boolean;
 }
@@ -65,7 +70,9 @@ export function computeSummary(flows: KindTotals, balances: KindTotals, coverage
 
   const costStatus: MetricStatus = coverage.costsComplete ? 'final' : 'provisional';
   const cashStatus: MetricStatus = coverage.cashSourcesComplete ? 'final' : 'provisional';
-  const missingNote = coverage.missingSources?.length ? `Eksik kaynak: ${coverage.missingSources.join(', ')}` : undefined;
+  const missingNote = coverage.missingSources?.length ? `Eksik kaynak: ${shortList(coverage.missingSources)}` : undefined;
+  const gapNote = coverage.resultGaps?.length ? `Eksik veri: ${shortList(coverage.resultGaps)}` : undefined;
+  const resultFinal = coverage.costsComplete && !coverage.resultGaps?.length;
 
   return {
     grossRevenue: pt(gross),
@@ -74,9 +81,9 @@ export function computeSummary(flows: KindTotals, balances: KindTotals, coverage
     cogs: coverage.costsComplete ? pt(cogs) : { value: cogs.toFixed(2), status: 'provisional', measure: 'period_total', note: 'Maliyet verisi eksik' },
     opex: pt(opex),
     costsAndExpenses: pt(cogs.plus(opex), costStatus),
-    managementResult: coverage.costsComplete
+    managementResult: resultFinal
       ? pt(result)
-      : { value: result.toFixed(2), status: 'provisional', measure: 'period_total', note: missingNote ?? 'Maliyet verisi eksik: sonuç kesin değil' },
+      : { value: result.toFixed(2), status: 'provisional', measure: 'period_total', note: [missingNote ?? (coverage.costsComplete ? undefined : 'Maliyet verisi eksik: sonuç kesin değil'), gapNote].filter(Boolean).join(' · ') },
     availableCash: pb(d(balances.CASH).plus(d(balances.BANK)), cashStatus, cashStatus === 'final' ? undefined : missingNote),
     posPending: pb(d(balances.POS_PENDING)),
     blocked: pb(d(balances.BLOCKED)),
@@ -96,4 +103,9 @@ export function compare(current: MoneyInput, previous: MoneyInput): ComparedValu
   const c = money(current);
   const p = money(previous);
   return { current: c.toFixed(2), previous: p.toFixed(2), difference: c.minus(p).toFixed(2), percent: percentChange(c, p) };
+}
+
+/** Uzun eksik listelerini kısaltır (gösterge notu okunur kalsın; tam liste veri sağlığı bölümünde) */
+function shortList(items: string[], max = 3): string {
+  return items.length > max ? `${items.slice(0, max).join(', ')} ve ${items.length - max} konu daha` : items.join(', ');
 }

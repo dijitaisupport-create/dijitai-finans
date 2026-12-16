@@ -108,6 +108,17 @@ export class ReportsController {
     });
   }
 
+  /** Veri tamlığı ve güvenilirlik: her işletme ve şube için 11 kontrol; eksik varsa kâr/zarar geçici */
+  @CenterStaff()
+  @Get('veri-sagligi')
+  health(@Auth() ctx: AuthContext, @Query() raw: unknown) {
+    const q = PanelQ.parse(raw);
+    const f = { businessId: q.businessId, branchId: q.branchId };
+    this.reports.assertFilter(ctx, f);
+    const period = resolvePeriod(q);
+    return this.db.tx(ctx, (tx) => this.reports.dataHealth(tx, ctx.scope, f, period.current, q.today));
+  }
+
   /** Rakamdan kaynak kayda: göstergeyi oluşturan yevmiye kayıtları */
   @CenterStaff()
   @Get('kaynak')

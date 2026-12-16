@@ -245,3 +245,11 @@ Bakiye göstergelerinde faaliyet filtresi uygulanmaz (nakit faaliyete bölünmez
 - **Cari eşleştirme:** VKN birebir (95) veya tek ve açık en iyi unvan benzerliği; belirsizse eşleştirme yapılmaz. Personel cari listesini görmez, yalnız öneriyi kabul eder; merkez onayda düzeltebilir.
 - **Ödeme kaynağı:** fişte "nakit" yazıyorsa şube kasası önerilir; kart/yemek kartında kimin ödediği belgeden anlaşılmadığı için öneri yapılmaz.
 - **Belge no deftere yalnız cariyle birlikte yazılır** (aynı fatura ikinci kez gider olmaz kuralı cari + belge no ile çalışır; carisiz fiş numaraları farklı dükkânlarda tekrar eder).
+
+## 4v. Finansal veri sağlığı (Paket 05; `GET /api/panel/veri-sagligi`, Grup Finans Paneli › "Veri tamlığı ve güvenilirlik")
+- **Kapsam:** yalnız tamamı kullanıcının kapsamında olan işletmeler ve kapsamdaki şubeler. Patron rolü bu uca erişemez (403); Patron Özeti yalnız "geçici" durumunu görür, şube veya kişi adı görmez.
+- **Tarih:** gün bazlı kontroller dönem başından **düne** kadar bakar (bugün bitmedi). Şubenin kapalı günleri (şube çalışma saatleri) sayılmaz. Ay bazlı kontroller (maaş, SGK) yalnız **tamamlanmış ayları** değerlendirir.
+- **Durumlar:** Tamam / Kontrol edin / Eksik / Uygulanmaz. Uygulanmaz durumunun nedeni yazılır (ör. banka hesabı yok). Eksik veri sıfır sayılmaz.
+- **Sonucu etkileyen eksikler (kâr/zarar geçici olur):** dönemde hiç satış yok veya açık günlerde satış kaydı eksik; işlenmemiş gelen e-Fatura; tamamlanmış ayda maaş kaydı eksik personel; SGK işveren primi tahakkuku eksik ay; vadesi gelmiş kira tahakkuku eksik; satış var ama satılan mal maliyeti yok veya maliyet kaynağı dönem sonunu kapsamıyor; onay bekleyen şube masrafı (onaylanana kadar gidere yazılmaz).
+- **Uyarı (sonucu tek başına geçici yapmaz):** eksik günlük kasa sayımı, eksik banka ekstresi (nakit göstergesi kendi kaynak kuralıyla geçici olur, §4), belgesi olmayan gider kaydı (e-Fatura bağlı kayıtlar ve faturasız işaretliler hariç), 2 günden uzun süredir bankaya geçmemiş POS, gönderilmemiş masraf taslağı, açık inceleme.
+- **Yönetimsel sonuç:** maliyetler tam olsa bile sonucu etkileyen eksik varsa `provisional`; not "Eksik veri: …" olarak eklenir. Uzun listeler göstergede ilk 3 madde + "ve N konu daha" olarak kısaltılır; tam liste veri sağlığı bölümündedir.
