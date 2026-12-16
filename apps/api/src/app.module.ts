@@ -2,6 +2,9 @@ import { ReceiptsController } from './receipts/receipts.controller';
 import { PayrollController } from './employees/payroll.controller';
 import { NotificationsController } from './notifications/notifications.controller';
 import { NotificationsService } from './notifications/notifications.service';
+import { OpsStatusService } from './ops/ops-status.service';
+import { OpsController } from './ops/ops.controller';
+import { UatController } from './uat/uat.controller';
 import { ControlSettingsController } from './settings/control-settings.controller';
 import { DynamicModule, Module } from '@nestjs/common';
 import { APP_FILTER, APP_GUARD } from '@nestjs/core';
@@ -59,7 +62,7 @@ export class AppModule {
     return {
       module: AppModule,
       controllers: [HealthController, AuthController, OrgController, AccountsController, TransactionsController, TransfersController, ReconciliationController, PeriodsController, StockController, UsersController, ReportsController, SummaryController, ImportsController, SetupController,
-    GoLiveController, CounterpartiesController, ExpensesController, EInvoicesController, LeasesController, EmployeesController, DocumentsController, ForecastController, LoansController, BudgetController, ProfitabilityController, DayEndController, IntercoController, CorrectionsController, BriefController, CashBookController, BillsController, ControlSettingsController, NotificationsController, PayrollController, ReceiptsController, IntegrationSettingsController, BranchPanelController, BranchCenterController, IntegrationsController],
+    GoLiveController, CounterpartiesController, ExpensesController, EInvoicesController, LeasesController, EmployeesController, DocumentsController, ForecastController, LoansController, BudgetController, ProfitabilityController, DayEndController, IntercoController, CorrectionsController, BriefController, CashBookController, BillsController, ControlSettingsController, NotificationsController, PayrollController, ReceiptsController, IntegrationSettingsController, BranchPanelController, BranchCenterController, IntegrationsController, OpsController, UatController],
       providers: [
         { provide: CONFIG, useValue: config },
         PrismaService,
@@ -68,6 +71,7 @@ export class AppModule {
         ReportService,
         DataHealthService,
         NotificationsService,
+        OpsStatusService,
         IntegrationService,
         BranchExpenseService,
         BranchCashService,

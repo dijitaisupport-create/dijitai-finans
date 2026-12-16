@@ -14,5 +14,7 @@ NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
 ProtectHome=read-only
-ReadWritePaths=/var/backups/dijitai-finans
+ReadWritePaths=/var/backups/dijitai-finans /var/lib/dijitai-finans/ops
+# Sunucu dışı kopyanın yeniden denemeleri (en çok ~7 dk bekleme) için süre sınırı
+TimeoutStartSec=45min
 UMask=0077

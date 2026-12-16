@@ -1394,3 +1394,44 @@ model IntegrationConnection {
   @@unique([tenantId, businessId, kind])
   @@map("integration_connection")
 }
+
+/// Paket 06: gerçek kullanıcı kabul testi oturumu (senaryo tanımları kodda, src/uat/scenarios.ts)
+model UatRun {
+  id          String    @id @default(uuid()) @db.Uuid
+  tenantId    String    @db.Uuid
+  scenarioKey String
+  /// Test eden kişinin takma adı/rolü (kişisel bilgi zorunlu değil)
+  testerLabel String
+  testerRole  String
+  /// PILOT, TEST, DEMO
+  environment String
+  /// IN_PROGRESS, PASSED, FAILED, BLOCKED, CANCELLED
+  status      String    @default("IN_PROGRESS")
+  note        String?
+  startedAt   DateTime  @default(now())
+  finishedAt  DateTime?
+  createdById String    @db.Uuid
+
+  @@unique([tenantId, id])
+  @@index([tenantId, startedAt], map: "uat_run_tenant_started_idx")
+  @@map("uat_run")
+}
+
+model UatStepResult {
+  id           String   @id @default(uuid()) @db.Uuid
+  tenantId     String   @db.Uuid
+  runId        String   @db.Uuid
+  stepKey      String
+  /// PASS, FAIL, BLOCKED, SKIPPED
+  result       String
+  durationSec  Int?
+  helpNeeded   Boolean  @default(false)
+  errorCount   Int      @default(0)
+  clicks       Int?
+  note         String?
+  recordedById String   @db.Uuid
+  recordedAt   DateTime @default(now())
+
+  @@unique([tenantId, runId, stepKey], map: "uat_step_result_run_step_key")
+  @@map("uat_step_result")
+}

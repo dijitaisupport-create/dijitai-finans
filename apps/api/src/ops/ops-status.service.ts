@@ -1,0 +1,161 @@
+import { Inject, Injectable } from '@nestjs/common';
+import { promises as fs } from 'node:fs';
+import { join } from 'node:path';
+import { AppConfig, CONFIG } from '../config';
+
+/** Sunucudaki betiklerin yazdığı durum dosyaları (deploy/scripts/backup.sh, restore-test.sh, resource-sample.sh) */
+export interface BackupStatus {
+  kind: 'backup';
+  status: 'ok' | 'fail';
+  startedAt: string;
+  finishedAt: string;
+  file: string;
+  size: number;
+  sha256: string;
+  offsite: 'verified' | 'failed' | 'skipped';
+  offsiteAttempts: number;
+  step: string;
+  error: string;
+}
+export interface RestoreStatus {
+  kind: 'restore-test';
+  status: 'ok' | 'fail';
+  startedAt: string;
+  finishedAt: string;
+  source: 'offsite' | 'local';
+  file: string;
+  durationSec: number;
+  journals: string;
+  prodJournals: string;
+  unbalanced: string;
+  overlaps: string;
+  error: string;
+}
+export interface ResourceSample {
+  at: string;
+  cpus: number;
+  cpuPct: number;
+  load: [number, number, number];
+  memTotalMb: number;
+  memAvailMb: number;
+  swapTotalMb: number;
+  swapUsedMb: number;
+  disks: { path: string; sizeMb: number; usedMb: number; availMb: number }[];
+  services: { name: string; state: string; memMb: number | null; cpuNs: number | null; restarts: number | null }[];
+}
+export interface OpsAlert {
+  key: string;
+  severity: 'warning' | 'critical';
+  title: string;
+  body: string;
+}
+
+const HOUR = 3600_000;
+
+/**
+ * Sistem durumu (Paket 06): yedek, geri yükleme doğrulaması ve sunucu kaynak geçmişi. Yalnız durum dosyalarını OKUR;
+ * sunucuda hiçbir şeyi değiştirmez, komut çalıştırmaz. Dosyalarda sır yoktur. Eksik dosya "bilinmiyor" sayılır,
+ * iyi sonuç varsayılmaz.
+ */
+@Injectable()
+export class OpsStatusService {
+  constructor(@Inject(CONFIG) private readonly config: AppConfig) {}
+
+  get configured() {
+    return !!this.config.OPS_STATUS_DIR;
+  }
+
+  private async readJson<T>(name: string): Promise<T | null> {
+    if (!this.config.OPS_STATUS_DIR) return null;
+    try {
+      return JSON.parse(await fs.readFile(join(this.config.OPS_STATUS_DIR, name), 'utf8')) as T;
+    } catch {
+      return null;
+    }
+  }
+
+  private async readLines<T>(name: string, max: number): Promise<T[]> {
+    if (!this.config.OPS_STATUS_DIR) return [];
+    try {
+      const text = await fs.readFile(join(this.config.OPS_STATUS_DIR, name), 'utf8');
+      const out: T[] = [];
+      for (const l of text.split('\n')) {
+        if (!l.trim()) continue;
+        try {
+          out.push(JSON.parse(l) as T);
+        } catch {
+          /* bozuk satır atlanır */
+        }
+      }
+      return out.slice(-max);
+    } catch {
+      return [];
+    }
+  }
+
+  backup() {
+    return this.readJson<BackupStatus>('backup.json');
+  }
+  async backupHistory() {
+    // Dosya yeniden eskiye sıralı yazılır
+    return (await this.readLines<BackupStatus>('backup-history.jsonl', 90)).slice(0, 30);
+  }
+  restoreTest() {
+    return this.readJson<RestoreStatus>('restore-test.json');
+  }
+
+  /** Kaynak geçmişi: son `hours` saat, en çok `points` noktaya inceltilmiş (her aralığın en yüksek değeri korunur) */
+  async resources(hours = 24, points = 96) {
+    const all = await this.readLines<ResourceSample>('resources.jsonl', 8640);
+    const since = Date.now() - hours * HOUR;
+    const xs = all.filter((s) => Date.parse(s.at) >= since);
+    if (xs.length <= points) return xs;
+    const step = Math.ceil(xs.length / points);
+    const out: ResourceSample[] = [];
+    for (let i = 0; i < xs.length; i += step) {
+      const g = xs.slice(i, i + step);
+      const worst = g.reduce((a, b) => (b.cpuPct > a.cpuPct ? b : a));
+      const minMem = Math.min(...g.map((s) => s.memAvailMb));
+      out.push({ ...g[g.length - 1], cpuPct: worst.cpuPct, memAvailMb: minMem });
+    }
+    return out;
+  }
+
+  /** Yöneticiye bildirilecek açık sistem uyarıları. Aynı anahtar, sorun sürdükçe tek bildirimdir. */
+  async alerts(now = new Date()): Promise<OpsAlert[]> {
+    if (!this.configured) return [];
+    const out: OpsAlert[] = [];
+    const b = await this.backup();
+    if (!b) out.push({ key: 'backup:missing', severity: 'critical', title: 'Yedek durumu okunamadı', body: 'Son yedeğin sonucu bulunamadı. Yedekleme hizmetinin çalıştığını kontrol edin.' });
+    else {
+      const ageH = (now.getTime() - Date.parse(b.finishedAt)) / HOUR;
+      if (b.status === 'fail') out.push({ key: `backup:fail:${b.file}`, severity: 'critical', title: 'Yedekleme başarısız oldu', body: `Adım: ${b.step}. ${b.error || 'Ayrıntı sunucu günlüğünde.'} Sonraki gece yedeği beklenmeden kontrol edilmeli.` });
+      else if (ageH > this.config.BACKUP_MAX_AGE_HOURS) out.push({ key: `backup:stale:${b.file}`, severity: 'critical', title: 'Yedek gecikti', body: `Son başarılı yedek ${Math.floor(ageH)} saat önce alındı (sınır ${this.config.BACKUP_MAX_AGE_HOURS} saat).` });
+      else if (b.offsite !== 'verified') out.push({ key: `backup:offsite:${b.file}`, severity: 'critical', title: 'Sunucu dışı yedek doğrulanmadı', body: 'Yedek yalnız sunucuda duruyor; sunucu dışı kopya doğrulanmadı.' });
+    }
+    const r = await this.restoreTest();
+    if (!r) out.push({ key: 'restore:missing', severity: 'warning', title: 'Geri yükleme doğrulaması henüz yapılmadı', body: 'Yedeğin açılabildiği henüz sınanmadı.' });
+    else {
+      const ageH = (now.getTime() - Date.parse(r.finishedAt)) / HOUR;
+      if (r.status === 'fail') out.push({ key: `restore:fail:${r.finishedAt}`, severity: 'critical', title: 'Geri yükleme doğrulaması başarısız', body: `${r.error || 'Yedek açılamadı.'} Yedeklerin kurtarmada kullanılabildiği doğrulanamadı.` });
+      else if (ageH > this.config.RESTORE_TEST_MAX_AGE_HOURS) out.push({ key: `restore:stale:${r.finishedAt}`, severity: 'warning', title: 'Geri yükleme doğrulaması gecikti', body: `Son doğrulama ${Math.floor(ageH)} saat önce yapıldı.` });
+    }
+    const res = (await this.readLines<ResourceSample>('resources.jsonl', 1))[0];
+    if (res && now.getTime() - Date.parse(res.at) < 30 * 60_000) {
+      for (const d of res.disks) {
+        const pct = d.sizeMb ? (100 * d.usedMb) / d.sizeMb : 0;
+        if (pct >= this.config.DISK_WARN_PCT) out.push({ key: `disk:${d.path}`, severity: pct >= 95 ? 'critical' : 'warning', title: `Disk doluluğu %${Math.round(pct)} (${d.path})`, body: `${Math.round(d.availMb / 1024)} GB boş alan kaldı.` });
+      }
+      if (res.memAvailMb < this.config.MEM_WARN_AVAIL_MB) out.push({ key: 'mem:low', severity: 'warning', title: 'Kullanılabilir bellek düşük', body: `Kullanılabilir bellek ${res.memAvailMb} MB.` });
+      for (const s of res.services.filter((x) => x.state !== 'active')) out.push({ key: `svc:${s.name}`, severity: 'critical', title: `Hizmet çalışmıyor: ${s.name}`, body: `Durum: ${s.state}.` });
+    }
+    return out;
+  }
+
+  /** Sistem uyarısının gideceği müşteriler */
+  alertTenants(all: string[]) {
+    const list = (this.config.OPS_ALERT_TENANT_IDS ?? '').split(',').map((s) => s.trim()).filter(Boolean);
+    if (list.length) return all.filter((id) => list.includes(id));
+    return all.length === 1 ? all : [];
+  }
+}

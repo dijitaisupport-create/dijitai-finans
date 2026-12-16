@@ -1,44 +1,96 @@
 #!/usr/bin/env bash
 # Dijitai Finans — günlük şifreli, sunucu dışı yedek.
-# pg_dump (custom format) → age ile şifreleme → sha256 → rclone ile sunucu dışına kopya → saklama süresi.
-# Şifresiz döküm diske yazılmaz (boru hattı). Yalnız finans_prod veritabanını yedekler.
+# pg_dump (custom format) → age ile şifreleme → sha256 → rclone ile sunucu dışına kopya → bayt bayt doğrulama → saklama süresi.
+# Şifresiz döküm diske yazılmaz (boru hattı). Yalnız finans_prod veritabanını yedekler. Şifreleme anahtarlarına dokunmaz.
+#
+# Paket 06: sunucu dışı adımlar artan beklemeyle yeniden denenir (OFFSITE_ATTEMPTS, varsayılan 4: 0/30/90/270 sn);
+# kopya indirilerek yerel dosyayla karşılaştırılır (rclone check --download) ve uzak sha256 dosyası doğrulanır.
+# Sonuç OPS_STATUS_DIR/backup.json dosyasına yazılır (uygulama bu dosyayı okuyup yöneticiye bildirim üretir).
+# Durum dosyasında sır, anahtar veya bağlantı bilgisi bulunmaz.
 set -euo pipefail
 umask 077
 
 : "${PGDATABASE:?}" "${BACKUP_DIR:?}" "${AGE_RECIPIENTS_FILE:?}" "${OFFSITE_TARGET:?}"
 LOCAL_KEEP_DAYS="${LOCAL_KEEP_DAYS:-7}"
 OFFSITE_KEEP_DAYS="${OFFSITE_KEEP_DAYS:-35}"
+OFFSITE_ATTEMPTS="${OFFSITE_ATTEMPTS:-4}"
+RETRY_BASE_SEC="${RETRY_BASE_SEC:-30}"
 DRY_RUN="${DRY_RUN:-0}"
+OPS_STATUS_DIR="${OPS_STATUS_DIR:-}"
+# R2 için önerilen: kova önceden var ve anahtar kovaya kısıtlı → kova oluşturma denemesi yapılmaz (ilk denemedeki 501/403'ün olası nedeni)
+RCLONE_FLAGS=(--config "${RCLONE_CONFIG:-/dev/null}" --retries 1 --low-level-retries 5 ${RCLONE_EXTRA_FLAGS:-})
 
 ts="$(date -u +%Y%m%dT%H%M%SZ)"
+started="$(date -u +%FT%TZ)"
 name="finans_${PGDATABASE}_${ts}.dump.age"
 out="${BACKUP_DIR}/${name}"
 mkdir -p "$BACKUP_DIR"
+size=0; sha=""; offsite="skipped"; attempts=0; step="başlangıç"
 
 log() { printf '%s yedek: %s\n' "$(date -u +%FT%TZ)" "$*"; }
-fail() { log "HATA: $*"; [ -n "${HEALTHCHECK_URL:-}" ] && curl -fsS -m 10 "${HEALTHCHECK_URL}/fail" >/dev/null || true; exit 1; }
-trap 'fail "satır $LINENO"' ERR
+json_str() { printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' | tr -d '\n\r' | cut -c1-300; }
+write_status() {
+  [ -n "$OPS_STATUS_DIR" ] || return 0
+  mkdir -p "$OPS_STATUS_DIR" 2>/dev/null || return 0
+  local tmp="$OPS_STATUS_DIR/.backup.json.$$"
+  printf '{"kind":"backup","status":"%s","startedAt":"%s","finishedAt":"%s","file":"%s","size":%s,"sha256":"%s","offsite":"%s","offsiteAttempts":%s,"step":"%s","error":"%s"}\n' \
+    "$1" "$started" "$(date -u +%FT%TZ)" "$name" "$size" "$sha" "$offsite" "$attempts" "$(json_str "$step")" "$(json_str "${2:-}")" > "$tmp" || return 0
+  chmod 0640 "$tmp" 2>/dev/null || true
+  mv -f "$tmp" "$OPS_STATUS_DIR/backup.json" || true
+  # Geçmiş: son 90 satır
+  { cat "$OPS_STATUS_DIR/backup.json"; [ ! -f "$OPS_STATUS_DIR/backup-history.jsonl" ] || head -n 89 "$OPS_STATUS_DIR/backup-history.jsonl"; } > "$tmp.h" 2>/dev/null && chmod 0640 "$tmp.h" && mv -f "$tmp.h" "$OPS_STATUS_DIR/backup-history.jsonl" || rm -f "$tmp.h"
+}
+fail() {
+  trap - ERR
+  log "HATA ($step): $*"
+  write_status fail "$*"
+  [ -n "${HEALTHCHECK_URL:-}" ] && curl -fsS -m 10 "${HEALTHCHECK_URL}/fail" >/dev/null || true
+  exit 1
+}
+trap 'fail "beklenmeyen hata, satır $LINENO"' ERR
+
+# Sunucu dışı adımı yeniden dene: 1. deneme hemen, sonra RETRY_BASE_SEC × 1, 3, 9 sn bekle
+offsite_once() {
+  rclone copy "${RCLONE_FLAGS[@]}" --immutable "$out" "$OFFSITE_TARGET/" \
+    && rclone copy "${RCLONE_FLAGS[@]}" --immutable "$out.sha256" "$OFFSITE_TARGET/" \
+    && rclone check "${RCLONE_FLAGS[@]}" --one-way --download --include "$name" --include "$name.sha256" "$BACKUP_DIR" "$OFFSITE_TARGET/"
+}
 
 log "başladı ($PGDATABASE)"
+step="döküm ve şifreleme"
 pg_dump --format=custom --compress=6 --no-owner --no-privileges --serializable-deferrable "$PGDATABASE" \
   | age --encrypt --recipients-file "$AGE_RECIPIENTS_FILE" --output "$out.partial"
 mv "$out.partial" "$out"
 size=$(stat -c %s "$out")
 [ "$size" -gt 1024 ] || fail "yedek dosyası beklenenden küçük ($size bayt)"
-sha256sum "$out" | awk '{print $1"  '"$name"'"}' > "$out.sha256"
+step="bütünlük özeti"
+sha=$(sha256sum "$out" | awk '{print $1}')
+printf '%s  %s\n' "$sha" "$name" > "$out.sha256"
+# Şifreli dosyanın age biçiminde olduğunu doğrula (başlık)
+head -c 22 "$out" | grep -q '^age-encryption.org/v1' || fail "dosya age biçiminde değil"
 log "yerel dosya hazır: $name ($size bayt)"
 
 if [ "$DRY_RUN" = "1" ]; then
   log "DRY_RUN=1: sunucu dışı kopya atlandı"
 else
-  rclone copy --config "${RCLONE_CONFIG:?}" --immutable "$out" "$OFFSITE_TARGET/"
-  rclone copy --config "$RCLONE_CONFIG" --immutable "$out.sha256" "$OFFSITE_TARGET/"
-  rclone check --config "$RCLONE_CONFIG" --one-way --include "$name" "$BACKUP_DIR" "$OFFSITE_TARGET/" \
-    || fail "sunucu dışı kopya doğrulanamadı"
-  rclone delete --config "$RCLONE_CONFIG" --min-age "${OFFSITE_KEEP_DAYS}d" --include 'finans_*' "$OFFSITE_TARGET/"
-  log "sunucu dışı kopya doğrulandı"
+  step="sunucu dışı kopya"
+  wait_s=0
+  while :; do
+    attempts=$((attempts + 1))
+    if offsite_once; then offsite="verified"; break; fi
+    if [ "$attempts" -ge "$OFFSITE_ATTEMPTS" ]; then offsite="failed"; fail "sunucu dışı kopya $attempts denemede doğrulanamadı"; fi
+    wait_s=$(( attempts == 1 ? RETRY_BASE_SEC : wait_s * 3 ))
+    log "sunucu dışı kopya denemesi $attempts başarısız; ${wait_s} sn sonra yeniden denenecek"
+    sleep "$wait_s"
+  done
+  log "sunucu dışı kopya bayt bayt doğrulandı (deneme: $attempts)"
+  step="saklama süresi"
+  rclone delete "${RCLONE_FLAGS[@]}" --min-age "${OFFSITE_KEEP_DAYS}d" --include 'finans_*' "$OFFSITE_TARGET/" \
+    || log "uyarı: eski sunucu dışı yedekler silinemedi (yedek geçerli)"
 fi
 
+step="yerel saklama süresi"
 find "$BACKUP_DIR" -maxdepth 1 -name 'finans_*' -type f -mtime "+${LOCAL_KEEP_DAYS}" -delete
+write_status ok ""
 [ -n "${HEALTHCHECK_URL:-}" ] && curl -fsS -m 10 "$HEALTHCHECK_URL" >/dev/null || true
 log "tamamlandı"

@@ -1,8 +1,8 @@
 [Unit]
-Description=Dijitai Finans haftalık geri yükleme testi
+Description=Dijitai Finans günlük geri yükleme doğrulaması (sunucu dışı kopyadan)
 
 [Timer]
-OnCalendar=Sun *-*-* 05:00:00 Europe/Istanbul
+OnCalendar=*-*-* 04:30:00 Europe/Istanbul
 Persistent=true
 
 [Install]

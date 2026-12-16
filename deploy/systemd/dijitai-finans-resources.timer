@@ -1,0 +1,10 @@
+[Unit]
+Description=Dijitai Finans sunucu kaynak örneği (5 dakikada bir)
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=5min
+AccuracySec=30s
+
+[Install]
+WantedBy=timers.target

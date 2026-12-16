@@ -36,6 +36,14 @@ const schema = z.object({
   VAPID_SUBJECT: z.string().optional(),
   /** Bağlantı ayarlarındaki gizli değerlerin şifreleme anahtarı (32 bayt, base64). Boşsa JWT_SECRET'tan türetilir. */
   SECRETS_KEY: z.string().optional(),
+  /** Paket 06: yedek, geri yükleme ve kaynak durum dosyalarının dizini (sunucuda /var/lib/dijitai-finans/ops). Boşsa izleme kurulmadı sayılır. */
+  OPS_STATUS_DIR: z.string().optional(),
+  /** Sistem uyarılarının gideceği müşteriler (virgülle kimlik). Boşsa ve tek müşteri varsa o müşterinin yöneticileri. */
+  OPS_ALERT_TENANT_IDS: z.string().optional(),
+  BACKUP_MAX_AGE_HOURS: z.coerce.number().min(1).max(240).default(26),
+  RESTORE_TEST_MAX_AGE_HOURS: z.coerce.number().min(1).max(720).default(50),
+  DISK_WARN_PCT: z.coerce.number().min(50).max(99).default(85),
+  MEM_WARN_AVAIL_MB: z.coerce.number().min(0).max(65536).default(500),
   /** Bildirim bağlantılarında kullanılacak adres (ör. https://finans.dijitai.tr) */
   PUBLIC_URL: z.string().optional(),
 });

@@ -8,8 +8,9 @@ import { LedgerService } from '../ledger/ledger.service';
 import { BillsController } from '../bills/bills.controller';
 import { controlSettings, ControlSettings } from '../settings/control-settings.controller';
 import { ChannelConfig, IntegrationService } from '../settings/integration.service';
+import { OpsStatusService } from '../ops/ops-status.service';
 
-export type NotificationKind = 'DUE_REMINDER' | 'OVERDUE' | 'ESCALATION' | 'EXPECTED_INVOICE' | 'DIGEST' | 'TEST';
+export type NotificationKind = 'DUE_REMINDER' | 'OVERDUE' | 'ESCALATION' | 'EXPECTED_INVOICE' | 'DIGEST' | 'TEST' | 'SYSTEM';
 type Channel = 'EMAIL' | 'PUSH';
 
 interface Draft {
@@ -48,8 +49,8 @@ export interface RunResult {
 const MAX_ATTEMPTS = 5;
 /** Dışarı (e-posta/telefon) gönderilen türler; günlük gecikme listesi yalnız uygulama içidir */
 const EXTERNAL: Record<Channel, NotificationKind[]> = {
-  EMAIL: ['ESCALATION', 'DIGEST', 'TEST'],
-  PUSH: ['DUE_REMINDER', 'ESCALATION', 'EXPECTED_INVOICE', 'DIGEST', 'TEST'],
+  EMAIL: ['ESCALATION', 'DIGEST', 'TEST', 'SYSTEM'],
+  PUSH: ['DUE_REMINDER', 'ESCALATION', 'EXPECTED_INVOICE', 'DIGEST', 'TEST', 'SYSTEM'],
 };
 const GENERIC: Record<NotificationKind, string> = {
   DUE_REMINDER: 'Vadesi yaklaşan ödeme var',
@@ -58,6 +59,7 @@ const GENERIC: Record<NotificationKind, string> = {
   EXPECTED_INVOICE: 'Beklenen fatura henüz kaydedilmedi',
   DIGEST: 'Günlük yönetici özeti hazır',
   TEST: 'Deneme bildirimi',
+  SYSTEM: 'Sistem uyarısı: yedek veya sunucu kontrol edilmeli',
 };
 const tl = (v: string | core.Decimal) => `${core.money(v.toString()).toNumber().toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ₺`;
 const trDate = (d: string) => `${d.slice(8, 10)}.${d.slice(5, 7)}.${d.slice(0, 4)}`;
@@ -82,6 +84,7 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
     ledger: LedgerService,
     @Inject(CONFIG) private readonly config: AppConfig,
     private readonly integrations: IntegrationService,
+    private readonly ops: OpsStatusService,
   ) {
     this.bills = new BillsController(db, ledger);
   }
@@ -129,6 +132,7 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
     const sys = this.systemCtx(tenantId);
     const due = await this.bills.due(sys, {});
     const { drafts, openRefs } = await this.build(tenantId, due, settings, recipients, today);
+    await this.systemAlerts(tenantId, recipients, drafts, openRefs, now);
     const wantDigest = opts.forceDigest || hourInTz(this.config.APP_TIMEZONE, now) >= settings.digestHour;
     let digest = false;
     if (wantDigest) {
@@ -148,6 +152,23 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
       ON CONFLICT ("tenantId", job, "runDate") DO UPDATE SET "finishedAt" = now(), created = notification_run.created + EXCLUDED.created`);
     const dispatched = await this.dispatch(tenantId, now);
     return { created, resolved, digest, dispatched };
+  }
+
+  /**
+   * Sistem uyarıları (Paket 06): yedek başarısız/gecikmiş, sunucu dışı kopya doğrulanmadı, geri yükleme doğrulaması
+   * başarısız, disk dolu, hizmet durdu. Yalnız merkez yöneticilerine; sorun sürdükçe tek bildirim, sorun kalkınca sonlanır.
+   */
+  private async systemAlerts(tenantId: string, rcp: Recipient[], drafts: Draft[], openRefs: Set<string>, now: Date) {
+    if (!this.ops.configured) return;
+    const ids = (await this.db.client.$queryRaw<{ id: string }[]>`SELECT id FROM notify_tenant_ids()`).map((r) => r.id);
+    if (!this.ops.alertTenants(ids).includes(tenantId)) return;
+    const alerts = await this.ops.alerts(now);
+    for (const a of alerts) {
+      const ref = `sys:${a.key}`;
+      openRefs.add(ref);
+      for (const r of rcp.filter((x) => x.role === 'CENTER_ADMIN'))
+        drafts.push({ userId: r.id, kind: 'SYSTEM', dedupKey: ref, refKey: ref, severity: a.severity, title: a.title, body: a.body, href: '/sistem-durumu', businessId: null, amount: null });
+    }
   }
 
   private systemCtx(tenantId: string): AuthContext {
@@ -310,7 +331,7 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
         WHERE "resolvedAt" IS NULL AND "refKey" IS NOT NULL AND NOT ("refKey" = ANY(${refs}::text[]))
         RETURNING id`;
       if (closed.length)
-        await tx.notificationDelivery.updateMany({ where: { notificationId: { in: closed.map((c) => c.id) }, status: 'PENDING' }, data: { status: 'SKIPPED', lastError: 'Ödeme kapandı; bildirim sonlandı' } });
+        await tx.notificationDelivery.updateMany({ where: { notificationId: { in: closed.map((c) => c.id) }, status: 'PENDING' }, data: { status: 'SKIPPED', lastError: 'Konu kapandı; bildirim sonlandı' } });
       return closed.length;
     });
   }
@@ -329,7 +350,7 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
           ORDER BY d."nextAttemptAt" LIMIT 50 FOR UPDATE OF d SKIP LOCKED`;
         for (const d of batch) {
           if (d.resolvedAt) {
-            await tx.notificationDelivery.update({ where: { id: d.id }, data: { status: 'SKIPPED', lastError: 'Ödeme kapandı; bildirim sonlandı' } });
+            await tx.notificationDelivery.update({ where: { id: d.id }, data: { status: 'SKIPPED', lastError: 'Konu kapandı; bildirim sonlandı' } });
             res.skipped++;
             continue;
           }

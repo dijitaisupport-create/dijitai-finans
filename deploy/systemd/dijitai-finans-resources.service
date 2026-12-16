@@ -1,0 +1,16 @@
+[Unit]
+Description=Dijitai Finans sunucu kaynak örneği (salt okunur)
+
+[Service]
+Type=oneshot
+User=dijitai-finans-backup
+Group=dijitai-finans-backup
+EnvironmentFile=/etc/dijitai-finans/backup.env
+ExecStart=/opt/dijitai-finans/current/deploy/scripts/resource-sample.sh
+Nice=15
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/var/lib/dijitai-finans/ops
+UMask=0027
