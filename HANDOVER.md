@@ -1,5 +1,14 @@
 # Devir notu (HANDOVER)
 
+## Paket 05 (dal `claude/paket-05-hazirlik`, e29c92a üstüne) — YAYIN YOK
+- İstek 2026-12-16 18:08 TSİ. Canlı 6fc1bc2 korunur; canlı veritabanına kayıt yok; SECRETS_KEY ve yedek sistemi değişmedi; OCR canlıda kapalı.
+- Commitler: 1+7 denetim ve geri dönüş, b11eb54 (2+3 OCR alanları, taslak, kontrollü kuyruk, bellek analizi), 289c762 (4 entegrasyon merkezi), 1b54b06 (5 veri sağlığı), 323ae19 (6 gün sonu satışı + merkeze nakit + senaryo), 8 bildirim merkezi, 9 PWA/rol düzeltmeleri.
+- Yayın bekleyen migration'lar (hepsi ekleyici): 20261219010000_expense_draft (doc_one_target gevşetildi), 20261219030000_integration_connection, 20261219050000_branch_sales_remittance (shift satış kolonları + cash_remittance), 20261219070000_notification_preference.
+- **Önemli bulgu (Paket 04 canlıda):** şube gün sonunda kasa sayımı satışlar deftere yazılmadan kaydediliyor; günün nakit satışı sahte "kasa sayım farkı" kaydı oluyordu. Canlıda henüz şube kullanımı yok (journal 0). Paket 05'te düzeltildi: Z raporu girilen gün sonunda satış merkez onayına gider, sayım satış kararı ve o güne ait nakit teslimi tamamlanınca kaydedilir. Pilot şube Paket 05 yayınlanmadan gün sonu yapmamalı veya gün sonundan önce merkez satışları girmeli.
+- Yeni ekranlar: Kontrol › Şube operasyonu › Gün sonu ve nakit (/sube-gun-sonlari); Ayarlar › Kontrol ve bildirim ayarları › Bildirim merkezi (/bildirimler); Ayarlar › Entegrasyonlar (/entegrasyonlar); Panel › Veri tamlığı ve güvenilirlik; şube panelinde Fişle masraf gir, Merkeze nakit gönder, ana ekrana ekleme önerisi.
+- Sunucu: kullanılabilir RAM ~2,4 GB; ~6,3 GB VMware balonu KANITLI (docs/SUNUCU-BELLEK-ANALIZI.md). Sağlayıcıdan bellek rezervasyonu istenmeli. Sunucuda holycup-master-web/worker ve postgresql@16-master da çalışıyor (dokunulmadı; kullanıcı kararı).
+- Testler (2026-12-16): core 117/117, API 129/129 (41 dosya), e2e 113 geçti + 1 atlandı (masaüstü + mobil), lint/tsc temiz. Gerçek kullanıcı ve gerçek fiş testi yapılmadı.
+
 Son güncelleme: 2026-12-16 — Paket 04 YAYINDA (6fc1bc2, ~15:46 TSİ, kontrollü pilot; kullanıcı yazılı onayı 15:28). OCR_ENABLED=off.
 
 ## Canlı durum (6fc1bc2)

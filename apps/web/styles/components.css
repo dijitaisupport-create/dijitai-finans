@@ -402,3 +402,10 @@ button.dj-info-drill:focus-visible { outline: 2px solid var(--dj-focus, var(--dj
   .dj-health-list li > .dj-badge { justify-self: start; }
   .dj-health-go { font-size: var(--dj-text-sm); }
 }
+
+/* Ana ekrana ekleme önerisi (PWA) */
+.dj-install { display: flex; gap: var(--dj-space-3); align-items: center; justify-content: space-between; flex-wrap: wrap; border: 1px solid var(--dj-border); border-left: 4px solid var(--dj-brand); border-radius: var(--dj-radius-md); background: var(--dj-surface-1); padding: var(--dj-space-3) var(--dj-space-4); }
+.dj-install p { margin: 2px 0 0; font-size: var(--dj-text-sm); color: var(--dj-text-secondary); }
+.dj-install > div:first-child { flex: 1 1 220px; min-width: 0; }
+.dj-install-actions { display: flex; gap: var(--dj-space-3); align-items: center; }
+.dj-install-actions .dj-linklike { min-height: 44px; }

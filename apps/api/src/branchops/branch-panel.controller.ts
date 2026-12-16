@@ -17,7 +17,7 @@ import { BranchCtx, branchCtx, branchPostingCtx } from './common';
 import { BranchExpenseService } from './branch-expense.service';
 import { OcrService } from '../documents/ocr.service';
 import { DRAFT_STATUS_LABEL, DraftSuggestion } from './expense-draft';
-import { BranchCashService } from './branch-cash.service';
+import { BranchCashService, SALES_STATUS_LABEL } from './branch-cash.service';
 
 /** Sayım tutarı: 0 olabilir, virgül kabul edilir */
 const count = z
@@ -119,6 +119,13 @@ export class BranchPanelController {
         limits: { autoApproveLimit: b.setting.autoApproveLimit, documentRequiredAbove: b.setting.documentRequiredAbove },
         expenses: mine,
         remittances: await this.cashOps.listForStaff(tx, ctx.userId, b.branchId),
+        todayClose: await (async () => {
+          if (open || !b.cash) return null;
+          const c = await tx.shift.findFirst({ where: { moneyAccountId: b.cash.id, businessDate: dateOf(b.today), status: 'CLOSED', closingKind: 'DAY_END' }, orderBy: { closedAt: 'desc' } });
+          if (!c?.closedAt) return null;
+          const by = c.closedById ? (await tx.user.findUnique({ where: { id: c.closedById }, select: { name: true } }))?.name : null;
+          return { closedAt: c.closedAt.toISOString(), by: by ?? '—', salesStatus: c.salesStatus, salesLabel: SALES_STATUS_LABEL[c.salesStatus] };
+        })(),
       };
     });
   }

@@ -6,6 +6,7 @@ import { useApi, useSubmit, type Me } from '@/lib/hooks';
 import { DOC_TYPE_LABEL, DOC_TYPES, date } from '@/lib/format';
 import { Alert, Button, Card, Dialog, EmptyState, ErrorState, Field, Loading, Money, MoneyInput, normalizeAmount, SearchSelect, Segmented, StatusBadge, type Tone, useConfirm } from '@/components/ui';
 import { DraftReview, PhotoStart, type Draft } from './draft';
+import { InstallHint } from '@/components/install-hint';
 
 interface Expense { id: string; date: string; amount: string; category: string; description: string; paidFrom: 'CASH' | 'EMPLOYEE'; status: 'PENDING' | 'APPROVED' | 'REJECTED' | 'CANCELLED'; statusLabel: string; autoApproved: boolean; reason: string | null; documents: (string | null)[]; reimbursed: string | null }
 interface Durum {
@@ -22,6 +23,7 @@ interface Durum {
   employees: { id: string; name: string }[];
   limits: { autoApproveLimit: string; documentRequiredAbove: string };
   expenses: Expense[];
+  todayClose: null | { closedAt: string; by: string; salesStatus: string; salesLabel: string };
   remittances: { id: string; amount: string; createdAt: string; carrier: string | null; status: string; statusLabel: string; canCancel: boolean }[];
 }
 type Panel = 'open' | 'close' | 'handover' | 'receive' | 'expense' | 'doc' | 'photo' | 'remit' | null;
@@ -91,6 +93,7 @@ export default function BranchPanel() {
               </div>
               <ShiftBadge d={data} />
             </section>
+            <InstallHint who="Şube paneli" />
             {done ? <Alert tone={done.tone} title={done.title} action={<button className="dj-linklike" onClick={() => setDone(null)}>Kapat</button>}>{done.text}</Alert> : null}
             {!data.cash ? <Alert tone="warning" title="Şube kasası tanımlı değil">Vardiya ve kasadan masraf girişi için merkez yöneticisi şubenin kasasını seçmeli. Kendi cebinizden yaptığınız masrafı yine de girebilirsiniz.</Alert> : null}
 
@@ -102,6 +105,10 @@ export default function BranchPanel() {
             ) : data.handoverFromMe ? (
               <Card title="Kasa devri onay bekliyor" subtitle={`${data.handoverFromMe.to} kasayı sayıp teslim alınca devir tamamlanır.`}>
                 <Button onClick={cancelHandover}>Devri geri al</Button>
+              </Card>
+            ) : !s && data.cash && data.todayClose ? (
+              <Card title="Bugünün gün sonu yapıldı" subtitle={`${data.todayClose.by} ${time(data.todayClose.closedAt)} saatinde günü kapattı. Satışlar: ${data.todayClose.salesLabel.toLocaleLowerCase('tr')}.`}>
+                <Button variant="primary" onClick={() => setPanel('open')}>Vardiyayı aç</Button>
               </Card>
             ) : !s && data.cash ? (
               <Card title="Vardiya kapalı" subtitle="Güne başlamadan önce kasadaki parayı sayıp vardiyayı açın.">

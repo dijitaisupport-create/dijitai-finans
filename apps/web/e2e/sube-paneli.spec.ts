@@ -107,7 +107,7 @@ test('şube paneli: QR giriş, vardiya, masraf, kasa devri, gün sonu ve merkez 
   await expect(page.getByText(/Vardiya sizde/)).toBeVisible();
 
   for (const [amount, desc] of [['120', `Deterjan ${tag}`], ['450', `Cam tamiri ${tag}`]]) {
-    await page.getByRole('button', { name: 'Masraf gir' }).click();
+    await page.getByRole('button', { name: 'Fişsiz masraf gir' }).click();
     await dialog.getByLabel('Tutar').fill(amount);
     await dialog.getByLabel('Gider başlığı').selectOption({ index: 1 });
     await dialog.getByLabel('Ne için harcandı?').fill(desc);
@@ -158,6 +158,22 @@ test('şube paneli: QR giriş, vardiya, masraf, kasa devri, gün sonu ve merkez 
   await page.getByRole('button', { name: 'Onaylanan' }).click();
   await expect(page.locator('li', { hasText: `Cam tamiri ${tag}` }).getByRole('link', { name: 'Defter kaydını aç' })).toBeVisible();
   await shots('sube-onaylari', page);
+
+  // Merkez: gün sonu satışını yaz (Z 500, kart yok → nakit 500); sayım ancak bundan sonra kaydedilir
+  await page.goto('/sube-gun-sonlari');
+  const day = page.locator('li', { hasText: BRANCH }).filter({ has: page.getByRole('button', { name: 'Gün sonunu incele' }) }).first();
+  await expect(day.getByText('Nakit satış')).toBeVisible();
+  await noHorizontalOverflow(page);
+  await day.getByRole('button', { name: 'Gün sonunu incele' }).click();
+  // Aynı gün için başka projeden (diğer ekran boyutu çalıştırması) satış yazıldıysa ekran ikinci kez yazmayı önermez
+  if (await dialog.getByRole('button', { name: 'Satışları yaz' }).count()) {
+    await dialog.getByRole('button', { name: 'Satışları yaz' }).click();
+    await expect(page.getByText('Satışlar deftere yazıldı')).toBeVisible();
+  } else {
+    await dialog.getByLabel('Satış nereden girildi?').fill('Aynı gün önceki e2e çalıştırması');
+    await dialog.getByRole('button', { name: 'Sayımı kaydet' }).click();
+    await expect(page.getByText('Sayım kaydedildi, satış yazılmadı')).toBeVisible();
+  }
 
   await page.goto('/sube-performansi');
   await expect(page.locator('tr', { hasText: BRANCH })).toBeVisible();

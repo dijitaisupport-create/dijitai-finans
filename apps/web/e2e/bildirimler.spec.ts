@@ -14,7 +14,7 @@ async function login(page: Page, who: string) {
 
 test('bildirimler: yönetici kontrolü çalıştırır, zil sayacı ve liste görünür, okundu işaretlenir', async ({ page }) => {
   await login(page, 'yonetici');
-  await page.goto('/kontrol-ayarlari');
+  await page.goto('/bildirimler');
   await page.getByRole('button', { name: 'Kontrolü şimdi çalıştır' }).click();
   await expect(page.getByText(/yeni bildirim oluştu/)).toBeVisible();
   await page.getByRole('button', { name: 'Deneme bildirimi gönder' }).click();

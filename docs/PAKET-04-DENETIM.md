@@ -23,3 +23,7 @@ kapsama göre yapıldı. Durumlar: **Tamamlandı**, **Kısmen**, **Eksik**, **Ge
 | E | Bildirim geçmişi, başarısız gönderim, yeniden deneme, tercih | Eksik | teslim kuyruğu var, ekran yok | — | 8 |
 | F | Geri dönüş uyumluluğu (şube rolü) | Kısmen | DEPLOYMENT.md §9.3 | 2bd07df'e dönüşte şube personeli varsa Kullanıcılar listesi ve giriş 500 | 7 |
 | G | PWA uyumu | Tamamlandı | servis çalışanı önbelleksiz, manifest | Şube paneli için "ana ekrana ekle" yönlendirmesi yok | 9 |
+
+## Paket 05 sonrası ek bulgu ve durum (2026-12-16)
+- **Hata (Paket 04, canlıda):** şube gün sonunda kasa sayımı satışlar deftere yazılmadan kaydediliyordu; günün nakit satışı sahte "kasa sayım farkı" kaydı oluyordu (test `sube.test.ts` bu davranışı bekliyordu). Paket 05/6'da düzeltildi (FINANCIAL_RULES §4w). Canlıda şube kullanımı başlamadan yayınlanması önerilir.
+- Madde 1 (merkeze nakit teslimi), 3 (kendiliğinden onay koşulları raporu), E (bildirim geçmişi/tercih), F (geri dönüş), G (ana ekrana ekle) Paket 05'te tamamlandı. Madde 10'daki "benzer belge" ve tüm OCR maddeleri gerçek fiş fotoğrafıyla test gerektirir.

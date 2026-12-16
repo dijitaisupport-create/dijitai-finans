@@ -1,4 +1,5 @@
 'use client';
+import { InstallHint } from '@/components/install-hint';
 import Link from 'next/link';
 import { Brandmark } from '@/components/brand';
 import { useMemo, useState } from 'react';
@@ -62,6 +63,7 @@ export default function OwnerSummary() {
       <main className="main" style={{ margin: '0 auto' }}>
         <h1 style={{ fontSize: 'var(--dj-text-2xl)', marginBottom: 'var(--dj-space-2)' }}>Grup özeti</h1>
         <p className="muted" style={{ marginTop: 0 }}>Yönetimsel toplamlar. Yasal konsolidasyon değildir.</p>
+        <div style={{ marginBottom: 'var(--dj-space-4)' }}><InstallHint who="Özet" /></div>
         <form className="dj-filters" onSubmit={(e) => e.preventDefault()} aria-label="Özet filtreleri">
           <div className="dj-field" style={{ maxWidth: 'none', flex: '0 0 auto' }}>
             <span style={{ fontSize: 'var(--dj-text-sm)', color: 'var(--dj-text-secondary)', fontWeight: 500 }}>Dönem</span>

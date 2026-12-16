@@ -185,3 +185,8 @@ Migration içeren her sürümden önce sunucuda root ile çalıştırılır; can
 - §7 kabul testleri ve yetki/izolasyon olumsuz testleri geçti.
 - Kapasite ölçümü bu dosyaya işlendi; yedek ve geri yükleme testi canlı ortamda en az bir kez başarıyla çalıştı.
 - Dijitai UX kabul listesinde kritik kriter "Kaldı" veya "Test edilmedi" değil.
+
+### 9.4 Paket 05 yayını (henüz onaylanmadı)
+- Migration'lar (ekleyici): 20261219010000_expense_draft, 20261219030000_integration_connection, 20261219050000_branch_sales_remittance, 20261219070000_notification_preference. Önce `deploy/scripts/preflight.sh` ile yedek + geri yükleme + migration provası.
+- Yeni ortam değişkenleri isteğe bağlı: OCR_CONCURRENCY, OCR_TIMEOUT_MS, OCR_MAX_RSS_MB, OCR_MIN_FREE_MB, OCR_MAX_PIXELS (deploy/env/api.env.example). OCR_ENABLED=off kalır.
+- Geri dönüş (6fc1bc2): şema ekleyici olduğu için kod geri alınabilir. Önce onay bekleyen gün sonu satışları ve teslim alınmamış nakit gönderimleri sonuçlandırılmalı (eski sürüm bunları göstermez; bekletilen kasa sayımları kaydedilmez).

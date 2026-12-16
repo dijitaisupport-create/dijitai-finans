@@ -137,3 +137,12 @@ Kaynak: kullanıcının yüklediği `docs/DIJITAI-KURUMSAL-TASARIM-STANDARDI-V1.
 - **SMTP/VAPID:** Ayarlar › Kontrol ve bildirim ayarları › Bağlantılar. Sırlar AES-256-GCM ile (`SECRETS_KEY`, müşteri kimliği ek veri) şifreli saklanır, ekrana geri döndürülmez. Ortam değişkeni varsa ekrandakinin önüne geçer. Dış gönderim için üretim + `NOTIFY_TRANSPORT=live` + ekranda "dışarı gönderim açık" üçü birden gerekir. Deneme e-postası yalnız yöneticinin kendi adresine.
 - **Menü:** yeni üst grup açılmadı. Kontrol › "Şube operasyonu" (Masraf onayları, Şube belgeleri, Şube performansı); Ayarlar › İşletme ve şubeler › "Şube ayarları ve QR giriş". Şube paneli `/sube` merkez kabuğunun dışında, telefon öncelikli.
 - **OCR özellik bayrağı ve zorunlu kontrol (kullanıcı kararı, 2026-12-16 pilot yayın onayı):** `OCR_ENABLED` (varsayılan `off`) sunucu düzeyinde; kapalıyken kuyruk çalışmaz, ekrandan açılamaz. Gerçek belge doğruluk testi tamamlanana kadar okuma belge türünü değiştirmez; öneri (tür, tarih, toplam, belge no) Şube belgeleri ekranında "Öneriyi uygula / Yok say" ile kullanıcı kontrolünden geçer. Benzer belge işareti yalnız inceleme uyarısıdır.
+
+## 2026-12-16 — Paket 05 kararları
+- **Gün sonu satışı merkez onayıyla yazılır; kasa sayımı bekletilir.** Satış yazılmadan yapılan sayım, günün nakit satışını sahte sayım farkı yapıyordu. Z raporu girilen gün sonunda sayım, satış kararı ve o güne ait nakit teslimi tamamlanınca kaydedilir. Aynı gün için defterde satış varsa ikinci yazma açık onay ister.
+- **Merkeze nakit teslimi = aynı işletme içi transfer.** Personel bildirir, merkez sayıp alır; transfer alınan tutarla yazılır, fark incelemeye düşer. Başka işletmeye teslim yok (grup içi işlem ayrıca).
+- **Belgeden okunan masraf hiçbir zaman kendiliğinden kesinleşmez.**
+- **Veri sağlığı:** eksik veri sıfır sayılmaz; sonucu etkileyen eksik varsa yönetimsel sonuç geçici. Uyarılar (kasa sayımı, banka, belge, POS) sonucu tek başına geçici yapmaz.
+- **Entegrasyon durumu:** gerçek API çağrısı başarısı kaydı olmadan "Bağlı" yazılmaz; bu sürümde dış çağrı yapılmaz.
+- **Bildirim tercihleri** yalnız dış kanalları sınırlar; uygulama içi her zaman açık. Deneme bildirimi tercihten etkilenmez ve yalnız isteyen kullanıcıya gider.
+- **PWA:** ana ekrana ekleme önerisi yalnız "gösterme" işaretini cihazda saklar; finans verisi çevrimdışı saklanmaz (servis çalışanı fetch dinlemez).

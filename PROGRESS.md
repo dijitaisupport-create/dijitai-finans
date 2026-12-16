@@ -337,3 +337,15 @@ Yayın adayı f843ff5 korunuyor; yeni commit'ler aynı dalda (`claude/project-th
 - Testler: core 107/107, API 113/113 (36 dosya; yeni `sube.test.ts` 6 senaryo: rol/QR, saatler, vardiya/devir, masraf/onay/iade, eşzamanlılık, OCR/belge/performans; `baglanti-ayarlari.test.ts`), e2e 115 geçti + 1 atlandı (yeni `sube-paneli.spec.ts` masaüstü + mobil), API/web lint + tsc temiz, web derlemesi başarılı.
 - Görsel kontrol: şube paneli ve merkez ekranları 360/390/768/1440'ta yatay taşma yok (masraf onaylarındaki durum seçicisi 360'ta kaydırılır hale getirildi; performans tablosu sütunları birleştirildi).
 - Gerçek kullanıcı testi yapılmadı. Gerçek fiş fotoğraflarıyla OCR doğruluğu ölçülmedi (yalnız sentetik görüntü).
+
+## 2026-12-16 — Paket 05: gerçek kullanıma hazırlık (dal claude/paket-05-hazirlik, yayın yok)
+- 1 Paket 04 eksik denetimi: docs/PAKET-04-DENETIM.md. 7 geri dönüş uyumluluğu: deploy/scripts/rollback-compat.sh, DEPLOYMENT.md §9.3 (izole DB'de gerçek şube rolüyle doğrulandı).
+- 2 Fiş okuma alanları (core `extractReceipt`: firma, VKN sağlaması, belge no, tarih, satırlar, miktar/birim fiyat, iskonto, KDV, toplam, ödeme yöntemi; alan güveni), kategori/cari/ödeme önerisi, masraf taslağı ve düzeltme ekranı. Belgeden gelen masraf her zaman merkez onayına gider.
+- 3 Sunucu bellek analizi (salt okunur) ve OCR bellek ölçümü (tek belge 134–227 MB, 3 eşzamanlı 258–528 MB); OCR ayrı süreçte, eşzamanlılık 1, zaman aşımı, bellek sınırı, boş bellek kontrolü, kuyruk.
+- 4 Entegrasyon merkezi: işletme bazında NetteFatura, Luca, Genresman, banka, POS, yemek kartı, Depo Operasyon; doğrulanmış API başarısı olmadan "Bağlı" gösterilmez.
+- 5 Veri sağlığı: işletme/şube bazında 11 kontrol; sonucu etkileyen eksik varsa kâr/zarar geçici (FINANCIAL_RULES §4v).
+- 6 Gün sonu satışı merkez onayı, merkeze nakit teslimi, bekletilen kasa sayımı (Paket 04'teki sahte sayım farkı hatası düzeltildi) ve uçtan uca senaryo testi `gercek-senaryo.test.ts` (kurulum → QR → vardiya → 4 masraf → nakit teslimi → gün sonu → onaylar → kasa 580, merkez 600, POS 800, gelir 2.000, gider 520, sonuç 1.480 geçici; Patron Özeti aynı rakamlar, isim yok). Kendiliğinden onay koşulları FINANCIAL_RULES §4w.
+- 8 Bildirim merkezi (/bildirimler): kullanıcı tercihleri (kanal ve tür), geçmiş (kanal teslim durumlarıyla), teslim durumu filtresi ve sayıları, başarısızı yeniden deneme, deneme yalnız kullanıcıya.
+- 9 Rol bazlı UX: şube gün sonu tek formda (Z + kart + sayım), "bugünün gün sonu yapıldı" durumu, merkeze nakit gönder, ana ekrana ekleme önerisi (şube paneli ve Patron Özeti), panelde uzun eksik listeleri kısaltıldı.
+- Testler: core 117/117, API 129/129, e2e 113 geçti + 1 atlandı, lint + tsc temiz. 360/390/1440 görsel kontrol yapıldı (yatay taşma yok).
+- Gerçek kullanıcı testi ve gerçek fiş fotoğrafı doğruluk testi yapılmadı.
