@@ -88,7 +88,8 @@ export function classifyDocument(input: { fileName?: string | null; text?: strin
 export function parseTrAmount(s: string): string | null {
   const m = s.replace(/[*₺TL\s]/gi, '');
   if (!/^\d{1,3}(\.\d{3})*(,\d{1,2})?$|^\d+(,\d{1,2})?$|^\d+(\.\d{1,2})?$/.test(m)) return null;
-  const v = m.includes(',') ? m.replace(/\./g, '').replace(',', '.') : m;
+  // tr-TR: "1.250" bin iki yüz elli; "1.250,00" ve "1250,00" aynı tutardır
+  const v = m.includes(',') || /^\d{1,3}(\.\d{3})+$/.test(m) ? m.replace(/\./g, '').replace(',', '.') : m;
   const d = new Decimal(v);
   return d.isFinite() && d.gt(0) ? d.toFixed(2) : null;
 }
@@ -218,12 +219,19 @@ export interface ApprovalInput {
   documentRequiredAbove: string;
   hasDocument: boolean;
   /** Personel cebinden ödenen masraf her zaman merkez onayı ister */
-  paidFrom: 'CASH' | 'EMPLOYEE';
+  paidFrom: PaidFrom;
   /** Benzer belge bulunduysa kendiliğinden onay yapılmaz */
   duplicateSuspect: boolean;
   /** Müşteri ayarı: kapalıysa limit ne olursa olsun her şube masrafı merkez onayına gider (verilmezse açık sayılır) */
   autoApproveEnabled?: boolean;
 }
+
+/**
+ * Masrafı kim/ne ödedi (Paket 08): şube kasası, şirket kartı, personelin kendi cebi (iade edilir) veya veresiye
+ * (tedarikçiye borç). Yalnız şube kasası şube kasasını azaltır; diğerleri gider + borç olarak yazılır.
+ */
+export type PaidFrom = 'CASH' | 'COMPANY_CARD' | 'EMPLOYEE' | 'CREDIT';
+export const PAID_FROM_LABEL: Record<PaidFrom, string> = { CASH: 'Şube kasası', COMPANY_CARD: 'Şirket kartı', EMPLOYEE: 'Personelin kendi cebi (iade edilir)', CREDIT: 'Veresiye (tedarikçiye borç)' };
 
 export const AUTO_APPROVE_OFF_REASON = 'Kendiliğinden onay kapalı: her şube masrafı merkez onayına gider';
 
@@ -251,6 +259,8 @@ export function approvalDecision(i: ApprovalInput): ApprovalDecision {
   }
   if (documentMissing) reasons.push(docLimit.gt(0) ? `${tlf(docLimit)} üstündeki masrafta belge gerekli` : 'Belge eklenmedi');
   if (i.paidFrom === 'EMPLOYEE') reasons.push('Personel kendi cebinden ödedi; iade merkez onayıyla yapılır');
+  if (i.paidFrom === 'COMPANY_CARD') reasons.push('Şirket kartıyla ödendi; kart borcu merkez onayıyla yazılır');
+  if (i.paidFrom === 'CREDIT') reasons.push('Veresiye alım; tedarikçi borcu merkez onayıyla yazılır');
   if (i.duplicateSuspect) reasons.push('Benzer bir belge daha önce yüklenmiş');
   return { auto: reasons.length === 0, reasons, documentMissing };
 }

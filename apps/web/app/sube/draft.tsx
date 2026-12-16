@@ -5,7 +5,8 @@ import { useSubmit } from '@/lib/hooks';
 import { shrinkImage } from '@/lib/image';
 import { date } from '@/lib/format';
 import { DocPicker } from '@/components/doc-picker';
-import { Alert, Button, Field, Loading, Money, MoneyInput, normalizeAmount, SearchSelect, Segmented, type Tone, useConfirm } from '@/components/ui';
+import { PaidFromPicker, type PaidFrom } from '@/components/paid-from';
+import { Alert, Button, Field, Loading, Money, MoneyInput, normalizeAmount, SearchSelect, type Tone, useConfirm } from '@/components/ui';
 import { ConfidenceTag, ReadDetails, type ReceiptRead } from '@/components/receipt-read';
 
 export interface Draft {
@@ -94,7 +95,7 @@ function DraftForm({ d, ctx, onDone, onDiscard }: { d: Draft; ctx: Ctx; onDone: 
   const minDate = addDays(ctx.today, -7);
   const readDate = s?.date && s.date >= minDate && s.date <= ctx.today ? s.date : null;
   const [day, setDay] = useState(readDate ?? ctx.today);
-  const [paidFrom, setPaidFrom] = useState<'CASH' | 'EMPLOYEE' | ''>(s?.paidFrom ?? (s ? '' : ctx.cash ? 'CASH' : 'EMPLOYEE'));
+  const [paidFrom, setPaidFrom] = useState<PaidFrom | ''>(s?.paidFrom ?? (s ? '' : ctx.cash ? 'CASH' : 'EMPLOYEE'));
   const [employeeId, setEmp] = useState('');
   const [documentNo, setDocNo] = useState(s?.documentNo ?? '');
   const [useCp, setUseCp] = useState(!!s?.counterparty && s.counterparty.confidence >= 80);
@@ -129,8 +130,7 @@ function DraftForm({ d, ctx, onDone, onDiscard }: { d: Draft; ctx: Ctx; onDone: 
       <Field label="Gider başlığı" hint={s?.category ? `Öneri: ${s.category.reason}` : 'Başlık önerilemedi; listeden seçin'}>{(id) => <SearchSelect id={id} value={categoryId} onChange={setCat} options={cats} placeholder="Başlık seçin" />}</Field>
       <Field label="Ne için harcandı?">{(id) => <input id={id} value={description} onChange={(e) => setDesc(e.target.value)} required minLength={2} maxLength={300} placeholder="Örn. temizlik malzemesi" />}</Field>
       <div className="dj-field">
-        <span className="dj-field-label">Kim ödedi?</span>
-        <Segmented label="Kim ödedi" value={paidFrom || ('' as 'CASH')} onChange={setPaidFrom} options={[...(ctx.cash ? [{ value: 'CASH' as const, label: 'Şube kasasından' }] : []), { value: 'EMPLOYEE' as const, label: 'Kendi cebinden' }]} />
+        <PaidFromPicker value={paidFrom} onChange={setPaidFrom} hasCash={!!ctx.cash} />
         {s?.paidFromHint ? <span className="dj-small muted">{s.paidFromHint}</span> : null}
       </div>
       {paidFrom === 'EMPLOYEE' ? (

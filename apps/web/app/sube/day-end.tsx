@@ -212,6 +212,10 @@ function Wizard({ onDone, correction, form, docs, reloadDocs }: { onDone: Done; 
                   {sugNet !== null && sugNet !== undefined ? (
                     <p className="dj-small" style={{ margin: 0 }}>Belgeden okunan net tutar: <Money value={String(sugNet)} /> <span className="muted">(öneri; girdiğiniz <Money value={String(entered)} /> değişmez{Number(sugNet) !== entered ? ' — farklıysa satış adımında düzeltin' : ''})</span></p>
                   ) : n.present ? <p className="muted dj-small" style={{ margin: 0 }}>Otomatik okuma yapılmadı; tutarları siz girdiniz.</p> : null}
+                  {sug && n.terminalId && sug.fields.terminal && terminals.find((t) => t.id === n.terminalId)?.last4 && String(sug.fields.terminal) !== terminals.find((t) => t.id === n.terminalId)?.last4 ? (
+                    <Alert tone="warning" title="Rapordaki terminal bu cihaz değil gibi">Rapordaki terminal …{String(sug.fields.terminal)}, seçilen cihaz …{terminals.find((t) => t.id === n.terminalId)?.last4}. Doğru cihazın raporunu eklediğinizi kontrol edin; cihaz kendiliğinden değiştirilmez.</Alert>
+                  ) : null}
+                  {sug && (sug.fields.reportNo || sug.fields.time) ? <p className="muted dj-small" style={{ margin: 0 }}>Okunan: {[sug.fields.reportNo ? `rapor no ${sug.fields.reportNo}` : null, sug.fields.date ? date(String(sug.fields.date)) : null, sug.fields.time ? String(sug.fields.time) : null].filter(Boolean).join(' · ')}</p> : null}
                   {!n.present ? (
                     <>
                       <DocPicker compact busy={upload.busy} onPick={(f) => void upload.run(f, { terminalId: n.terminalId, meal: n.meal, z: n.z })} />

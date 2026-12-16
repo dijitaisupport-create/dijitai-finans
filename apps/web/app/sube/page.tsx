@@ -7,10 +7,11 @@ import { DOC_TYPE_LABEL, DOC_TYPES, date } from '@/lib/format';
 import { Alert, Button, Card, Dialog, EmptyState, ErrorState, Field, Loading, Money, MoneyInput, normalizeAmount, SearchSelect, Segmented, StatusBadge, type Tone, useConfirm } from '@/components/ui';
 import { DraftReview, PhotoStart, type Draft } from './draft';
 import { InstallHint } from '@/components/install-hint';
+import { PaidFromPicker, PAID_FROM_SHORT, type PaidFrom } from '@/components/paid-from';
 import { DocPicker } from '@/components/doc-picker';
 import { DayEndWizard } from './day-end';
 
-interface Expense { id: string; date: string; amount: string; category: string; description: string; paidFrom: 'CASH' | 'EMPLOYEE'; status: 'PENDING' | 'APPROVED' | 'REJECTED' | 'CANCELLED'; statusLabel: string; autoApproved: boolean; reason: string | null; documents: (string | null)[]; reimbursed: string | null }
+interface Expense { id: string; date: string; amount: string; category: string; description: string; paidFrom: PaidFrom; status: 'PENDING' | 'APPROVED' | 'REJECTED' | 'CANCELLED'; statusLabel: string; autoApproved: boolean; reason: string | null; documents: (string | null)[]; reimbursed: string | null }
 interface Durum {
   branch: { id: string; name: string };
   business: { id: string; name: string };
@@ -343,7 +344,7 @@ function ExpenseForm({ d, onDone }: { d: Durum; onDone: (m: { tone: Tone; title:
   const [amount, setAmount] = useState('');
   const [categoryId, setCat] = useState('');
   const [description, setDesc] = useState('');
-  const [paidFrom, setPaidFrom] = useState<'CASH' | 'EMPLOYEE'>(d.cash ? 'CASH' : 'EMPLOYEE');
+  const [paidFrom, setPaidFrom] = useState<PaidFrom>(d.cash ? 'CASH' : 'EMPLOYEE');
   const [employeeId, setEmp] = useState('');
   const [file, setFile] = useState<File | null>(null);
   const [docType, setDocType] = useState('');
@@ -367,10 +368,7 @@ function ExpenseForm({ d, onDone }: { d: Durum; onDone: (m: { tone: Tone; title:
       <Field label="Tutar">{(id) => <MoneyInput id={id} value={amount} onChange={setAmount} required />}</Field>
       <Field label="Gider başlığı">{(id) => <SearchSelect id={id} value={categoryId} onChange={setCat} options={cats} placeholder="Başlık seçin" />}</Field>
       <Field label="Ne için harcandı?">{(id) => <input id={id} value={description} onChange={(e) => setDesc(e.target.value)} required minLength={2} maxLength={300} placeholder="Örn. temizlik malzemesi" />}</Field>
-      <div className="dj-field">
-        <span className="dj-field-label">Kim ödedi?</span>
-        <Segmented label="Kim ödedi" value={paidFrom} onChange={setPaidFrom} options={[...(d.cash ? [{ value: 'CASH' as const, label: 'Şube kasasından' }] : []), { value: 'EMPLOYEE' as const, label: 'Kendi cebinden' }]} />
-      </div>
+      <PaidFromPicker value={paidFrom} onChange={setPaidFrom} hasCash={!!d.cash} />
       {paidFrom === 'EMPLOYEE' ? (
         <Field label="Ödeyen personel" hint="Merkez onaylayınca kişiye geri ödenecek tutar olarak izlenir">{(id) => <select id={id} value={employeeId} onChange={(e) => setEmp(e.target.value)} required><option value="">Seçin</option>{d.employees.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select>}</Field>
       ) : null}
@@ -417,7 +415,7 @@ function ExpenseList({ items, onDone }: { items: Expense[]; onDone: (m: { tone: 
           <li key={e.id}>
             <div className="dj-branch-exp-main">
               <strong>{e.description}</strong>
-              <span className="muted">{date(e.date)} · {e.category} · {e.paidFrom === 'EMPLOYEE' ? 'Kendi cebinden' : 'Kasadan'}</span>
+              <span className="muted">{date(e.date)} · {e.category} · {PAID_FROM_SHORT[e.paidFrom] ?? 'Kasadan'}</span>
               {e.reason && e.status !== 'APPROVED' ? <span className="dj-small">{e.status === 'REJECTED' ? `Red gerekçesi: ${e.reason}` : e.reason}</span> : null}
               {e.paidFrom === 'EMPLOYEE' && e.status === 'APPROVED' ? <span className="dj-small">Geri ödenen: <Money value={e.reimbursed} /> / <Money value={e.amount} /></span> : null}
             </div>

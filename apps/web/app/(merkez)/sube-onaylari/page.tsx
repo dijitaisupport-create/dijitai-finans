@@ -8,10 +8,17 @@ import { Alert, Button, Card, Dialog, EmptyState, ErrorState, Field, Loading, Mo
 import { useMeta } from '@/components/shell/meta';
 import { ReadDetails, type ReceiptRead } from '@/components/receipt-read';
 
+import { PAID_FROM_SHORT, type PaidFrom } from '@/components/paid-from';
+const APPROVE_EFFECT: Record<PaidFrom, string> = {
+  CASH: 'Şube kasasından gider olarak yazılır (kasa azalır).',
+  COMPANY_CARD: 'Gider ve şirket kartı borcu olarak yazılır; şube kasası değişmez.',
+  EMPLOYEE: 'Gider olarak yazılır ve personele geri ödenecek borç oluşur; şube kasası değişmez.',
+  CREDIT: 'Gider ve seçtiğiniz tedarikçiye borç olarak yazılır; şube kasası değişmez.',
+};
 interface Doc { id: string; fileName: string; docType: string | null; source: string | null; confidence: number | null; extracted: null | { date?: string | null; total?: string | null; documentNo?: string | null; taxId?: string | null; reviewed?: boolean; rejected?: boolean }; duplicateOfId: string | null; ocr: string | null }
 interface Item {
   id: string; date: string; createdAt: string; branchId: string; businessId: string; branch: string | null; amount: string; categoryId: string; category: string | null; description: string;
-  paidFrom: 'CASH' | 'EMPLOYEE'; employee: string | null; createdBy: string | null; status: 'PENDING' | 'APPROVED' | 'REJECTED' | 'CANCELLED'; statusLabel: string; autoApproved: boolean; reasons: string[];
+  paidFrom: PaidFrom; employee: string | null; createdBy: string | null; status: 'PENDING' | 'APPROVED' | 'REJECTED' | 'CANCELLED'; statusLabel: string; autoApproved: boolean; reasons: string[];
   decidedBy: string | null; decidedAt: string | null; decisionNote: string | null; journalId: string | null; reimbursed: string; remaining: string | null; documents: Doc[];
   source: 'MANUAL' | 'DOCUMENT'; documentNo: string | null; counterpartyId: string | null; counterparty: string | null; read: ReceiptRead | null;
 }
@@ -64,7 +71,7 @@ export default function BranchApprovalsPage() {
                       <span><strong>{i.description}</strong> · {i.branch}</span>
                       <span className="row" style={{ gap: 6 }}><strong><Money value={i.amount} /></strong><StatusBadge tone={TONE[i.status]}>{i.statusLabel}{i.autoApproved ? ' (limit içi)' : ''}</StatusBadge></span>
                     </div>
-                    <p className="dj-dayend-note">{date(i.date)} · {i.category} · {i.paidFrom === 'EMPLOYEE' ? `Personel ödedi: ${i.employee}` : 'Şube kasasından'} · Giren: {i.createdBy} ({dateTime(i.createdAt)})</p>
+                    <p className="dj-dayend-note">{date(i.date)} · {i.category} · {i.paidFrom === 'EMPLOYEE' ? `Personel ödedi: ${i.employee}` : i.paidFrom === 'CASH' ? 'Şube kasasından' : PAID_FROM_SHORT[i.paidFrom]} · Giren: {i.createdBy} ({dateTime(i.createdAt)})</p>
                     {i.source === 'DOCUMENT' || i.counterparty || i.documentNo ? (
                       <p className="dj-dayend-note">{i.source === 'DOCUMENT' ? <StatusBadge tone="info">Belgeden okundu</StatusBadge> : null}{i.counterparty ? ` Cari: ${i.counterparty}` : ''}{i.documentNo ? ` · Belge no: ${i.documentNo}` : ''}</p>
                     ) : null}
@@ -160,14 +167,14 @@ function DecideForm({ item, kind, categories, counterparties, onDone }: { item: 
       {kind === 'approve' ? <Field label="Gider başlığı" hint="Şubenin seçtiği başlık yanlışsa düzeltin">{(id) => <SearchSelect id={id} value={cat} onChange={setCat} options={categories} />}</Field> : null}
       {kind === 'approve' ? (
         <>
-          <Field label="Cari (tedarikçi)" optional hint={item.read?.taxId.value ? `Belgedeki VKN: ${item.read.taxId.value}` : 'Belgede VKN okunmadı'}>{(id) => <SearchSelect id={id} value={cp} onChange={setCp} options={[{ id: '', name: 'Cari yok' }, ...counterparties.map((c) => ({ id: c.id, name: c.taxId ? `${c.name} (${c.taxId})` : c.name }))]} placeholder="Cari seçin" />}</Field>
+          <Field label="Cari (tedarikçi)" optional={item.paidFrom !== 'CREDIT'} hint={`${item.paidFrom === 'CREDIT' ? 'Veresiye alım: borcun yazılacağı tedarikçiyi seçin. ' : ''}${item.read?.taxId.value ? `Belgedeki VKN: ${item.read.taxId.value}` : 'Belgede VKN okunmadı'}`}>{(id) => <SearchSelect id={id} value={cp} onChange={setCp} options={[{ id: '', name: 'Cari yok' }, ...counterparties.map((c) => ({ id: c.id, name: c.taxId ? `${c.name} (${c.taxId})` : c.name }))]} placeholder="Cari seçin" />}</Field>
           <Field label="Belge no" optional hint="Cari seçiliyse aynı belge ikinci kez gider olmaz">{(id) => <input id={id} value={docNo} onChange={(e) => setDocNo(e.target.value)} maxLength={40} />}</Field>
         </>
       ) : null}
       <Field label={kind === 'approve' ? 'Not' : 'Red gerekçesi'} optional={kind === 'approve'} hint={kind === 'reject' ? 'Şube personeli bu gerekçeyi görür' : undefined}>{(id) => <input id={id} value={note} onChange={(e) => setNote(e.target.value)} maxLength={300} required={kind === 'reject'} />}</Field>
-      {kind === 'approve' ? <p className="muted" style={{ margin: 0 }}>{item.paidFrom === 'CASH' ? 'Şube kasasından gider olarak yazılır.' : 'Gider olarak yazılır ve personele geri ödenecek borç oluşur.'}</p> : null}
+      {kind === 'approve' ? <p className="muted" style={{ margin: 0 }}>{APPROVE_EFFECT[item.paidFrom] ?? 'Gider olarak yazılır.'}</p> : null}
       {save.error ? <Alert tone="critical" title="Kaydedilemedi">{save.error.message}</Alert> : null}
-      <div className="dj-form-actions"><Button variant={kind === 'approve' ? 'primary' : 'danger'} type="submit" busy={save.busy} disabled={kind === 'reject' && note.trim().length < 5}>{kind === 'approve' ? 'Masrafı onayla' : 'Masrafı reddet'}</Button></div>
+      <div className="dj-form-actions"><Button variant={kind === 'approve' ? 'primary' : 'danger'} type="submit" busy={save.busy} disabled={(kind === 'reject' && note.trim().length < 5) || (kind === 'approve' && item.paidFrom === 'CREDIT' && !cp)}>{kind === 'approve' ? 'Masrafı onayla' : 'Masrafı reddet'}</Button></div>
     </form>
   );
 }

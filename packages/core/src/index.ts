@@ -13,3 +13,4 @@ export * from './ocr-receipt';
 export * from './planning';
 export * from './tr-query';
 export * from './branch-dayend';
+export * from './ocr-zpos';

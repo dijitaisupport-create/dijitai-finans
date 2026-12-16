@@ -36,7 +36,7 @@ const ExpenseDto = z
     amount,
     categoryId: uuid,
     description: z.string().trim().min(2, 'Ne için harcandığını yazın').max(300),
-    paidFrom: z.enum(['CASH', 'EMPLOYEE']),
+    paidFrom: z.enum(['CASH', 'COMPANY_CARD', 'EMPLOYEE', 'CREDIT']),
     employeeId: uuid.optional(),
     docType: z.enum(DOC_TYPES).optional(),
   })
@@ -51,7 +51,7 @@ const DraftSubmitDto = z
     amount,
     categoryId: uuid,
     description: z.string().trim().min(2, 'Ne için harcandığını yazın').max(300),
-    paidFrom: z.enum(['CASH', 'EMPLOYEE']),
+    paidFrom: z.enum(['CASH', 'COMPANY_CARD', 'EMPLOYEE', 'CREDIT']),
     employeeId: uuid.optional(),
     documentNo: z.string().trim().max(40).optional(),
     /** Önerilen cari kabul edildi mi (personel cari listesi görmez; yalnız öneriyi kabul eder veya reddeder) */
@@ -338,12 +338,12 @@ export class BranchPanelController {
   shiftDoc(@Auth() ctx: AuthContext, @UploadedFile() file: Express.Multer.File | undefined, @Body() body: Record<string, string>) {
     const d = ShiftDocDto.parse({ docType: body.docType || undefined, note: body.note || undefined, posTerminalId: body.posTerminalId || undefined, mealCard: body.mealCard || undefined });
     if (!file) throw new DomainError('Belge fotoğrafı seçin', 'FILE_REQUIRED', 400);
-    return this.db.tx(ctx, async (tx) => {
+    return this.afterDoc(ctx, this.db.tx(ctx, async (tx) => {
       const b = await this.bctx(tx, ctx);
       const cash = this.needCash(b);
       const s = await this.myOpenShift(tx, ctx, cash.id);
       return this.storeShiftDoc(tx, ctx, b, s, d, file);
-    });
+    }));
   }
 
   private async storeShiftDoc(tx: Tx, ctx: AuthContext, b: BranchCtx, s: { id: string; businessId: string; branchId: string; businessDate: Date }, d: z.infer<typeof ShiftDocDto>, file: Express.Multer.File) {
@@ -411,14 +411,21 @@ export class BranchPanelController {
     uuid.parse(id);
     const d = ShiftDocDto.parse({ docType: body.docType || undefined, note: body.note || undefined, posTerminalId: body.posTerminalId || undefined, mealCard: body.mealCard || undefined });
     if (!file) throw new DomainError('Belge fotoğrafı seçin', 'FILE_REQUIRED', 400);
-    return this.db.tx(ctx, async (tx) => {
+    return this.afterDoc(ctx, this.db.tx(ctx, async (tx) => {
       const b = await this.bctx(tx, ctx);
       const r = await tx.dayEndReport.findUnique({ where: { id } });
       if (!r || r.branchId !== b.branchId) throw new NotFoundException({ message: 'Gün sonu bulunamadı', code: 'NOT_FOUND' });
       if (r.status === 'DONE') throw new DomainError('Sonuçlanan gün sonuna belge eklenmez; merkeze iletin', 'DAY_END_DONE', 409);
       const s = await tx.shift.findUniqueOrThrow({ where: { id: r.shiftId } });
       return this.storeShiftDoc(tx, ctx, b, s, d, file);
-    });
+    }));
+  }
+
+  /** Belge kaydı tamamlandıktan sonra okuma kuyruğunu hemen başlat (okuma kapalıysa iş yoktur) */
+  private async afterDoc<T extends { ocrQueued?: boolean }>(ctx: AuthContext, p: Promise<T>): Promise<T> {
+    const r = await p;
+    if (r.ocrQueued) this.ocr.kick(ctx.tenantId);
+    return r;
   }
 
   // ------------------------------------------------------------ belgeden masraf (Paket 05)
@@ -553,6 +560,7 @@ export class BranchPanelController {
             taxId: read.taxId,
             documentNo: read.documentNo,
             date: read.date,
+            time: read.time ?? null,
             lines: read.lines,
             discount: read.discount,
             vat: read.vat,

@@ -8,7 +8,7 @@ import { draftToManual, fillDraftFromText } from '../branchops/expense-draft';
 
 const MAX_ATTEMPTS = 3;
 /** Okuma önerisi: kullanıcı onayı olmadan uygulanmaz */
-export interface OcrSuggestion { suggestedType: core.DocType; suggestedConfidence: number; source: 'OCR'; reviewed: boolean; rejected?: boolean; reviewedById?: string; reviewedAt?: string }
+export interface OcrSuggestion { suggestedType: core.DocType; suggestedConfidence: number; source: 'OCR'; reviewed: boolean; zpos?: core.ZPosRead; route?: core.RouteResult; rejected?: boolean; reviewedById?: string; reviewedAt?: string }
 type Recognizer = (image: Buffer) => Promise<string>;
 
 /**
@@ -104,9 +104,13 @@ export class OcrService implements OnModuleInit, OnModuleDestroy {
           const c = core.classifyDocument({ fileName: doc.fileName, text });
           // Okuma sonucu yalnız ÖNERİDİR: belge türü değiştirilmez. Gerçek belge doğruluk testi tamamlanana kadar
           // öneri, belge yetkisi olan bir merkez kullanıcısı onaylayınca uygulanır (POST /sube-belgeleri/:id/oneri).
-          const extracted: core.Extracted & OcrSuggestion = { ...fields, suggestedType: c.type, suggestedConfidence: c.confidence, source: 'OCR', reviewed: false };
-          // Benzer belge yalnız işaretlenir (inceleme kuyruğu); hiçbir kayıt otomatik birleştirilmez veya silinmez
           const simType = doc.docTypeSource === 'USER' ? doc.docType : c.type;
+          // Paket 08: Z/POS raporu alanları (tarih, saat, terminal son 4, rapor no, brüt, iade, net, adet) ve belge yönlendirme.
+          // Yalnız öneri: girilen tutar değişmez, terminal cihaza atanmaz.
+          const zpos = simType === 'Z_RAPORU' || simType === 'POS_SLIP' || doc.posTerminalId ? core.extractZPos(text, (simType as core.DocType | null) ?? null) : undefined;
+          const route = core.routeDocument((simType as core.DocType | null) ?? null, simType === 'FIS' || simType === 'FATURA' ? core.extractReceipt(text) : null, text);
+          const extracted: core.Extracted & OcrSuggestion = { ...fields, suggestedType: c.type, suggestedConfidence: c.confidence, source: 'OCR', reviewed: false, ...(zpos ? { zpos } : {}), route };
+          // Benzer belge yalnız işaretlenir (inceleme kuyruğu); hiçbir kayıt otomatik birleştirilmez veya silinmez
           const similar = await findSimilar(tx, { id: doc.id, docType: simType, extracted: fields });
           await tx.document.update({ where: { id: doc.id }, data: { extracted: asJson(extracted), duplicateOfId: similar?.id ?? null } });
           // Belgeden masraf taslağı varsa okunan alanlar ve öneriler taslağa yazılır (yalnız öneri; gönderim personelde, onay merkezde)

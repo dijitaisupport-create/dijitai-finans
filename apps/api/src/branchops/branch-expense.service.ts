@@ -21,7 +21,7 @@ export interface SubmitInput {
   amount: string;
   categoryId: string;
   description: string;
-  paidFrom: 'CASH' | 'EMPLOYEE';
+  paidFrom: core.PaidFrom;
   employeeId?: string;
   docType?: core.DocType;
   /** Paket 05: belgeden taslak. DOCUMENT kaynağı hiçbir zaman kendiliğinden onaylanmaz. */
@@ -65,7 +65,7 @@ export class BranchExpenseService {
     if (d.paidFrom === 'EMPLOYEE') {
       const e = await tx.employee.findUnique({ where: { id: d.employeeId! } });
       if (!e || !e.active || e.branchId !== b.branchId) throw new DomainError('Masrafı ödeyen personel bu şubenin etkin personeli olmalı', 'EMPLOYEE_SCOPE');
-    } else if (!b.cash) throw new DomainError('Şubenin kasası tanımlı değil. Merkez yöneticisine bildirin.', 'BRANCH_CASH_MISSING');
+    } else if (d.paidFrom === 'CASH' && !b.cash) throw new DomainError('Şubenin kasası tanımlı değil. Merkez yöneticisine bildirin.', 'BRANCH_CASH_MISSING');
     // Günlük kendiliğinden onay toplamı için şube bazında sıralı işlem
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`branch-expense:${b.branchId}`}))`;
     const shift = b.cash ? await tx.shift.findFirst({ where: { moneyAccountId: b.cash.id, status: 'OPEN', openedById: ctx.userId }, select: { id: true } }) : null;
@@ -115,9 +115,15 @@ export class BranchExpenseService {
     const e = await tx.branchExpense.findUniqueOrThrow({ where: { id: expenseId } });
     const docs = await tx.document.findMany({ where: { branchExpenseId: e.id, removedAt: null }, select: { id: true } });
     const emp = e.employeeId ? await tx.employee.findUnique({ where: { id: e.employeeId }, select: { fullName: true } }) : null;
-    const memo = e.paidFrom === 'EMPLOYEE' ? `Şube masrafı (personel cebinden, iade edilecek: ${emp?.fullName ?? ''}): ${e.description}` : `Şube masrafı: ${e.description}`;
+    // Yalnız şube kasasından ödenen masraf kasadan çıkar. Şirket kartı, personel cebi ve veresiye gider + borçtur:
+    // şube kasası değişmez (kart borcu, personele iade veya tedarikçiye ödeme ayrı ödeme kaydıyla kapanır).
+    const memo =
+      e.paidFrom === 'EMPLOYEE' ? `Şube masrafı (personel cebinden, iade edilecek: ${emp?.fullName ?? ''}): ${e.description}`
+      : e.paidFrom === 'COMPANY_CARD' ? `Şube masrafı (şirket kartıyla): ${e.description}`
+      : e.paidFrom === 'CREDIT' ? `Şube masrafı (veresiye alım): ${e.description}`
+      : `Şube masrafı: ${e.description}`;
     const r = await this.entries.createEntry(tx, ctx, {
-      type: e.paidFrom === 'EMPLOYEE' ? 'EXPENSE_ACCRUED' : 'EXPENSE_PAID',
+      type: e.paidFrom === 'CASH' ? 'EXPENSE_PAID' : 'EXPENSE_ACCRUED',
       idempotencyKey: `branch-expense:${e.id}`,
       businessId: e.businessId,
       branchId: e.branchId,
@@ -246,6 +252,7 @@ export class BranchExpenseService {
         fix.counterpartyId = d.counterpartyId;
       }
       if (d.documentNo !== undefined && (d.documentNo?.trim() || null) !== e.documentNo) fix.documentNo = d.documentNo?.trim() || null;
+      if (e.paidFrom === 'CREDIT' && !(fix.counterpartyId !== undefined ? fix.counterpartyId : e.counterpartyId)) throw new DomainError('Veresiye alımda borcun yazılacağı tedarikçiyi (cari) seçin', 'COUNTERPARTY_REQUIRED');
       if (Object.keys(fix).length) await tx.branchExpense.update({ where: { id }, data: fix });
       const journalId = await this.post(tx, ctx, id, cashId, cat.name);
       await tx.branchExpense.update({ where: { id }, data: { status: 'APPROVED', decidedById: ctx.userId, decidedAt: new Date(), decisionNote: d.note ?? null, journalId } });

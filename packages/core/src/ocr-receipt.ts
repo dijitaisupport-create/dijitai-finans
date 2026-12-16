@@ -12,6 +12,7 @@
  */
 import { Decimal } from 'decimal.js';
 import { normText } from './branch';
+import { readTime } from './ocr-zpos';
 
 export type PaymentMethod = 'CASH' | 'CARD' | 'MEAL_CARD';
 export const PAYMENT_METHOD_LABEL: Record<PaymentMethod, string> = { CASH: 'Nakit', CARD: 'Kart', MEAL_CARD: 'Yemek kartı' };
@@ -40,6 +41,8 @@ export interface ReceiptRead {
   taxId: ReadField<string>;
   documentNo: ReadField<string>;
   date: ReadField<string>;
+  /** Belge saati (SS:DD); yalnız bilgi */
+  time: ReadField<string>;
   lines: ReadField<ReceiptLine[]>;
   discount: ReadField<string>;
   vat: ReadField<VatRow[]>;
@@ -55,6 +58,7 @@ export const RECEIPT_FIELD_LABEL: Record<Exclude<keyof ReceiptRead, 'attention'>
   taxId: 'VKN',
   documentNo: 'Belge no',
   date: 'Belge tarihi',
+  time: 'Saat',
   lines: 'Ürün satırları',
   discount: 'İskonto',
   vat: 'KDV dökümü',
@@ -242,7 +246,7 @@ export function extractReceipt(text: string): ReceiptRead {
   const discountF = discount ? f(fix(discount), totalF.confidence >= 90 ? 90 : 65, 'İndirim/iskonto satırından') : f<string>(null, 0, 'İskonto yok veya okunamadı');
   const payF = pay ? f(pay.m, pay.amount && totalF.value && near(pay.amount, new Decimal(totalF.value)) ? 85 : 65, `"${pay.label.toLocaleLowerCase('tr-TR')}" satırından`) : f<PaymentMethod>(null, 0, 'Ödeme yöntemi okunamadı');
 
-  const out: Omit<ReceiptRead, 'attention'> = { vendorName: vendor, taxId, documentNo, date, lines: linesF, discount: discountF, vat: vatF, vatTotal: vatTotalF, total: totalF, paymentMethod: payF };
+  const out: Omit<ReceiptRead, 'attention'> = { vendorName: vendor, taxId, documentNo, date, time: readTime(lines), lines: linesF, discount: discountF, vat: vatF, vatTotal: vatTotalF, total: totalF, paymentMethod: payF };
   // Taslak için önemli alanlar: boş veya güveni düşük olanlar
   const attention = (['total', 'date', 'vendorName', 'documentNo', 'paymentMethod'] as const).filter((k) => out[k].confidence < 60);
   return { ...out, attention };
@@ -336,7 +340,7 @@ export function matchCounterparty(read: Pick<ReceiptRead, 'vendorName' | 'taxId'
  */
 export function suggestPaidFrom(m: ReadField<PaymentMethod>): { value: 'CASH' | null; hint: string | null } {
   if (m.value === 'CASH') return { value: 'CASH', hint: 'Fişte nakit ödeme görünüyor' };
-  if (m.value === 'CARD') return { value: null, hint: 'Fişte kartla ödendiği görünüyor: şube kasasından mı, kendi cebinizden mi ödendiğini seçin' };
+  if (m.value === 'CARD') return { value: null, hint: 'Fişte kartla ödendiği görünüyor: şirket kartıyla mı, kendi kartınızla mı ödendiğini seçin (kasa değişmez)' };
   if (m.value === 'MEAL_CARD') return { value: null, hint: 'Fişte yemek kartıyla ödendiği görünüyor: kimin ödediğini seçin' };
   return { value: null, hint: null };
 }
