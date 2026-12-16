@@ -13,6 +13,7 @@
 #   tls           Let's Encrypt sertifikası (DNS kaydı bu sunucuyu göstermeli)
 #   nginx         tam HTTPS sitesi
 #   yedek         yedek zamanlayıcılarını etkinleştirir (backup.env ve alıcı anahtarı hazır olmalı)
+#   izleme        yedek/geri yükleme durum dosyaları ve 5 dakikalık kaynak ölçümü (Paket 06; salt okunur ölçüm)
 #
 # Kapsam: yalnız bu ürünün dosyaları, servisleri, veritabanı ve Nginx sitesi. Diğer siteler ve servisler değişmez.
 set -euo pipefail
@@ -157,7 +158,28 @@ step_yedek() {
   log "Yedek zamanlayıcıları"
   [ -s "$ETC/backup-recipients.txt" ] || { echo "HATA: $ETC/backup-recipients.txt (age açık anahtarı) yok"; exit 1; }
   [ -s "$ETC/rclone.conf" ] || { echo "HATA: $ETC/rclone.conf (sunucu dışı hedef) yok"; exit 1; }
+  ensure_ops_dir
   systemctl start dijitai-finans-backup.service && systemctl enable --now dijitai-finans-backup.timer dijitai-finans-restore-test.timer
+}
+
+ensure_ops_dir() {
+  # Durum dosyaları: yedek kullanıcısı yazar, uygulama (dijitai-finans grubu) okur. Sır içermez.
+  install -d -m 2750 -o dijitai-finans-backup -g "$APP_USER" /var/lib/dijitai-finans/ops
+  # Eksik ayar satırlarını ekler; var olan değerlere dokunmaz
+  grep -q '^OPS_STATUS_DIR=' "$ETC/backup.env" || echo 'OPS_STATUS_DIR=/var/lib/dijitai-finans/ops' >> "$ETC/backup.env"
+  grep -q '^OPS_STATUS_DIR=' "$ETC/api.env" || echo 'OPS_STATUS_DIR=/var/lib/dijitai-finans/ops' >> "$ETC/api.env"
+}
+
+step_izleme() {
+  log "Sistem izleme (yedek durumu + kaynak geçmişi)"
+  ensure_ops_dir
+  install -m 644 "$HERE"/systemd/dijitai-finans-backup.service "$HERE"/systemd/dijitai-finans-restore-test.service "$HERE"/systemd/dijitai-finans-restore-test.timer "$HERE"/systemd/dijitai-finans-resources.service "$HERE"/systemd/dijitai-finans-resources.timer /etc/systemd/system/
+  systemctl daemon-reload
+  systemctl enable --now dijitai-finans-resources.timer
+  systemctl restart dijitai-finans-restore-test.timer
+  systemctl start dijitai-finans-resources.service
+  ls -l /var/lib/dijitai-finans/ops
+  echo "Uygulama ayarı değişti: API'nin dosyaları görmesi için 'systemctl restart dijitai-finans-api' (yayın sırasında release.sh yapar)"
 }
 
 case "${1:-}" in
@@ -170,5 +192,6 @@ case "${1:-}" in
   tls) step_tls ;;
   nginx) step_nginx ;;
   yedek) step_yedek ;;
+  izleme) step_izleme ;;
   *) sed -n '2,20p' "$0"; exit 2 ;;
 esac

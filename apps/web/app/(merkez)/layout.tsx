@@ -86,6 +86,10 @@ const NAV: { group: string; collapsible?: boolean; items: NavItem[] }[] = [
       { href: '/aktarim', label: 'Veri aktarımı' },
     ] },
     { href: '/kullanicilar', label: 'Kullanıcılar', adminOnly: true },
+    { href: '/sistem-durumu', label: 'Sistem ve kabul testi', adminOnly: true, tabs: [
+      { href: '/sistem-durumu', label: 'Sistem durumu' },
+      { href: '/kabul-testi', label: 'Kullanıcı kabul testi' },
+    ] },
   ] },
 ];
 const NAV_KEY = 'dj-nav-open';

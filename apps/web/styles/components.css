@@ -409,3 +409,11 @@ button.dj-info-drill:focus-visible { outline: 2px solid var(--dj-focus, var(--dj
 .dj-install > div:first-child { flex: 1 1 220px; min-width: 0; }
 .dj-install-actions { display: flex; gap: var(--dj-space-3); align-items: center; }
 .dj-install-actions .dj-linklike { min-height: 44px; }
+
+/* Kullanıcı kabul testi (Paket 06) */
+.dj-uat-steps { margin: 0; padding-left: 1.4em; display: grid; gap: var(--dj-space-3); }
+.dj-uat-step { display: grid; gap: var(--dj-space-2); padding-bottom: var(--dj-space-3); border-bottom: 1px solid var(--dj-border); }
+.dj-uat-step:last-child { border-bottom: 0; }
+.dj-uat-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(140px, 100%), 1fr)); gap: var(--dj-space-2); align-items: end; }
+.dj-uat-form .dj-check { align-self: end; }
+.dj-uat-save { display: flex; align-items: flex-end; padding-bottom: 4px; }
