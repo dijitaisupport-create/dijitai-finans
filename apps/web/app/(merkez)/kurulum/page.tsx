@@ -6,6 +6,7 @@ import { useApi, useSubmit } from '@/lib/hooks';
 import { date } from '@/lib/format';
 import { Alert, Button, Card, ErrorState, Field, Loading, MoneyInput, PageHeader, StatusBadge, normalizeAmount, SearchSelect, useConfirm } from '@/components/ui';
 import { useMeta, useMetaReload, bizName, type Meta } from '@/components/shell/meta';
+import { GoLiveChecklist, OpeningItemsCard, type Readiness } from '@/components/golive';
 
 type StepState = 'done' | 'todo' | 'optional';
 interface Status {
@@ -109,11 +110,12 @@ export default function SetupGuidePage() {
   const status = useApi<Status>('/kurulum/durum');
   const [confirmEl, confirm] = useConfirm();
   const sources = useApi<Source[]>('/veri-kaynaklari');
+  const ready = useApi<Readiness>('/kurulum/baslangic');
   const admin = meta.role === 'CENTER_ADMIN';
   const canOpen = meta.permissions.includes('approve');
   const canUsers = meta.permissions.includes('manage_users');
   const st = (k: string) => status.data?.steps.find((s) => s.key === k);
-  const refresh = () => { reloadMeta(); void status.reload(); void sources.reload(); };
+  const refresh = () => { reloadMeta(); void status.reload(); void sources.reload(); void ready.reload(); };
   const noBiz = !meta.businesses.length;
   const needBiz = <Alert tone="info" title="Önce işletme ekleyin">Bu adım bir işletmeye bağlanır. 1. adımda en az bir işletme tanımlayın.</Alert>;
   const readOnly = <p className="muted" style={{ margin: 0 }}>Bu adımı merkez yöneticisi tamamlar. Siz durumunu buradan izleyebilirsiniz.</p>;
@@ -144,6 +146,8 @@ export default function SetupGuidePage() {
             ))}
           </ol>
         </Card>
+
+        {ready.error ? <ErrorState error={ready.error} onRetry={ready.reload} /> : ready.data ? <GoLiveChecklist key={ready.data.startDate ?? ''} r={ready.data} onChanged={refresh} /> : <Loading />}
 
         <Step n={1} state={st('isletmeler')?.state} count={st('isletmeler')?.count ?? 0} unit="işletme" title="İşletmeler"
           why="Her işletme bir yönetim birimidir (ör. kafe işleten firma). Resmî unvan ve vergi kimliği bu adımda istenmez; hukuki eşleme daha sonra ayrıca doğrulanır.">
@@ -199,7 +203,7 @@ export default function SetupGuidePage() {
         <Step n={5} state={st('acilis')?.state} count={st('acilis')?.count ?? 0} unit="açılış kaydı" title="Açılış bakiyeleri"
           why="Sisteme geçiş gününde her hesapta bulunan tutarı girin (ör. ayın 1'i itibarıyla banka bakiyesi, kasa sayımı). Açılış bakiyesi gelir sayılmaz. Kayıt kesinleşir; hata olursa ters kayıtla düzeltilir.">
           {!moneyAccounts.length ? <Alert tone="info" title="Önce hesap ekleyin">Açılış bakiyesi bir banka veya kasa hesabına girilir (4. adım).</Alert> : canOpen ? (
-            <StepForm submitLabel="Açılış bakiyesini kaydet" done={refresh} initial={{ date: firstOfMonth() }}
+            <StepForm key={ready.data?.startDate ?? ''} submitLabel="Açılış bakiyesini kaydet" done={refresh} initial={{ date: ready.data?.startDate ?? firstOfMonth() }}
               fields={[
                 { name: 'accountId', label: 'Hesap', type: 'select', options: moneyAccounts },
                 { name: 'date', label: 'Açılış tarihi', type: 'date' },
@@ -213,6 +217,8 @@ export default function SetupGuidePage() {
               }} />
           ) : <p className="muted" style={{ margin: 0 }}>Açılış bakiyesi onay izni gerektirir. Merkez yöneticisinden isteyin.</p>}
         </Step>
+
+        <OpeningItemsCard startDate={ready.data?.startDate ?? null} onChanged={refresh} />
 
         <Step n={6} state={st('kira')?.state} count={st('kira')?.count ?? 0} unit="sözleşme" title="Kira sözleşmeleri"
           why="Kiraya verdiğiniz taşınmaz varsa sözleşmeyi girin: her ay gelir tahakkuk eder, tahsil edilmeyen kısım alacak olarak izlenir. Ödediğiniz işyeri kirası buraya değil gider olarak girilir.">

@@ -4,7 +4,7 @@ import { Tx } from '../common/prisma.service';
 import { DomainError } from '../common/errors';
 import { dateOf, fmtDate } from '../common/validate';
 import { AuthContext, canSeeInformal, inScope } from '../auth/context';
-import { LedgerKind } from '../generated/prisma/client';
+import { LedgerKind, Prisma } from '../generated/prisma/client';
 
 const MONEY_KINDS = new Set(['CASH', 'BANK', 'POS_PENDING', 'BLOCKED']);
 
@@ -119,6 +119,7 @@ export class LedgerService {
         LIMIT 1`;
       if (dup.length) throw new DomainError(`${documentNo} numaralı fatura bu işletmede ${partyId ? 'bu cari için ' : ''}${fmtDate(dup[0].date)} tarihinde zaten kayıtlı. Aynı fatura ikinci kez gider olmaz; düzeltmek için önceki kaydı ters çevirin.`, 'DUPLICATE_DOCUMENT', 409, { journalId: dup[0].id });
     }
+    if (!meta.reversalOfId) await this.assertOpeningOrder(tx, ctx.tenantId, draft, meta.counterpartyId ?? null);
     const j = await tx.journal.create({
       data: {
         tenantId: ctx.tenantId,
@@ -173,6 +174,55 @@ export class LedgerService {
   }
 
   /** Gerekçeli ters kayıt. Orijinal kayıt silinmez. */
+  /**
+   * Açılış ve geçmiş hareketlerin çift sayılmasını engeller (ör. 1 Ocak 2027 başlangıcı):
+   * - Bir hesabın (kasa/banka) veya carinin (işletme + borç/alacak) açılış kaydı varsa, açılış tarihinden önceye hareket girilemez;
+   *   o dönemin sonucu açılış bakiyesine zaten dahildir.
+   * - Açılış kaydı, önünde hareket olan hesaba veya cariye girilemez; ikinci açılış da girilemez (önce eskisi ters çevrilir).
+   * Ters çevrilmiş kayıtlar (ve ters kayıtları) hesaba katılmaz.
+   */
+  private async assertOpeningOrder(tx: Tx, tenantId: string, draft: JournalDraft, metaCp: string | null) {
+    const isOpening = draft.type === 'OPENING' || draft.type === 'OPENING_PAYABLE' || draft.type === 'OPENING_RECEIVABLE';
+    const money = [...new Set(draft.lines.filter((l) => l.kind === 'CASH' || l.kind === 'BANK').map((l) => l.accountKey))];
+    const items = [...new Map(draft.lines.filter((l) => (l.kind === 'PAYABLE' || l.kind === 'RECEIVABLE') && (l.counterpartyId ?? metaCp)).map((l) => {
+      const k = { businessId: l.businessId, kind: l.kind, cp: (l.counterpartyId ?? metaCp)! };
+      return [`${k.businessId}|${k.kind}|${k.cp}`, k];
+    })).values()];
+    if (!money.length && !items.length) return;
+    if (isOpening) for (const k of [...money, ...items.map((x) => `${x.businessId}|${x.kind}|${x.cp}`)]) await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`opening:${tenantId}:${k}`}))`;
+    const live = Prisma.sql`j."reversedById" IS NULL AND j."reversalOfId" IS NULL`;
+    const openingTypes = Prisma.sql`j.type IN ('OPENING','OPENING_PAYABLE','OPENING_RECEIVABLE')`;
+    for (const acc of money) {
+      if (isOpening) {
+        const prev = await tx.$queryRaw<{ date: Date }[]>`SELECT j.date FROM journal_line l JOIN journal j ON j.id = l."journalId" AND j."tenantId" = l."tenantId"
+          WHERE l."moneyAccountId" = ${acc}::uuid AND ${openingTypes} AND ${live} LIMIT 1`;
+        if (prev.length) throw new DomainError(`Bu hesabın ${fmtDate(prev[0].date)} tarihli açılış bakiyesi zaten var. Değiştirmek için önce eski açılış kaydını ters çevirin.`, 'OPENING_EXISTS', 409);
+        const before = await tx.$queryRaw<{ n: bigint; first: Date | null }[]>`SELECT COUNT(*) n, MIN(j.date) first FROM journal_line l JOIN journal j ON j.id = l."journalId" AND j."tenantId" = l."tenantId"
+          WHERE l."moneyAccountId" = ${acc}::uuid AND l.date < ${draft.date}::date AND ${live}`;
+        if (Number(before[0].n) > 0) throw new DomainError(`Bu hesapta açılış tarihinden önce ${before[0].n} hareket var (ilki ${fmtDate(before[0].first)}). Açılış bakiyesi bu hareketlerle birlikte iki kez sayılır. Açılışı ilk hareketten önceki bir tarihe girin veya önceki hareketleri ters çevirin.`, 'OPENING_AFTER_HISTORY', 422);
+      } else {
+        const op = await tx.$queryRaw<{ date: Date }[]>`SELECT j.date FROM journal_line l JOIN journal j ON j.id = l."journalId" AND j."tenantId" = l."tenantId"
+          WHERE l."moneyAccountId" = ${acc}::uuid AND j.type = 'OPENING' AND ${live} AND j.date > ${draft.date}::date LIMIT 1`;
+        if (op.length) throw new DomainError(`Bu hesabın açılış bakiyesi ${fmtDate(op[0].date)} tarihinde girildi; önceki tarihli hareket açılışa zaten dahildir ve iki kez sayılır. Hareketi açılış tarihine veya sonrasına girin.`, 'BEFORE_OPENING', 422);
+      }
+    }
+    for (const it of items) {
+      const kind = Prisma.sql`${it.kind}::"LedgerKind"`;
+      if (isOpening) {
+        const prev = await tx.$queryRaw<{ date: Date }[]>`SELECT j.date FROM journal_line l JOIN journal j ON j.id = l."journalId" AND j."tenantId" = l."tenantId"
+          WHERE l."businessId" = ${it.businessId}::uuid AND l.kind = ${kind} AND l."counterpartyId" = ${it.cp}::uuid AND ${openingTypes} AND ${live} LIMIT 1`;
+        if (prev.length) throw new DomainError(`Bu carinin bu işletmede ${fmtDate(prev[0].date)} tarihli açılış ${it.kind === 'PAYABLE' ? 'borcu' : 'alacağı'} zaten var. Değiştirmek için önce eski kaydı ters çevirin.`, 'OPENING_EXISTS', 409);
+        const before = await tx.$queryRaw<{ n: bigint; first: Date | null }[]>`SELECT COUNT(*) n, MIN(j.date) first FROM journal_line l JOIN journal j ON j.id = l."journalId" AND j."tenantId" = l."tenantId"
+          WHERE l."businessId" = ${it.businessId}::uuid AND l.kind = ${kind} AND l."counterpartyId" = ${it.cp}::uuid AND l.date < ${draft.date}::date AND ${live}`;
+        if (Number(before[0].n) > 0) throw new DomainError(`Bu carinin açılış tarihinden önce ${before[0].n} kaydı var (ilki ${fmtDate(before[0].first)}). Açılış ${it.kind === 'PAYABLE' ? 'borcu' : 'alacağı'} bunlarla birlikte iki kez sayılır.`, 'OPENING_AFTER_HISTORY', 422);
+      } else {
+        const op = await tx.$queryRaw<{ date: Date }[]>`SELECT j.date FROM journal_line l JOIN journal j ON j.id = l."journalId" AND j."tenantId" = l."tenantId"
+          WHERE l."businessId" = ${it.businessId}::uuid AND l.kind = ${kind} AND l."counterpartyId" = ${it.cp}::uuid AND ${openingTypes} AND ${live} AND j.date > ${draft.date}::date LIMIT 1`;
+        if (op.length) throw new DomainError(`Bu carinin açılış ${it.kind === 'PAYABLE' ? 'borcu' : 'alacağı'} ${fmtDate(op[0].date)} tarihinde girildi; önceki tarihli fatura veya ödeme açılışa zaten dahildir ve iki kez sayılır.`, 'BEFORE_OPENING', 422);
+      }
+    }
+  }
+
   async reverse(tx: Tx, ctx: AuthContext, journalId: string, reason: string, date?: string): Promise<{ id: string }> {
     const j = await tx.journal.findUnique({ where: { id: journalId }, include: { lines: true } });
     if (!j) throw new NotFoundException({ message: 'Kayıt bulunamadı', code: 'NOT_FOUND' });

@@ -30,7 +30,7 @@ export const pct = (p: string | null | undefined) => (p === null || p === undefi
 
 export const TYPE_LABEL: Record<string, string> = {
   SALE: 'Satış', CREDIT_SALE: 'Vadeli satış', RETURN: 'İade/indirim', EXPENSE: 'Gider', EXPENSE_ACCRUAL: 'Vadeli gider', COST: 'Maliyet', COST_ACCRUAL: 'Vadeli maliyet', PAYMENT: 'Borç ödemesi',
-  RENT_ACCRUAL: 'Kira tahakkuku', COLLECTION: 'Tahsilat', TRANSFER: 'Hesaplar arası transfer', INTERCO_TRANSFER: 'İşletmeler arası transfer', OPENING: 'Açılış bakiyesi',
+  RENT_ACCRUAL: 'Kira tahakkuku', COLLECTION: 'Tahsilat', TRANSFER: 'Hesaplar arası transfer', INTERCO_TRANSFER: 'İşletmeler arası transfer', OPENING: 'Açılış bakiyesi', OPENING_PAYABLE: 'Açılış borcu', OPENING_RECEIVABLE: 'Açılış alacağı',
   POS_SETTLEMENT: 'POS banka geçişi', CASH_COUNT_DIFF: 'Kasa sayım farkı', REVERSAL: 'Ters kayıt', EMPLOYEE_ADVANCE: 'Personel avansı', ADVANCE_REPAYMENT: 'Avans iadesi', LOAN_DISBURSEMENT: 'Kredi kullanımı', LOAN_PAYMENT: 'Kredi taksiti', OWNER_DRAW: 'Elden nakit çıkışı', OWNER_CONTRIBUTION: 'Elden nakit girişi',
 };
 export const KIND_LABEL: Record<string, string> = {

@@ -75,6 +75,8 @@ export default function PanelPage() {
 
   const setup = useApi<SetupStatus>('/kurulum/durum');
   const setupPending = !!setup.data && !setup.data.ready;
+  // Gerçek kullanıma hazırlık: eksikler yöneticiye gösterilir (kurulum adımları bitmişse)
+  const golive = useApi<{ ready: boolean; missing: number; startDate: string | null }>(meta.role === 'CENTER_ADMIN' ? '/kurulum/baslangic' : null);
   const src = (metric: string, extra = '') => (data ? `/kaynak?metric=${metric}&from=${data.period.current.from}&to=${data.period.current.to}${scopeQuery(scope) ? `&${scopeQuery(scope)}` : ''}${extra}` : undefined);
   const prevLabel = data ? `${date(data.period.previous.from)}–${date(data.period.previous.to)}` : '';
 
@@ -85,6 +87,13 @@ export default function PanelPage() {
         description="Yönetimsel rakamlar (yasal konsolidasyon değildir). Her rakamdan kaynak kayıtlara inebilirsiniz."
         actions={setupPending ? <Link className="dj-btn" data-variant="primary" href="/kurulum">Kuruluma devam et</Link> : <Link className="dj-btn" data-variant="primary" href="/hareketler/yeni">Hareket kaydet</Link>}
       />
+      {!setupPending && golive.data && !golive.data.ready ? (
+        <div style={{ marginBottom: 'var(--dj-space-4)' }}>
+          <Alert tone="warning" title={`Başlangıç kontrol listesinde ${golive.data.missing} eksik`} action={<Link className="dj-btn" data-size="sm" href="/kurulum#baslangic">Eksikleri gör</Link>}>
+            {golive.data.startDate ? `Sisteme başlangıç ${date(golive.data.startDate)}.` : 'Sisteme başlangıç tarihi henüz belirlenmedi.'} Eksik hesap, açılış bakiyesi veya cari kurulumu tamamlanmadan rakamlar eksik kalır.
+          </Alert>
+        </div>
+      ) : null}
       <form className="dj-filters" aria-label="Panel filtreleri" onSubmit={(e) => e.preventDefault()}>
         <div className="dj-field" style={{ maxWidth: 'none', flex: '0 0 auto' }}>
           <span style={{ fontSize: 'var(--dj-text-sm)', color: 'var(--dj-text-secondary)', fontWeight: 500 }}>Dönem</span>

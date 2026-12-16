@@ -294,6 +294,23 @@ export function openingBalance(p: { businessId: string; date: string; account: {
   };
 }
 
+/**
+ * Açılıştaki açık borç / alacak (sisteme başlangıç tarihindeki devreden bakiye). Gider veya gelir değildir:
+ * o dönemin gideri/geliri önceki sistemde (Luca vb.) zaten yazıldı; burada yalnız ödenecek/tahsil edilecek tutar açılır.
+ */
+export function openingOpenItem(p: { businessId: string; date: string; side: 'PAYABLE' | 'RECEIVABLE'; counterpartyId: string; amount: MoneyInput; branchId?: string | null }): JournalDraft {
+  const a = pos(p.amount);
+  const item = p.side === 'PAYABLE' ? a.neg() : a;
+  return {
+    type: p.side === 'PAYABLE' ? 'OPENING_PAYABLE' : 'OPENING_RECEIVABLE',
+    date: p.date,
+    lines: [
+      { accountKey: p.side, kind: p.side, businessId: p.businessId, branchId: p.branchId ?? null, counterpartyId: p.counterpartyId, amount: item.toFixed(2) },
+      { accountKey: 'OPENING_EQUITY', kind: 'OPENING_EQUITY', businessId: p.businessId, amount: item.neg().toFixed(2) },
+    ],
+  };
+}
+
 /** Kasa sayım farkı: sayım − beklenen. Eksikse gider, fazlaysa gider azalışı olarak kaydedilir. */
 export function cashCountDifference(p: Dim & { date: string; cashKey: string; expected: MoneyInput; counted: MoneyInput }): { difference: string; journal: JournalDraft | null } {
   const diff = money(p.counted).minus(money(p.expected));

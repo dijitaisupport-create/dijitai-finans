@@ -889,6 +889,8 @@ model ControlSetting {
   pushEnabled  Boolean  @default(false)
   posTolerance Decimal  @default(1) @db.Decimal(18, 2)
   posUnknownMaxPct Decimal @default(5) @db.Decimal(6, 2)
+  /// Sisteme başlangıç tarihi (açılış bakiyeleri bu tarihte); boşsa belirlenmedi
+  startDate    DateTime? @db.Date
   updatedById  String?  @db.Uuid
   updatedAt    DateTime @default(now())
 

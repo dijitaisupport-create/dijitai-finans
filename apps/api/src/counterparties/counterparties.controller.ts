@@ -179,7 +179,8 @@ export class CounterpartiesController {
       const m = monthOf(asOf);
       const pm = addMonths(m, -1);
       const flow = (side: Side, mm: string) => {
-        const own = rows.filter((r) => r.kind === side && fmtDate(r.date)!.startsWith(mm));
+        // Açılıştaki devreden bakiye bu ayın alımı/satışı sayılmaz
+        const own = rows.filter((r) => r.kind === side && fmtDate(r.date)!.startsWith(mm) && !String(r.type).startsWith('OPENING'));
         const inc = own.reduce((acc, r) => acc.plus(side === 'RECEIVABLE' ? r.amount : r.amount.neg()), new Prisma.Decimal(0));
         const pos = own.filter((r) => (side === 'RECEIVABLE' ? r.amount.gt(0) : r.amount.lt(0))).reduce((acc, r) => acc.plus(r.amount.abs()), new Prisma.Decimal(0));
         const neg = own.filter((r) => (side === 'RECEIVABLE' ? r.amount.lt(0) : r.amount.gt(0))).reduce((acc, r) => acc.plus(r.amount.abs()), new Prisma.Decimal(0));
