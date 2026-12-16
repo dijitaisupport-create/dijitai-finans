@@ -336,6 +336,8 @@ model Journal {
   loanInstallmentId  String?       @db.Uuid
   /// Faturasız/belgesiz hareket (eksik belge listesine düşmez; kayıtla yazılır, değiştirilmez)
   invoiceless        Boolean       @default(false)
+  documentNo         String?
+  waybillNo          String?
   transferId         String?       @db.Uuid
   importRowId        String?       @db.Uuid
   leaseId            String?       @db.Uuid

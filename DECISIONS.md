@@ -114,3 +114,5 @@ Kaynak: kullanıcının yüklediği `docs/DIJITAI-KURUMSAL-TASARIM-STANDARDI-V1.
 - İrsaliye: e-Faturadan okunur (DespatchDocumentReference), onayda düzeltilebilir. Stok girişi oluşturulmaz; depo modülüyle bağ Depo Operasyon sınır kararı verilene kadar açık. Borç ve ödeme takibi cari üzerinden yürür.
 - Resmi/elden maaş: kartta resmi kısım, ödemede elden tutar ve kasa. Gider tek satır kalır (aynı maliyet iki kez düşülmez); yalnız para çıkışı iki hesaba bölünür. SGK elle girilir, hesaplanmaz.
 - Cari ayrıntı: bu ay/geçen ay alınan-ödenen, güncel borç, sıradaki vade (FIFO), bağlı e-Fatura listesi. Ayrı "fatura" tablosu açılmadı; elle girilen vadeli giderler cari ekstresinde görünür.
+
+- 2026-12-16: Aynı istek iki oturumda geliştirildi; kullanıcı cihaz sürümünü (Ödenecekler, gider başlıkları, fiyat uyarısı) + bulut PWA'sını seçti. Fatura/irsaliye no journal üzerinde, kayıtla yazılır, değişmez.

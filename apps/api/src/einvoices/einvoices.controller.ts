@@ -430,6 +430,7 @@ export class EInvoicesController {
       const j = await this.ledger.post(tx, ctx, draft, {
         idempotencyKey: key,
         memo: `e-Fatura ${r.number} · ${r.partyName}`.slice(0, 300),
+        documentNo: r.number.slice(0, 40),
         allocation: allocation ?? 'UNALLOCATED',
         counterpartyId,
         dueDate,

@@ -49,6 +49,8 @@ const RecordDto = z
     memo: z.string().trim().max(300).optional(),
     /** Faturasız/belgesiz ödeme (verilmezse belgesiz kasada faturasız sayılır) */
     invoiceless: z.boolean().optional(),
+    /** Fatura numarası (cari ekstresinde görünür) */
+    documentNo: z.string().trim().max(40).optional(),
   })
   .superRefine((v, c) => {
     if (v.mode === 'PAID' && !v.accountId) c.addIssue({ code: 'custom', path: ['accountId'], message: 'Ödemenin yapıldığı kasa/banka hesabını seçin' });
@@ -364,6 +366,7 @@ export class ExpensesController {
         recurringExpenseId: c.id,
         recurringPeriod: dto.period,
         invoiceless: dto.invoiceless,
+        documentNo: dto.documentNo || null,
       });
       return r;
     }

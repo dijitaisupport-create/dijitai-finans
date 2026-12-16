@@ -34,6 +34,9 @@ export interface PostMeta {
   loanInstallmentId?: string | null;
   /** Faturasız/belgesiz hareket. Verilmezse belgesiz kasaya dokunan kayıt faturasız sayılır. */
   invoiceless?: boolean;
+  /** Fatura ve irsaliye numarası (alış kayıtlarında) */
+  documentNo?: string | null;
+  waybillNo?: string | null;
   /** Kapsam kontrolünü sistem işlemleri için atla (ör. seed) */
   system?: boolean;
 }
@@ -122,6 +125,8 @@ export class LedgerService {
         salaryPeriod: meta.employeeId ? (meta.salaryPeriod ?? null) : null,
         loanInstallmentId: meta.loanInstallmentId ?? null,
         invoiceless: meta.invoiceless ?? informal,
+        documentNo: meta.documentNo ?? null,
+        waybillNo: meta.waybillNo ?? null,
         createdById: ctx.userId || null,
       },
       select: { id: true },
@@ -181,7 +186,7 @@ export class LedgerService {
       rdate,
     );
     const allocation = (j.lines.find((l) => l.allocation)?.allocation as 'CENTER' | 'UNALLOCATED' | undefined) ?? 'CENTER';
-    const r = await this.post(tx, ctx, draft, { idempotencyKey: `reversal:${j.id}`, memo: `Ters kayıt: ${reason.trim()}`, allocation, transferId: j.transferId, reversalOfId: j.id, correctionReason: reason.trim(), invoiceless: j.invoiceless });
+    const r = await this.post(tx, ctx, draft, { idempotencyKey: `reversal:${j.id}`, memo: `Ters kayıt: ${reason.trim()}`, allocation, transferId: j.transferId, reversalOfId: j.id, correctionReason: reason.trim(), invoiceless: j.invoiceless, documentNo: j.documentNo, waybillNo: j.waybillNo });
     await tx.journal.update({ where: { id: j.id }, data: { reversedById: r.id } });
     await tx.auditLog.create({ data: { tenantId: ctx.tenantId, userId: ctx.userId, action: 'journal.reverse', entity: 'journal', entityId: j.id, data: { reason: reason.trim(), reversalId: r.id } } });
     return { id: r.id };

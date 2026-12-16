@@ -11,7 +11,7 @@ import { Aging, AgingBar, AgingTable, CP_KIND_LABEL } from '@/components/aging';
 interface Detail {
   id: string; name: string; kind: 'CUSTOMER' | 'SUPPLIER' | 'BOTH'; taxId: string | null; note: string | null; active: boolean; asOf: string;
   receivable: Aging; payable: Aging;
-  statement: { journalId: string; date: string; dueDate: string | null; type: string; memo: string | null; side: 'RECEIVABLE' | 'PAYABLE'; businessId: string; increase: string | null; decrease: string | null; balance: string; reversed: boolean; isReversal: boolean }[];
+  statement: { journalId: string; date: string; dueDate: string | null; type: string; memo: string | null; documentNo: string | null; waybillNo: string | null; side: 'RECEIVABLE' | 'PAYABLE'; businessId: string; increase: string | null; decrease: string | null; balance: string; reversed: boolean; isReversal: boolean }[];
   months: { current: string; previous: string };
   flows: Record<'payable' | 'receivable', Record<'current' | 'previous', Flow>>;
   nextDue: Record<'payable' | 'receivable', { dueDate: string; amount: string; openItems: number } | null>;
@@ -114,7 +114,7 @@ export default function CounterpartyDetail({ params }: { params: Promise<{ id: s
                   {c.statement.map((r, i) => (
                     <tr key={`${r.journalId}-${i}`}>
                       <td>{date(r.date)}</td>
-                      <td><Link href={`/hareketler/${r.journalId}`}>{TYPE_LABEL[r.type] ?? r.type}</Link>{r.reversed ? <> <StatusBadge tone="neutral">Ters çevrildi</StatusBadge></> : null}{r.isReversal ? <> <StatusBadge tone="neutral">Ters kayıt</StatusBadge></> : null}{r.memo ? <div className="muted" style={{ fontSize: 12 }}>{r.memo}</div> : null}</td>
+                      <td><Link href={`/hareketler/${r.journalId}`}>{TYPE_LABEL[r.type] ?? r.type}</Link>{r.reversed ? <> <StatusBadge tone="neutral">Ters çevrildi</StatusBadge></> : null}{r.isReversal ? <> <StatusBadge tone="neutral">Ters kayıt</StatusBadge></> : null}{r.documentNo || r.waybillNo ? <div className="muted" style={{ fontSize: 12 }}>{[r.documentNo ? `Fatura ${r.documentNo}` : null, r.waybillNo ? `İrsaliye ${r.waybillNo}` : null].filter(Boolean).join(' · ')}</div> : null}{r.memo ? <div className="muted" style={{ fontSize: 12 }}>{r.memo}</div> : null}</td>
                       <td>{r.side === 'RECEIVABLE' ? 'Alacak' : 'Borç'}</td>
                       <td>{bizName(meta, r.businessId)}</td>
                       <td>{date(r.dueDate)}</td>

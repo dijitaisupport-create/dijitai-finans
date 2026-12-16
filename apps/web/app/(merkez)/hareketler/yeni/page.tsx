@@ -77,6 +77,8 @@ function NewEntryForm() {
   const [amount, setAmount] = useState(linked.amount);
   const [accountId, setAccount] = useState('');
   const [category, setCategory] = useState('');
+  const [documentNo, setDocumentNo] = useState('');
+  const [waybillNo, setWaybillNo] = useState('');
   const [leaseId, setLease] = useState('');
   const [vehicleCount, setVehicles] = useState('');
   const [memo, setMemo] = useState(linked.memo);
@@ -101,6 +103,8 @@ function NewEntryForm() {
         vehicleCount: parking && vehicleCount ? Number(vehicleCount) : undefined, memo: memo || undefined,
         incomeSourceId: SALE_TYPES.includes(type) && incomeSourceId ? incomeSourceId : undefined,
         invoiceless: DOC_TYPES.includes(type) ? docless : undefined,
+        documentNo: needsCategory && documentNo.trim() ? documentNo.trim() : undefined,
+        waybillNo: needsCategory && waybillNo.trim() ? waybillNo.trim() : undefined,
         counterpartyId: CP_TYPES.includes(type) && counterpartyId ? counterpartyId : undefined, dueDate: DUE_TYPES.includes(type) && dueDate ? dueDate : undefined,
       },
     });
@@ -203,6 +207,12 @@ function NewEntryForm() {
               <Field label="Gider / maliyet kalemi" error={fieldErr(submit.error, 'category')} hint={meta.role === 'CENTER_ADMIN' ? 'Listede yoksa Gider kalemleri sayfasından ekleyin. Personel maaşı bordro izniyle girilir.' : 'Listede yoksa merkez yöneticisinden eklemesini isteyin. Personel maaşı bordro izniyle girilir.'}>
                 {(id) => <SearchSelect id={id} label="Kalem" value={category} onChange={setCategory} placeholder="Kalem seçin" options={catOptions} />}
               </Field>
+            ) : null}
+            {needsCategory ? (
+              <>
+                <Field label="Fatura no" optional hint="Cari ekstresinde ve fatura listesinde görünür">{(id) => <input id={id} value={documentNo} onChange={(e) => setDocumentNo(e.target.value)} maxLength={40} autoComplete="off" />}</Field>
+                <Field label="İrsaliye no" optional hint="Malzeme alımında teslim belgesi">{(id) => <input id={id} value={waybillNo} onChange={(e) => setWaybillNo(e.target.value)} maxLength={40} autoComplete="off" />}</Field>
+              </>
             ) : null}
             {SALE_TYPES.includes(type) ? (
               <Field label="Gelir kaynağı (paranın nereden geldiği)" optional hint="Kasa defterinde gelenler bu kaynağa göre gruplanır. Liste Gider kalemleri sayfasından yönetilir.">

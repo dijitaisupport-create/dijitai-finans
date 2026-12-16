@@ -185,9 +185,10 @@ function RecordForm({ item, today, onDone }: { item: Item; today: string; onDone
   const [accountId, setAccount] = useState('');
   const [dueDate, setDueDate] = useState('');
   const [memo, setMemo] = useState('');
+  const [documentNo, setDocumentNo] = useState('');
   const accounts = meta.accounts.filter((a) => a.businessId === item.card.businessId && (a.kind === 'BANK' || a.kind === 'CASH'));
   const save = useSubmit(async () => {
-    await api(`/masraf-kartlari/${item.card.id}/kaydet`, { method: 'POST', json: { period: item.period, date: d, amount: normalizeAmount(amount), mode, accountId: mode === 'PAID' ? accountId : undefined, dueDate: mode === 'ACCRUED' && dueDate ? dueDate : undefined, idempotencyKey: key, memo: memo || undefined } });
+    await api(`/masraf-kartlari/${item.card.id}/kaydet`, { method: 'POST', json: { period: item.period, date: d, amount: normalizeAmount(amount), mode, accountId: mode === 'PAID' ? accountId : undefined, dueDate: mode === 'ACCRUED' && dueDate ? dueDate : undefined, idempotencyKey: key, memo: memo || undefined, documentNo: documentNo.trim() || undefined } });
     await onDone();
   });
   return (
@@ -207,7 +208,8 @@ function RecordForm({ item, today, onDone }: { item: Item; today: string; onDone
         <Field label="Son ödeme tarihi" optional hint={`Boşsa kart vadesi (${date(item.dueDate)})`}>{(id) => <input id={id} type="date" min={d} value={dueDate} onChange={(e) => setDueDate(e.target.value)} />}</Field>
       )}
       {mode === 'ACCRUED' && !item.card.counterparty ? <p className="muted" style={{ gridColumn: '1 / -1', margin: 0 }}>Kartta tedarikçi seçili değil; borç “cari atanmamış” görünür. Kartı düzenleyip tedarikçi ekleyebilirsiniz.</p> : null}
-      <Field label="Açıklama" optional>{(id) => <input id={id} value={memo} onChange={(e) => setMemo(e.target.value)} maxLength={200} placeholder="ör. fatura no" />}</Field>
+      <Field label="Fatura no" optional hint="Cari ekstresinde görünür">{(id) => <input id={id} value={documentNo} onChange={(e) => setDocumentNo(e.target.value)} maxLength={40} autoComplete="off" />}</Field>
+      <Field label="Açıklama" optional>{(id) => <input id={id} value={memo} onChange={(e) => setMemo(e.target.value)} maxLength={200} />}</Field>
       {save.error ? <div style={{ gridColumn: '1 / -1' }}><Alert tone="critical" title="Kaydedilemedi">{save.error.message}</Alert></div> : null}
       <div className="dj-form-actions"><Button variant="primary" type="submit" busy={save.busy} disabled={!amount || (mode === 'PAID' && !accountId)}>Faturayı kaydet</Button></div>
     </form>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cashSale, classifyCashLine, computeSummary, expensePaid, internalTransfer, JournalDraft, KindTotals, LEDGER_KINDS, MemoryLedger, ownerContribution, ownerDraw, reversal, summarizeCashBook, suggestCashGroup, CashGroup } from '../src';
+import { cashSale, classifyCashLine, computeSummary, expensePaid, internalTransfer, JournalDraft, KindTotals, LEDGER_KINDS, MemoryLedger, ownerContribution, ownerDraw, reversal, summarizeCashBook, suggestCashGroup, CashGroup, salaryPaid } from '../src';
 
 const KASA = { key: 'kasa', kind: 'CASH' as const };
 const BANKA = { key: 'banka', kind: 'BANK' as const };
@@ -84,5 +84,23 @@ describe('Kasa defteri (belgesiz kasa senaryosu)', () => {
     expect(suggestCashGroup('POS komisyonu', 'OPEX')).toBe('FEES');
     expect(suggestCashGroup('Banka masrafı ve komisyon', 'OPEX')).toBe('FEES');
     expect(suggestCashGroup('Muhasebe ve danışmanlık', 'OPEX')).toBe('OTHER');
+  });
+});
+
+describe('Maaşın resmî ve elden kısmı', () => {
+  it('Elden kısım kasa defterinde maaş gideri olarak görünür, transfer sayılmaz', () => {
+    groups['Personel maaşı'] = 'PAYROLL';
+    const j = salaryPaid({ businessId: 'A', date: '2026-12-31', moneyAccount: BANKA, gross: '30000', category: 'Personel maaşı', cash: { moneyAccount: KASA, amount: '8000' } });
+    const kasa = bookLines([j], 'kasa');
+    const banka = bookLines([j], 'banka');
+    expect(kasa).toHaveLength(1);
+    expect(kasa[0].cls.group).toBe('PAYROLL');
+    expect(kasa[0].cls.contribution).toBe('8000.00');
+    expect(banka[0].cls.group).toBe('PAYROLL');
+    expect(banka[0].cls.contribution).toBe('22000.00');
+  });
+  it('Gerçek hesaplar arası transfer yine transfer', () => {
+    const t = internalTransfer({ businessId: 'A', date: '2026-12-31', from: KASA, to: BANKA, amount: '500' });
+    expect(bookLines([t], 'kasa')[0].cls.group).toBe('TRANSFER_OUT');
   });
 });

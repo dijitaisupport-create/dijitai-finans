@@ -53,6 +53,9 @@ const EntryDto = z
     incomeSourceId: uuid.optional(),
     /** Faturasız/belgesiz hareket. Verilmezse belgesiz kasada faturasız sayılır. */
     invoiceless: z.boolean().optional(),
+    /** Fatura ve irsaliye numarası (gider/maliyet kayıtlarında) */
+    documentNo: z.string().trim().max(40).optional(),
+    waybillNo: z.string().trim().max(40).optional(),
   })
   .superRefine((v, c) => {
     const needsAccount = ['CASH_SALE', 'CARD_SALE', 'RETURN', 'EXPENSE_PAID', 'COST_PAID', 'PAYABLE_PAYMENT', 'COLLECTION', 'OPENING', 'OWNER_DRAW', 'OWNER_CONTRIBUTION'];
@@ -63,6 +66,7 @@ const EntryDto = z
     if (v.counterpartyId && !CP_TYPES.includes(v.type)) c.addIssue({ code: 'custom', path: ['counterpartyId'], message: 'Bu işlem türü cariye bağlanmaz' });
     if (v.dueDate && !DUE_TYPES.includes(v.type)) c.addIssue({ code: 'custom', path: ['dueDate'], message: 'Vade yalnız vadeli satış, tahakkuk ve kira tahakkukunda girilir' });
     if (v.incomeSourceId && !['CASH_SALE', 'CARD_SALE', 'CREDIT_SALE'].includes(v.type)) c.addIssue({ code: 'custom', path: ['incomeSourceId'], message: 'Gelir kaynağı yalnız satış ve hasılat kayıtlarında seçilir' });
+    if ((v.documentNo || v.waybillNo) && !['EXPENSE_PAID', 'EXPENSE_ACCRUED', 'COST_PAID', 'COST_ACCRUED'].includes(v.type)) c.addIssue({ code: 'custom', path: ['documentNo'], message: 'Fatura ve irsaliye numarası yalnız gider ve maliyet kayıtlarında girilir' });
     if (v.type === 'RENT_ACCRUAL' && !v.leaseId) c.addIssue({ code: 'custom', path: ['leaseId'], message: 'Kira sözleşmesi seçin' });
   });
 
@@ -155,6 +159,8 @@ export class TransactionsController {
         correctionReason: j.correctionReason,
         leaseId: j.leaseId,
         invoiceless: j.invoiceless,
+        documentNo: j.documentNo,
+        waybillNo: j.waybillNo,
         dueDate: fmtDate(j.dueDate),
         counterparties: await tx.counterparty.findMany({ where: { id: { in: j.lines.map((l) => l.counterpartyId).filter(Boolean) as string[] } }, select: { id: true, name: true } }),
         lines: j.lines.map((l) => ({
@@ -307,7 +313,7 @@ export class TransactionsController {
         draft = core.openingBalance({ businessId: dto.businessId, branchId: dto.branchId, date: dto.date, account: needMoney(), amount: dto.amount });
         break;
     }
-    return this.ledger.post(tx, ctx, draft, { idempotencyKey: `entry:${dto.idempotencyKey}`, invoiceless: dto.invoiceless, memo, leaseId, rentPeriod, employeeId, allocation: dto.allocation, counterpartyId: dto.counterpartyId ?? leaseCounterparty, dueDate: dto.dueDate ?? null });
+    return this.ledger.post(tx, ctx, draft, { idempotencyKey: `entry:${dto.idempotencyKey}`, invoiceless: dto.invoiceless, documentNo: dto.documentNo || null, waybillNo: dto.waybillNo || null, memo, leaseId, rentPeriod, employeeId, allocation: dto.allocation, counterpartyId: dto.counterpartyId ?? leaseCounterparty, dueDate: dto.dueDate ?? null });
   }
 
   /** Gerekçeli düzeltme: ters kayıt oluşturur */

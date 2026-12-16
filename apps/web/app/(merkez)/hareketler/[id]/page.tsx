@@ -10,7 +10,7 @@ import { actName, branchName, bizName, useMeta } from '@/components/shell/meta';
 import { DocumentsCard } from '@/components/documents';
 
 interface Detail {
-  id: string; type: string; date: string; memo: string | null; createdAt: string; createdBy: string; reversalOfId: string | null; reversedById: string | null; correctionReason: string | null;
+  id: string; type: string; date: string; memo: string | null; createdAt: string; createdBy: string; reversalOfId: string | null; reversedById: string | null; correctionReason: string | null; documentNo?: string | null; waybillNo?: string | null;
   lines: { id: string; kind: string; businessId: string; branchId: string | null; allocation: string | null; activityId: string | null; counterpartyBusinessId: string | null; category: string | null; account: string | null; amount: string }[];
   source: { kind: 'import'; fileName: string; fileSha256: string; sourceLabel: string; rowNumber: number; reference: string | null; batchId: string } | { kind: 'transfer'; transferId: string; verificationStatus: string } | { kind: 'manual' };
   history: { action: string; at: string; by: string }[];
@@ -37,7 +37,7 @@ export default function JournalDetail({ params }: { params: Promise<{ id: string
     <>
       <PageHeader
         title={`${TYPE_LABEL[data.type] ?? data.type} · ${date(data.date)}`}
-        description={data.memo ?? undefined}
+        description={[data.memo, data.documentNo ? `Fatura no ${data.documentNo}` : null, data.waybillNo ? `İrsaliye no ${data.waybillNo}` : null].filter(Boolean).join(' · ') || undefined}
         actions={
           <>
             <Link className="dj-btn" href="/hareketler">← Hareketler</Link>

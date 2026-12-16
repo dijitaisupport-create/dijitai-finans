@@ -110,7 +110,9 @@ export function classifyCashLine(p: CashBookInput, groupOf: (category: string) =
   if (p.journalType === 'CASH_COUNT_DIFF') return inbound ? pick('COUNT_IN', 'Kasa sayım fazlası') : pick('COUNT_OUT', 'Kasa sayım eksiği');
   if (has('OWNER')) return inbound ? pick('OWNER_IN', 'Elden nakit girişi') : pick('OWNER_OUT', 'Elden nakit çıkışı');
   const money2 = p.others.find((o) => (o.kind === 'CASH' || o.kind === 'BANK') && o.moneyAccountId);
-  if (money2) return inbound ? pick('TRANSFER_IN', 'Transfer', money2.moneyAccountId!) : pick('TRANSFER_OUT', 'Transfer', money2.moneyAccountId!);
+  // Maaşın resmî + elden bölünmesi gibi faaliyet kayıtlarında ikinci para hesabı transfer değildir
+  const operating = p.others.some((o) => o.kind === 'OPEX' || o.kind === 'COGS' || o.kind === 'REVENUE');
+  if (money2 && !operating) return inbound ? pick('TRANSFER_IN', 'Transfer', money2.moneyAccountId!) : pick('TRANSFER_OUT', 'Transfer', money2.moneyAccountId!);
   if (has('INTERCO')) return inbound ? pick('TRANSFER_IN', 'İşletmeler arası transfer') : pick('TRANSFER_OUT', 'İşletmeler arası transfer');
   if (has('POS_PENDING')) return pick('TRANSFER_IN', 'POS geçişi');
   if (has('LOAN')) return inbound ? pick('LOAN_IN', 'Kredi kullanımı') : pick('LOAN_OUT', 'Kredi taksiti');

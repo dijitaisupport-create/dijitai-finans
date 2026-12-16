@@ -254,3 +254,9 @@ Geliştirme veritabanı: `pnpm --filter @dijitai-finans/api db:reset-dev` (yaln�
 - Testler: core 73/73; API 80/80 (yeni `test/bills.test.ts` 4/4, `cashbook.test` Temizlik → MAINT); tip kontrolü, lint, derleme temiz; e2e yeni `e2e/faturalar.spec.ts` + güncellenen `masraf`, `kira-personel` (masaüstü 1440 + mobil 375). Tam e2e 88/90; kalan 2 hata `kurulum.spec` yardımcısının Windows'ta `npx`i kabuksuz çağırmasıydı, düzeltildi, sonra 90/90.
 - Yerel test için izole Docker PostgreSQL `dijitai-finans-pg-dev` (127.0.0.1:55440) kullanıldı; başka konteynere dokunulmadı.
 - Yayında değil; yeni migration yayın onayı bekliyor.
+
+## 2026-12-16 — Birleştirme: cihaz sürümü (80ddbec) + bulut eklemeleri
+- Kullanıcı kararıyla cihazda geliştirilen "Faturalar ve masraflar" sürümü esas alındı; bulut sürümü ecbec76 (yayında değil) yerine geçti, migration'ları (expense_heads, employee_pay_split, 20261216090000_journal_document_no) bu dalda yok.
+- Eklenenler: PWA (manifest, ikonlar), kasa defterinde elden maaş kısmının transfer değil maaş sayılması (core sınıflandırma), elle girişte/masraf kartında/e-Fatura onayında fatura no ve irsaliye no (migration 20261217030000_journal_document_no), cari ekstresinde numaralar.
+- CSS: kasa defteri üst bantta tutarlar satır kırmıyor, e-Fatura dosya alanı tam satır, tablo düğmeleri tek satır.
+- Test: core 75/75, API 81/81 (24 dosya), API lint, web tsc/eslint/build, e2e 90/90 (masaüstü+mobil), görsel kontrol.

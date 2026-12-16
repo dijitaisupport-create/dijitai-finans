@@ -159,8 +159,8 @@ export class CounterpartiesController {
       if (!c) throw new NotFoundException({ message: 'Cari bulunamadı', code: 'NOT_FOUND' });
       const conds: Prisma.Sql[] = [scopeFilter(ctx.scope, 'l'), Prisma.sql`l."counterpartyId" = ${id}::uuid`, Prisma.sql`l.date <= ${asOf}::date`];
       if (q.businessId) conds.push(Prisma.sql`l."businessId" = ${q.businessId}::uuid`);
-      const rows = await tx.$queryRaw<{ journalId: string; date: Date; dueDate: Date | null; type: string; memo: string | null; kind: Side; businessId: string; amount: Prisma.Decimal; reversed: boolean; isReversal: boolean }[]>`
-        SELECT j.id AS "journalId", l.date, j."dueDate", j.type, j.memo, l.kind::text AS kind, l."businessId", l.amount,
+      const rows = await tx.$queryRaw<{ journalId: string; date: Date; dueDate: Date | null; type: string; memo: string | null; kind: Side; businessId: string; amount: Prisma.Decimal; reversed: boolean; isReversal: boolean; documentNo: string | null; waybillNo: string | null }[]>`
+        SELECT j.id AS "journalId", l.date, j."dueDate", j.type, j.memo, j."documentNo", j."waybillNo", l.kind::text AS kind, l."businessId", l.amount,
           (j."reversedById" IS NOT NULL) AS reversed, (j."reversalOfId" IS NOT NULL) AS "isReversal"
         FROM journal_line l JOIN journal j ON j."tenantId" = l."tenantId" AND j.id = l."journalId"
         WHERE ${Prisma.join(conds, ' AND ')}
@@ -169,7 +169,7 @@ export class CounterpartiesController {
       const statement = rows.map((r) => {
         const delta = r.kind === 'RECEIVABLE' ? r.amount : r.amount.neg();
         run[r.kind] = run[r.kind].plus(delta);
-        return { journalId: r.journalId, date: fmtDate(r.date), dueDate: fmtDate(r.dueDate), type: r.type, memo: r.memo, side: r.kind, businessId: r.businessId, increase: delta.gt(0) ? delta.toFixed(2) : null, decrease: delta.lt(0) ? delta.abs().toFixed(2) : null, balance: run[r.kind].toFixed(2), reversed: r.reversed, isReversal: r.isReversal };
+        return { journalId: r.journalId, date: fmtDate(r.date), dueDate: fmtDate(r.dueDate), type: r.type, memo: r.memo, documentNo: r.documentNo, waybillNo: r.waybillNo, side: r.kind, businessId: r.businessId, increase: delta.gt(0) ? delta.toFixed(2) : null, decrease: delta.lt(0) ? delta.abs().toFixed(2) : null, balance: run[r.kind].toFixed(2), reversed: r.reversed, isReversal: r.isReversal };
       });
       const lines = await openLines(tx, ctx, asOf, { counterpartyId: id, businessId: q.businessId });
       // Ay özeti: bu ay / geçen ay alınan (borç artışı = fatura, vadeli gider) ve ödenen (borç azalışı); satış tarafında da aynı
