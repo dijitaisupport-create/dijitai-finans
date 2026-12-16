@@ -213,6 +213,6 @@ Migration içeren her sürümden önce sunucuda root ile çalıştırılır; can
 - Geri dönüş: backup.env'den o PATH satırını ve yorumunu silmek (yedek: backup.env.bak-20261216T195504Z).
 
 ### 9.7 Paket 07 — finansal planlama (yayında değil)
-- Migration'lar (ekleyici): `20261221010000_partner_kinds` (LedgerKind'e EQUITY, PARTNER), `20261221030000_planning` (partner, journal.partnerId + tür denetimi, budget_line.branchId + ifade tekil dizini, cost_behavior, plan_scenario; RLS ve yedek okuma izni).
+- Migration'lar (ekleyici): `20261221010000_partner_kinds` (LedgerKind'e EQUITY, PARTNER), `20261221030000_planning` (partner, journal.partnerId + tür denetimi, şube bütçesi için ayrı `budget_branch_line` tablosu — `budget_line` şeması değişmez —, cost_behavior, plan_scenario; RLS ve yedek okuma izni).
 - `AI_PROVIDER_CLIENTS` (varsayılan kapalı): gerçek sağlayıcı istemcisini kaydeder. Canlıda açılmaz; açmak ayrı onay ister.
-- Geri dönüş: şema ekleyici; 5fbb530 yeni tabloları kullanmaz. EQUITY/PARTNER türlü satırlar eski sürümde tanınmayan hesap türü olur; ortak hareketi girildiyse geri dönüş öncesi değerlendirilmeli.
+- Geri dönüş: şema ekleyici; 5fbb530 yeni tabloları kullanmaz. Prova: 5fbb530 API testleri yeni şemada 145/145 geçti (ilk taslakta budget_line anahtarı değiştiği için eski sürümün bütçe kaydı 500 veriyordu; şube bütçesi ayrı tabloya alınarak giderildi). EQUITY/PARTNER türlü satırlar eski sürümde tanınmayan hesap türü olur; canlıda ortak hareketi girildiyse geri dönüş öncesi değerlendirilmeli.

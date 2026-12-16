@@ -25,11 +25,27 @@ CREATE INDEX journal_partner_idx ON "journal"("tenantId", "partnerId") WHERE "pa
 -- Ortak hareketi türleri ortaksız kaydedilemez
 ALTER TABLE "journal" ADD CONSTRAINT journal_partner_type CHECK ("type" NOT IN ('PARTNER_CAPITAL','PARTNER_DEPOSIT','PARTNER_WITHDRAWAL','PROFIT_DISTRIBUTION') OR "partnerId" IS NOT NULL OR "reversalOfId" IS NOT NULL);
 
--- Bütçe: şube boyutu (boş = işletme geneli). Eski benzersiz anahtar şubeyi içerecek biçimde yenilenir.
-ALTER TABLE "budget_line" ADD COLUMN "branchId" UUID;
-ALTER TABLE "budget_line" ADD CONSTRAINT budget_branch_fk FOREIGN KEY ("tenantId","branchId") REFERENCES "branch"("tenantId","id");
-DROP INDEX "budget_line_key";
-CREATE UNIQUE INDEX "budget_line_key" ON "budget_line"("tenantId", "businessId", COALESCE("branchId", '00000000-0000-0000-0000-000000000000'::uuid), "month", "kind", "category");
+-- Şube bütçesi: ayrı tablo. budget_line şeması ve benzersiz anahtarı değişmez (önceki sürüm aynı tabloyu sorunsuz kullanır).
+CREATE TABLE "budget_branch_line" (
+  "id" UUID NOT NULL DEFAULT gen_random_uuid(),
+  "tenantId" UUID NOT NULL,
+  "businessId" UUID NOT NULL,
+  "branchId" UUID NOT NULL,
+  "month" TEXT NOT NULL,
+  "kind" TEXT NOT NULL,
+  "category" TEXT NOT NULL DEFAULT '',
+  "amount" DECIMAL(18,2) NOT NULL,
+  "updatedById" UUID,
+  "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT "budget_branch_line_pkey" PRIMARY KEY ("id"),
+  CONSTRAINT budget_branch_business_fk FOREIGN KEY ("tenantId","businessId") REFERENCES "business"("tenantId","id"),
+  CONSTRAINT budget_branch_branch_fk FOREIGN KEY ("tenantId","branchId") REFERENCES "branch"("tenantId","id"),
+  CONSTRAINT budget_branch_amount CHECK ("amount" >= 0),
+  CONSTRAINT budget_branch_kind CHECK ("kind" IN ('REVENUE','OPEX','COGS'))
+);
+CREATE UNIQUE INDEX "budget_branch_line_key" ON "budget_branch_line"("tenantId", "businessId", "branchId", "month", "kind", "category");
+CREATE INDEX "budget_branch_line_tenantId_businessId_month_idx" ON "budget_branch_line"("tenantId", "businessId", "month");
+-- Bütçe satırı boşaltılınca silinir (bütçe finansal kayıt değildir)
 DO $$ BEGIN
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'finans_app') THEN GRANT DELETE ON "budget_line" TO finans_app; END IF;
 END $$;
@@ -64,10 +80,11 @@ CREATE TABLE "plan_scenario" (
 DO $$
 DECLARE t text;
 BEGIN
-  FOREACH t IN ARRAY ARRAY['partner','cost_behavior','plan_scenario'] LOOP
+  FOREACH t IN ARRAY ARRAY['partner','cost_behavior','plan_scenario','budget_branch_line'] LOOP
     EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', t);
     EXECUTE format('CREATE POLICY tenant_isolation ON %I USING ("tenantId" = finans_current_tenant()) WITH CHECK ("tenantId" = finans_current_tenant())', t);
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'finans_app') THEN EXECUTE format('GRANT SELECT, INSERT, UPDATE ON %I TO finans_app', t); END IF;
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'finans_backup') THEN EXECUTE format('GRANT SELECT ON %I TO finans_backup', t); END IF;
   END LOOP;
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'finans_app') THEN GRANT DELETE ON "budget_branch_line" TO finans_app; END IF;
 END $$;

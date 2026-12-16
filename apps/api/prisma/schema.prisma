@@ -880,8 +880,6 @@ model BudgetLine {
   id          String   @id @default(uuid()) @db.Uuid
   tenantId    String   @db.Uuid
   businessId  String   @db.Uuid
-  /// Boş: işletme geneli bütçe
-  branchId    String?  @db.Uuid
   month       String
   kind        String
   category    String   @default("")
@@ -889,9 +887,26 @@ model BudgetLine {
   updatedById String?  @db.Uuid
   updatedAt   DateTime @default(now())
 
-  /// Benzersizlik veritabanında (işletme, şube ya da boş, ay, tür, kalem) ifade dizinidir
-  @@index([tenantId, businessId, month])
+  @@unique([tenantId, businessId, month, kind, category], map: "budget_line_key")
   @@map("budget_line")
+}
+
+/// Şube bütçesi (Paket 07). İşletme bütçesinden ayrı tablodadır: budget_line şeması değişmez, önceki sürüme dönüş güvenlidir.
+model BudgetBranchLine {
+  id          String   @id @default(uuid()) @db.Uuid
+  tenantId    String   @db.Uuid
+  businessId  String   @db.Uuid
+  branchId    String   @db.Uuid
+  month       String
+  kind        String
+  category    String   @default("")
+  amount      Decimal  @db.Decimal(18, 2)
+  updatedById String?  @db.Uuid
+  updatedAt   DateTime @default(now())
+
+  @@unique([tenantId, businessId, branchId, month, kind, category], map: "budget_branch_line_key")
+  @@index([tenantId, businessId, month])
+  @@map("budget_branch_line")
 }
 
 /// Ortak gider dağıtım kuralı (yönetimsel görünüm, defter kaydı üretmez). Ay için geçerli olan, o aya kadarki en son kuraldır.

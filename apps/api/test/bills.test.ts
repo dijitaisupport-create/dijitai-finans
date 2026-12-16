@@ -2,6 +2,7 @@
  * Faturalar ve masraflar: gider başlıkları, ödenecekler (vade hatırlatma), fiyat farkı uyarısı,
  * irsaliye, cari ayrıntısı ve resmi/elden maaş — gerçek PostgreSQL + HTTP API, sentetik veri.
  */
+import * as core from '@dijitai-finans/core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { readFileSync } from 'node:fs';
@@ -22,7 +23,8 @@ type Agent = Awaited<ReturnType<typeof login>>;
 const acc = (t: T, businessId: string, kind: 'BANK' | 'CASH') => t.accounts.find((a) => a.businessId === businessId && a.kind === kind)!.id;
 const branchOf = (t: T, code: string) => t.branches.find((b) => b.code === code)!.id;
 const iso = (d: Date) => d.toISOString().slice(0, 10);
-const daysFromToday = (n: number) => iso(new Date(Date.now() + n * 86400000));
+// Sunucu takvim günü Europe/Istanbul'dur: UTC günüyle 00:00–03:00 TSİ arasında kayar
+const daysFromToday = (n: number) => iso(new Date(Date.parse(`${core.todayInTz()}T12:00:00Z`) + n * 86400000));
 
 const ELEC = readFileSync(join(__dirname, '../../../docs/ornek-dosyalar/e-fatura/gelen-elektrik-sentetik.xml'), 'utf8');
 /** Aynı tedarikçiden ikinci (sentetik) fatura: kWh birim fiyatı 2,50 → 3,10 (+%24), irsaliye referanslı */

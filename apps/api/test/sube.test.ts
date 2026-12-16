@@ -2,6 +2,7 @@
  * Paket 04: şube paneli, QR giriş, vardiya ve kasa devri, şube masrafı ve merkez onayı, personel masraf iadesi,
  * belge sınıflandırma/okuma, eksik ve mükerrer belge, şube performansı. Gerçek PostgreSQL + HTTP API, sentetik veri.
  */
+import * as core from '@dijitai-finans/core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import request from 'supertest';
@@ -253,7 +254,7 @@ describe('Şube masrafı, merkez onayı ve personel masraf iadesi', () => {
     expect((await y.post(`/api/sube-onaylari/${e4.body.id}/onayla`).send({})).status).toBe(200);
     expect(await opex()).toBe('780.00');
     const bank = t.accounts.find((x) => x.businessId === t.businesses.A && x.kind === 'BANK')!;
-    const pay = (amount: string, k = key()) => y.post(`/api/sube-onaylari/${e4.body.id}/iade-ode`).send({ accountId: bank.id, amount, date: (new Date().toISOString().slice(0, 10)), idempotencyKey: k });
+    const pay = (amount: string, k = key()) => y.post(`/api/sube-onaylari/${e4.body.id}/iade-ode`).send({ accountId: bank.id, amount, date: core.todayInTz(), idempotencyKey: k });
     const k5 = key();
     expect((await pay('100', k5)).body.remaining).toBe('150.00');
     expect((await pay('100', k5)).body.repeated).toBe(true); // tekrar: ikinci ödeme yok

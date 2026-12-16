@@ -156,9 +156,15 @@ export class BudgetController {
       if (!canSeeBusiness(ctx.scope, dto.businessId)) throw new DomainError('Kapsam dışı işletme', 'OUT_OF_SCOPE', 403);
       if (dto.fromMonth === dto.toMonth) throw new DomainError('Kaynak ve hedef ay aynı olamaz', 'SAME_MONTH');
       if (dto.branchId) await this.scope(tx, ctx, dto.businessId, dto.branchId);
-      const src = await tx.budgetLine.findMany({ where: { businessId: dto.businessId, branchId: dto.branchId ?? null, month: dto.fromMonth } });
+      const br = dto.branchId ?? null;
+      const src = br
+        ? await tx.budgetBranchLine.findMany({ where: { businessId: dto.businessId, branchId: br, month: dto.fromMonth } })
+        : await tx.budgetLine.findMany({ where: { businessId: dto.businessId, month: dto.fromMonth } });
       if (!src.length) throw new DomainError('Kaynak ayda bütçe yok', 'EMPTY_SOURCE');
-      const r = await tx.budgetLine.createMany({ data: src.map((s) => ({ tenantId: ctx.tenantId, businessId: dto.businessId, branchId: dto.branchId ?? null, month: dto.toMonth, kind: s.kind, category: s.category, amount: s.amount, updatedById: ctx.userId })), skipDuplicates: true });
+      const rows = src.map((s) => ({ tenantId: ctx.tenantId, businessId: dto.businessId, month: dto.toMonth, kind: s.kind, category: s.category, amount: s.amount, updatedById: ctx.userId }));
+      const r = br
+        ? await tx.budgetBranchLine.createMany({ data: rows.map((x) => ({ ...x, branchId: br })), skipDuplicates: true })
+        : await tx.budgetLine.createMany({ data: rows, skipDuplicates: true });
       await tx.auditLog.create({ data: { tenantId: ctx.tenantId, userId: ctx.userId, action: 'budget.copy', entity: 'budget', entityId: null, data: { ...dto, copied: r.count } } });
       return { copied: r.count, skipped: src.length - r.count };
     });
@@ -166,11 +172,20 @@ export class BudgetController {
 }
 
 async function setLine(tx: Tx, ctx: AuthContext, k: { businessId: string; branchId: string | null; month: string; kind: string; category: string }, amount: string | null) {
-  const where = { businessId: k.businessId, branchId: k.branchId, month: k.month, kind: k.kind, category: k.category };
-  if (amount === null) return (await tx.budgetLine.deleteMany({ where })).count;
-  const cur = await tx.budgetLine.findFirst({ where });
+  const base = { businessId: k.businessId, month: k.month, kind: k.kind, category: k.category };
+  if (k.branchId) {
+    // Şube bütçesi ayrı tabloda (işletme bütçe tablosunun şeması önceki sürümle uyumlu kalır)
+    const where = { ...base, branchId: k.branchId };
+    if (amount === null) return (await tx.budgetBranchLine.deleteMany({ where })).count;
+    const cur = await tx.budgetBranchLine.findFirst({ where });
+    if (cur) await tx.budgetBranchLine.update({ where: { id: cur.id }, data: { amount, updatedById: ctx.userId, updatedAt: new Date() } });
+    else await tx.budgetBranchLine.create({ data: { tenantId: ctx.tenantId, ...where, amount, updatedById: ctx.userId } });
+    return 1;
+  }
+  if (amount === null) return (await tx.budgetLine.deleteMany({ where: base })).count;
+  const cur = await tx.budgetLine.findFirst({ where: base });
   if (cur) await tx.budgetLine.update({ where: { id: cur.id }, data: { amount, updatedById: ctx.userId, updatedAt: new Date() } });
-  else await tx.budgetLine.create({ data: { tenantId: ctx.tenantId, ...where, amount, updatedById: ctx.userId } });
+  else await tx.budgetLine.create({ data: { tenantId: ctx.tenantId, ...base, amount, updatedById: ctx.userId } });
   return 1;
 }
 
@@ -185,7 +200,11 @@ export async function budgetCompare(tx: Tx, businessIds: string[], m: string, br
   const to = new Date(Date.UTC(y, mm, 0)).toISOString().slice(0, 10);
   const monthDays = mm ? Number(to.slice(8, 10)) : 30;
   const elapsed = m < today.slice(0, 7) ? monthDays : m === today.slice(0, 7) ? Number(today.slice(8, 10)) : 0;
-  const budget = businessIds.length ? await tx.budgetLine.findMany({ where: { businessId: { in: businessIds }, month: m, ...(branchId ? { branchId } : {}) } }) : [];
+  const budget: { kind: string; category: string; amount: core.Decimal }[] = !businessIds.length
+    ? []
+    : branchId
+      ? await tx.budgetBranchLine.findMany({ where: { businessId: { in: businessIds }, branchId, month: m } })
+      : [...(await tx.budgetLine.findMany({ where: { businessId: { in: businessIds }, month: m } })), ...(await tx.budgetBranchLine.findMany({ where: { businessId: { in: businessIds }, month: m } }))];
   const branchCond = branchId ? Prisma.sql`AND "branchId" = ${branchId}::uuid` : Prisma.empty;
   const actual = businessIds.length
     ? await tx.$queryRaw<{ kind: string; category: string | null; amount: core.Decimal }[]>`
