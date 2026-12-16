@@ -89,6 +89,8 @@
 .dj-filters .dj-field { min-width: 170px; flex: 1 1 170px; max-width: 260px; }
 .dj-filters > .dj-btn, .dj-filters > button, .dj-filters > .row { align-self: flex-end; }
 .dj-seg { display: inline-flex; border: 1px solid var(--dj-border-strong); border-radius: var(--dj-radius-sm); overflow: hidden; }
+.dj-seg-scroll { max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; padding-bottom: 2px; }
+.dj-seg-scroll .dj-seg button { white-space: nowrap; }
 .dj-seg button { font: inherit; font-size: var(--dj-text-sm); min-height: var(--dj-touch); padding: 0 var(--dj-space-3); border: 0; background: var(--dj-surface-1); color: var(--dj-text); cursor: pointer; }
 .dj-seg button + button { border-left: 1px solid var(--dj-border-strong); }
 .dj-seg button[aria-pressed='true'] { background: var(--dj-brand); color: var(--dj-on-brand); }

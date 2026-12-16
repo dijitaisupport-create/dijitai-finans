@@ -37,6 +37,7 @@ const NAV: { group: string; collapsible?: boolean; items: NavItem[] }[] = [
       { href: '/kasa-defteri/gunluk', label: 'Günlük kasa girişi' },
     ] },
     { href: '/hareketler', label: 'Gelir ve gider' },
+    { href: '/cariler', label: 'Cari hesaplar' },
     { href: '/borc-alacak', label: 'Borç ve alacak' },
     { href: '/krediler', label: 'Krediler' },
   ] },
@@ -63,7 +64,6 @@ const NAV: { group: string; collapsible?: boolean; items: NavItem[] }[] = [
   { group: 'Ayarlar', collapsible: true, items: [
     { href: '/kurulum', label: 'Kurulum rehberi' },
     { href: '/isletmeler', label: 'İşletme ve şubeler' },
-    { href: '/cariler', label: 'Cariler' },
     { href: '/gider-kalemleri', label: 'Gider kalemleri' },
     { href: '/aktarim', label: 'Veri aktarımı' },
     { href: '/kullanicilar', label: 'Kullanıcılar', adminOnly: true },

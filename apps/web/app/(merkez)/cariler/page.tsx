@@ -31,7 +31,7 @@ export default function CounterpartiesPage() {
   const rows = (list.data?.items ?? []).filter((c) => !q || trMatch(c.name, q));
   return (
     <>
-      <PageHeader title="Cariler" description="Müşteri ve tedarikçilerin borç/alacak bakiyeleri. Bakiyeler kapsamınızdaki işletmelerin kayıtlarından hesaplanır." actions={<Link className="dj-btn" data-variant="primary" href="/borc-alacak">Borç ve alacak özetini aç</Link>} />
+      <PageHeader title="Cari hesaplar" description="Müşteri ve tedarikçilerin borç/alacak bakiyeleri. Bakiyeler kapsamınızdaki işletmelerin kayıtlarından hesaplanır." actions={<Link className="dj-btn" data-variant="primary" href="/borc-alacak">Borç ve alacak özetini aç</Link>} />
       <ProcedureNote>
         <ul>
           <li>Vadeli satış, vadeli gider/maliyet, kira tahakkuku, tahsilat ve borç ödemesi kaydederken cariyi seçin. Bakiye ve yaşlandırma buradan izlenir.</li>

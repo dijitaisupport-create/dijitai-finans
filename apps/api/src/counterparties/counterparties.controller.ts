@@ -2,13 +2,14 @@ import { Body, Controller, Get, NotFoundException, Param, Post, Put, Query } fro
 import { z } from 'zod';
 import { addMonths, ageOpenItems, AgingResult, money, monthOf, openQueue, sumAging, todayInTz } from '@dijitai-finans/core';
 import { priceInfoFor } from '../einvoices/einvoices.controller';
+import { priceKey } from '@dijitai-finans/core/ubl';
 import { normalizeName } from '@dijitai-finans/core/import';
 import { Prisma } from '../generated/prisma/client';
 import { PrismaService, Tx } from '../common/prisma.service';
 import { DomainError } from '../common/errors';
 import { fmtDate, isoDate, uuid } from '../common/validate';
 import { Auth, CenterStaff } from '../auth/decorators';
-import { AuthContext, inScope, scopeFilter } from '../auth/context';
+import { AuthContext, hasPermission, inScope, scopeFilter } from '../auth/context';
 
 const scopeAllows = (ctx: AuthContext, businessId: string) => inScope(ctx.scope, businessId);
 
@@ -165,11 +166,13 @@ export class CounterpartiesController {
         FROM journal_line l JOIN journal j ON j."tenantId" = l."tenantId" AND j.id = l."journalId"
         WHERE ${Prisma.join(conds, ' AND ')}
         ORDER BY l.date, j."createdAt"`;
-      const run: Record<Side, Prisma.Decimal> = { RECEIVABLE: new Prisma.Decimal(0), PAYABLE: new Prisma.Decimal(0) };
+      // Yürüyen bakiye işletme ve taraf bazında ayrı tutulur: aynı carinin farklı işletmelerdeki bakiyeleri birbirine karışmaz
+      const run = new Map<string, Prisma.Decimal>();
       const statement = rows.map((r) => {
         const delta = r.kind === 'RECEIVABLE' ? r.amount : r.amount.neg();
-        run[r.kind] = run[r.kind].plus(delta);
-        return { journalId: r.journalId, date: fmtDate(r.date), dueDate: fmtDate(r.dueDate), type: r.type, memo: r.memo, documentNo: r.documentNo, waybillNo: r.waybillNo, side: r.kind, businessId: r.businessId, increase: delta.gt(0) ? delta.toFixed(2) : null, decrease: delta.lt(0) ? delta.abs().toFixed(2) : null, balance: run[r.kind].toFixed(2), reversed: r.reversed, isReversal: r.isReversal };
+        const rk = `${r.businessId}|${r.kind}`;
+        run.set(rk, (run.get(rk) ?? new Prisma.Decimal(0)).plus(delta));
+        return { journalId: r.journalId, date: fmtDate(r.date), dueDate: fmtDate(r.dueDate), type: r.type, memo: r.memo, documentNo: r.documentNo, waybillNo: r.waybillNo, side: r.kind, businessId: r.businessId, increase: delta.gt(0) ? delta.toFixed(2) : null, decrease: delta.lt(0) ? delta.abs().toFixed(2) : null, balance: run.get(rk)!.toFixed(2), reversed: r.reversed, isReversal: r.isReversal };
       });
       const lines = await openLines(tx, ctx, asOf, { counterpartyId: id, businessId: q.businessId });
       // Ay özeti: bu ay / geçen ay alınan (borç artışı = fatura, vadeli gider) ve ödenen (borç azalışı); satış tarafında da aynı
@@ -209,6 +212,80 @@ export class CounterpartiesController {
           priceAlert: prices.get(r.id)?.alert ?? false,
         };
       });
+      // İşletme bazında bakiye (kesin ayrı)
+      const bizIds = [...new Set(lines.map((l) => l.businessId))];
+      const byBusiness = bizIds.map((b) => {
+        const own = lines.filter((l) => l.businessId === b);
+        const pay = ageGrouped(own.filter((l) => l.kind === 'PAYABLE'), asOf);
+        const rec = ageGrouped(own.filter((l) => l.kind === 'RECEIVABLE'), asOf);
+        return { businessId: b, payable: pay.balance, payableOverdue: pay.overdue, receivable: rec.balance, receivableOverdue: rec.overdue };
+      });
+      // Elle girilen faturalar (fatura no ile; e-Faturadan gelen kayıtlar e-Fatura listesinde)
+      const eJournalIds = new Set(invRows.map((r) => r.journalId).filter(Boolean) as string[]);
+      const jConds: Prisma.Sql[] = [Prisma.sql`j."counterpartyId" = ${id}::uuid`, Prisma.sql`j."reversalOfId" IS NULL`, Prisma.sql`j.date <= ${asOf}::date`];
+      if (q.businessId) jConds.push(Prisma.sql`j."businessId" = ${q.businessId}::uuid`);
+      const docJournals = await tx.$queryRaw<{ id: string; businessId: string; date: Date; dueDate: Date | null; type: string; documentNo: string | null; waybillNo: string | null; memo: string | null; reversed: boolean; amount: Prisma.Decimal; category: string | null; paid: boolean; costLines: number }[]>`
+        SELECT j.id, j."businessId", j.date, j."dueDate", j.type, j."documentNo", j."waybillNo", j.memo, (j."reversedById" IS NOT NULL) AS reversed,
+          COALESCE(SUM(l.amount) FILTER (WHERE l.kind IN ('OPEX','COGS')), 0) AS amount,
+          MIN(l.category) FILTER (WHERE l.kind IN ('OPEX','COGS')) AS category,
+          bool_or(l.kind IN ('CASH','BANK')) AS paid,
+          (COUNT(*) FILTER (WHERE l.kind IN ('OPEX','COGS')))::int AS "costLines"
+        FROM journal j JOIN journal_line l ON l."tenantId" = j."tenantId" AND l."journalId" = j.id
+        WHERE ${Prisma.join(jConds, ' AND ')}
+        GROUP BY j.id ORDER BY j.date DESC, j."createdAt" DESC LIMIT 300`;
+      const visibleJ = docJournals.filter((j) => scopeAllows(ctx, j.businessId));
+      const manualInvoices = visibleJ
+        .filter((j) => !eJournalIds.has(j.id) && j.costLines > 0)
+        .map((j) => ({ journalId: j.id, businessId: j.businessId, date: fmtDate(j.date), dueDate: fmtDate(j.dueDate), type: j.type, documentNo: j.documentNo, waybillNo: j.waybillNo, category: j.category, amount: money(j.amount.toString()).toFixed(2), reversed: j.reversed, paid: j.paid }));
+      // Ödemeler ve tahsilatlar
+      const payments = statement
+        .filter((r) => (r.type === 'PAYMENT' || r.type === 'COLLECTION') && !r.isReversal)
+        .map((r) => ({ journalId: r.journalId, date: r.date, type: r.type, businessId: r.businessId, amount: r.decrease ?? r.increase ?? '0.00', memo: r.memo, reversed: r.reversed }))
+        .concat(manualInvoices.filter((m) => m.paid).map((m) => ({ journalId: m.journalId, date: m.date, type: m.type, businessId: m.businessId, amount: m.amount, memo: m.documentNo ? `Peşin ödenen fatura ${m.documentNo}` : 'Peşin ödenen alış', reversed: m.reversed })))
+        .sort((a, b) => (a.date! < b.date! ? 1 : -1));
+      // Alınan ürünler ve fiyat geçmişi (e-Fatura kalemlerinden; elle girişte kalem adı yoktur)
+      type Pt = { date: string; unitPrice: string | null; quantity: string | null; amount: string; invoiceId: string; number: string; businessId: string };
+      const prod = new Map<string, { name: string; unit: string | null; quantity: Prisma.Decimal | null; amount: Prisma.Decimal; invoices: number; points: Pt[] }>();
+      for (const r of visibleInv.filter((x) => x.direction === 'IN' && x.status !== 'IGNORED')) {
+        for (const l of ((r.lines as unknown as { name: string; quantity: string | null; unit: string | null; amount: string; unitPrice: string | null }[]) ?? [])) {
+          if (!l.name) continue;
+          const k = priceKey(l.name, l.unit);
+          const e = prod.get(k) ?? { name: l.name, unit: l.unit, quantity: new Prisma.Decimal(0), amount: new Prisma.Decimal(0), invoices: 0, points: [] };
+          e.amount = e.amount.plus(l.amount || '0');
+          if (e.quantity && l.quantity) e.quantity = e.quantity.plus(l.quantity);
+          else e.quantity = null;
+          e.invoices += 1;
+          e.points.push({ date: fmtDate(r.issueDate)!, unitPrice: l.unitPrice, quantity: l.quantity, amount: money(l.amount || '0').toFixed(2), invoiceId: r.id, number: r.number, businessId: r.businessId });
+          prod.set(k, e);
+        }
+      }
+      const products = [...prod.values()]
+        .map((p) => {
+          const pts = p.points.sort((a, b) => (a.date < b.date ? -1 : 1));
+          const priced = pts.filter((x) => x.unitPrice);
+          const last = priced[priced.length - 1] ?? null;
+          const prev = priced[priced.length - 2] ?? null;
+          const changePct = last && prev && Number(prev.unitPrice) !== 0 ? money(last.unitPrice!).minus(prev.unitPrice!).div(prev.unitPrice!).times(100).toDecimalPlaces(1).toFixed(1) : null;
+          return { name: p.name, unit: p.unit, quantity: p.quantity ? p.quantity.toFixed(3).replace(/\.?0+$/, '') : null, amount: p.amount.toFixed(2), invoices: p.invoices, lastDate: pts[pts.length - 1]?.date ?? null, lastUnitPrice: last?.unitPrice ? money(last.unitPrice).toFixed(2) : null, previousUnitPrice: prev?.unitPrice ? money(prev.unitPrice).toFixed(2) : null, changePct, history: pts.slice(-24).reverse() };
+        })
+        .sort((a, b) => Number(b.amount) - Number(a.amount));
+      // İrsaliyeler (e-Fatura ve elle giriş)
+      const waybills = [
+        ...visibleInv.filter((r) => r.waybillNo).map((r) => ({ waybillNo: r.waybillNo!, date: r.waybillDate ?? r.issueDate, businessId: r.businessId, invoiceNo: r.number, source: 'E_INVOICE' as const, ref: r.id })),
+        ...manualInvoices.filter((m) => m.waybillNo).map((m) => ({ waybillNo: m.waybillNo!, date: m.date, businessId: m.businessId, invoiceNo: m.documentNo, source: 'MANUAL' as const, ref: m.journalId })),
+      ].sort((a, b) => (a.date! < b.date! ? 1 : -1));
+      // Belgeler: yalnız belge izni olanlara
+      const canDocs = hasPermission(ctx, 'documents');
+      const documents = canDocs
+        ? (
+            await tx.document.findMany({
+              where: { removedAt: null, OR: [{ journalId: { in: [...new Set([...rows.map((r) => r.journalId), ...visibleJ.map((j) => j.id)])] } }, { eInvoiceId: { in: visibleInv.map((r) => r.id) } }] },
+              orderBy: { createdAt: 'desc' },
+              take: 200,
+              select: { id: true, kind: true, fileName: true, size: true, createdAt: true, journalId: true, eInvoiceId: true, businessId: true },
+            })
+          ).filter((d) => scopeAllows(ctx, d.businessId))
+        : null;
       return {
         id: c.id,
         name: c.name,
@@ -227,6 +304,12 @@ export class CounterpartiesController {
         },
         nextDue: { payable: nextDue('PAYABLE'), receivable: nextDue('RECEIVABLE') },
         invoices,
+        byBusiness,
+        manualInvoices,
+        payments,
+        products,
+        waybills,
+        documents,
       };
     });
   }
