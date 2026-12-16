@@ -28,7 +28,7 @@ export const ENTRY_TYPES = [
 ] as const;
 
 /** Alacak/borç satırı oluşturan türler: cari bağlanabilir */
-const CP_TYPES: string[] = ['CREDIT_SALE', 'EXPENSE_ACCRUED', 'COST_ACCRUED', 'PAYABLE_PAYMENT', 'RENT_ACCRUAL', 'COLLECTION'];
+const CP_TYPES: string[] = ['CREDIT_SALE', 'EXPENSE_ACCRUED', 'COST_ACCRUED', 'EXPENSE_PAID', 'COST_PAID', 'PAYABLE_PAYMENT', 'RENT_ACCRUAL', 'COLLECTION'];
 const DUE_TYPES: string[] = ['CREDIT_SALE', 'EXPENSE_ACCRUED', 'COST_ACCRUED', 'RENT_ACCRUAL'];
 
 const EntryDto = z

@@ -362,6 +362,7 @@ export class ExpensesController {
         memo: [c.name, dto.memo].filter(Boolean).join(' · ').slice(0, 300),
         allocation: (c.allocation as 'CENTER' | 'UNALLOCATED' | null) ?? undefined,
         counterpartyId: dto.mode === 'ACCRUED' ? c.counterpartyId : null,
+        partyId: c.counterpartyId,
         dueDate: dto.mode === 'ACCRUED' ? (dto.dueDate ?? maxDate(core.dueDateOf(c, dto.period), dto.date)) : null,
         recurringExpenseId: c.id,
         recurringPeriod: dto.period,

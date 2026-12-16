@@ -37,6 +37,8 @@ export interface PostMeta {
   /** Fatura ve irsaliye numarası (alış kayıtlarında) */
   documentNo?: string | null;
   waybillNo?: string | null;
+  /** Belgenin karşı tarafı (peşin alışta borç satırı olmasa da). Verilmezse counterpartyId */
+  partyId?: string | null;
   /** Kapsam kontrolünü sistem işlemleri için atla (ör. seed) */
   system?: boolean;
 }
@@ -104,6 +106,19 @@ export class LedgerService {
     if (meta.dueDate && meta.dueDate < draft.date) throw new DomainError('Vade tarihi kayıt tarihinden önce olamaz', 'DUE_DATE');
 
     const primaryBiz = draft.lines[0].businessId;
+    const partyId = meta.partyId ?? meta.counterpartyId ?? null;
+    if (partyId && !cpIds.includes(partyId) && !(await tx.counterparty.findUnique({ where: { id: partyId }, select: { id: true } }))) throw new DomainError('Cari bulunamadı', 'INVALID_REFERENCE');
+    const documentNo = meta.documentNo?.trim() || null;
+    if (documentNo && !meta.reversalOfId) {
+      // Aynı fatura ikinci kez gider olmasın (eşzamanlı girişte veritabanı benzersiz dizini de reddeder)
+      const dup = await tx.$queryRaw<{ id: string; date: Date }[]>`
+        SELECT id, date FROM journal
+        WHERE "businessId" = ${primaryBiz}::uuid AND "documentNo" IS NOT NULL AND upper(btrim("documentNo")) = upper(${documentNo})
+          AND "reversalOfId" IS NULL AND "reversedById" IS NULL
+          AND COALESCE("counterpartyId", '00000000-0000-0000-0000-000000000000'::uuid) = COALESCE(${partyId}::uuid, '00000000-0000-0000-0000-000000000000'::uuid)
+        LIMIT 1`;
+      if (dup.length) throw new DomainError(`${documentNo} numaralı fatura bu işletmede ${partyId ? 'bu cari için ' : ''}${fmtDate(dup[0].date)} tarihinde zaten kayıtlı. Aynı fatura ikinci kez gider olmaz; düzeltmek için önceki kaydı ters çevirin.`, 'DUPLICATE_DOCUMENT', 409, { journalId: dup[0].id });
+    }
     const j = await tx.journal.create({
       data: {
         tenantId: ctx.tenantId,
@@ -125,7 +140,8 @@ export class LedgerService {
         salaryPeriod: meta.employeeId ? (meta.salaryPeriod ?? null) : null,
         loanInstallmentId: meta.loanInstallmentId ?? null,
         invoiceless: meta.invoiceless ?? informal,
-        documentNo: meta.documentNo ?? null,
+        documentNo,
+        counterpartyId: partyId,
         waybillNo: meta.waybillNo ?? null,
         createdById: ctx.userId || null,
       },
@@ -186,7 +202,7 @@ export class LedgerService {
       rdate,
     );
     const allocation = (j.lines.find((l) => l.allocation)?.allocation as 'CENTER' | 'UNALLOCATED' | undefined) ?? 'CENTER';
-    const r = await this.post(tx, ctx, draft, { idempotencyKey: `reversal:${j.id}`, memo: `Ters kayıt: ${reason.trim()}`, allocation, transferId: j.transferId, reversalOfId: j.id, correctionReason: reason.trim(), invoiceless: j.invoiceless, documentNo: j.documentNo, waybillNo: j.waybillNo });
+    const r = await this.post(tx, ctx, draft, { idempotencyKey: `reversal:${j.id}`, memo: `Ters kayıt: ${reason.trim()}`, allocation, transferId: j.transferId, reversalOfId: j.id, correctionReason: reason.trim(), invoiceless: j.invoiceless, documentNo: j.documentNo, waybillNo: j.waybillNo, partyId: j.counterpartyId });
     await tx.journal.update({ where: { id: j.id }, data: { reversedById: r.id } });
     await tx.auditLog.create({ data: { tenantId: ctx.tenantId, userId: ctx.userId, action: 'journal.reverse', entity: 'journal', entityId: j.id, data: { reason: reason.trim(), reversalId: r.id } } });
     return { id: r.id };

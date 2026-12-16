@@ -26,7 +26,7 @@ const TYPES = [
 ] as const;
 
 
-const CP_TYPES = ['CREDIT_SALE', 'EXPENSE_ACCRUED', 'COST_ACCRUED', 'PAYABLE_PAYMENT', 'RENT_ACCRUAL', 'COLLECTION'];
+const CP_TYPES = ['CREDIT_SALE', 'EXPENSE_ACCRUED', 'COST_ACCRUED', 'EXPENSE_PAID', 'COST_PAID', 'PAYABLE_PAYMENT', 'RENT_ACCRUAL', 'COLLECTION'];
 const DUE_TYPES = ['CREDIT_SALE', 'EXPENSE_ACCRUED', 'COST_ACCRUED', 'RENT_ACCRUAL'];
 const RECEIVABLE_TYPES = ['CREDIT_SALE', 'RENT_ACCRUAL', 'COLLECTION'];
 const SALE_TYPES = ['CASH_SALE', 'CARD_SALE', 'CREDIT_SALE'];
@@ -181,7 +181,7 @@ function NewEntryForm() {
               </Field>
             ) : null}
             {CP_TYPES.includes(type) ? (
-              <Field label={cpSide === 'CUSTOMER' ? 'Cari (müşteri)' : 'Cari (tedarikçi)'} optional={type !== 'CREDIT_SALE'} error={fieldErr(submit.error, 'counterpartyId')} hint={cpOptions.length ? 'Borç/alacak cari bazında izlenir. Boş bırakılırsa “cari atanmamış” olarak ayrı görünür.' : 'Henüz uygun cari yok; Cariler sayfasından ekleyin.'}>
+              <Field label={cpSide === 'CUSTOMER' ? 'Cari (müşteri)' : 'Cari (tedarikçi)'} optional={type !== 'CREDIT_SALE'} error={fieldErr(submit.error, 'counterpartyId')} hint={cpOptions.length ? (type === 'EXPENSE_PAID' || type === 'COST_PAID' ? 'Peşin alış borç oluşturmaz; seçilirse cari kartında alım ve fatura geçmişinde görünür.' : 'Borç/alacak cari bazında izlenir. Boş bırakılırsa “cari atanmamış” olarak ayrı görünür.') : 'Henüz uygun cari yok; Cariler sayfasından ekleyin.'}>
                 {(id) => <SearchSelect id={id} label="Cari" value={counterpartyId} onChange={setCounterparty} placeholder="Cari seçin" options={cpOptions} />}
               </Field>
             ) : null}

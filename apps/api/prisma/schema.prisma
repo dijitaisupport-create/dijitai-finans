@@ -338,6 +338,8 @@ model Journal {
   invoiceless        Boolean       @default(false)
   documentNo         String?
   waybillNo          String?
+  /// Belgenin karşı tarafı (cari); peşin alışlarda da tutulur
+  counterpartyId     String?       @db.Uuid
   transferId         String?       @db.Uuid
   importRowId        String?       @db.Uuid
   leaseId            String?       @db.Uuid
