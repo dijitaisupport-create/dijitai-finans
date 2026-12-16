@@ -286,3 +286,7 @@ button.dj-info-drill:focus-visible { outline: 2px solid var(--dj-focus, var(--dj
 .dj-linklike { text-align: left; }
 .dj-info[data-blocks='2'] { grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); }
 @media (max-width: 1100px) { .dj-info[data-blocks='2'] { grid-template-columns: minmax(0, 1fr); } }
+.dj-pos-ask { display: flex; flex-direction: column; gap: 4px; margin-top: var(--dj-space-2); padding: var(--dj-space-2); border: 1px solid var(--dj-border); border-radius: var(--dj-radius-md); background: var(--dj-surface-2); font-size: var(--dj-text-sm); }
+.dj-pos-ask input { max-width: 200px; }
+.dj-pos-table td:first-child, .dj-pos-table th:first-child { min-width: 150px; }
+.dj-pos-table td:nth-child(2) { min-width: 120px; }

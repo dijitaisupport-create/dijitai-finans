@@ -241,7 +241,7 @@ export function parseCsv(text: string, headerRow?: number): { headers: string[];
   return t as { headers: string[]; records: Record<string, string>[]; rowNumbers: number[]; headerRow: number };
 }
 
-export type RowPostAs = 'COLLECTION' | 'SALE' | 'PAYABLE_PAYMENT' | 'EXPENSE' | 'SKIP';
+export type RowPostAs = 'COLLECTION' | 'SALE' | 'PAYABLE_PAYMENT' | 'EXPENSE' | 'POS_SETTLEMENT' | 'SKIP';
 export interface RowSuggestion {
   /** Önerilen tür; null ise genel ayar kullanılır, yalnız uyarı vardır */
   postAs: RowPostAs | null;

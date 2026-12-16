@@ -15,6 +15,8 @@ interface Settings {
   escalateDays: number;
   emailEnabled: boolean;
   pushEnabled: boolean;
+  posTolerance: number;
+  posUnknownMaxPct: number;
 }
 interface Data extends Settings {
   updatedAt: string | null;
@@ -28,7 +30,7 @@ export default function ControlSettingsPage() {
   const d = useApi<Data>('/kontrol-ayarlari');
   const [edit, setF] = useState<Settings | null>(null);
   const [saved, setSaved] = useState(false);
-  const f: Settings | null = edit ?? (d.data ? { unitPricePct: d.data.unitPricePct, totalPct: d.data.totalPct, estimatePct: d.data.estimatePct, minEffect: d.data.minEffect, digestHour: d.data.digestHour, reminderDays: d.data.reminderDays, escalateDays: d.data.escalateDays, emailEnabled: d.data.emailEnabled, pushEnabled: d.data.pushEnabled } : null);
+  const f: Settings | null = edit ?? (d.data ? { unitPricePct: d.data.unitPricePct, totalPct: d.data.totalPct, estimatePct: d.data.estimatePct, minEffect: d.data.minEffect, digestHour: d.data.digestHour, reminderDays: d.data.reminderDays, escalateDays: d.data.escalateDays, emailEnabled: d.data.emailEnabled, pushEnabled: d.data.pushEnabled, posTolerance: d.data.posTolerance, posUnknownMaxPct: d.data.posUnknownMaxPct } : null);
   const save = useSubmit(async (s: Settings) => {
     await api('/kontrol-ayarlari', { method: 'PUT', json: s });
     setSaved(true);
@@ -79,6 +81,16 @@ export default function ControlSettingsPage() {
             </Field>
             <Field label="Uyarı için en küçük fiyat farkı etkisi" hint={`Varsayılan ${def.minEffect} ₺`}>
               {(id) => <div className="dj-input-unit"><input id={id} type="number" min={0} step="1" value={f.minEffect} onChange={num('minEffect')} disabled={ro} required /><span aria-hidden>₺</span></div>}
+            </Field>
+          </div>
+        </Card>
+        <Card title="POS geçişi kontrolü" subtitle="Banka ekstresindeki POS girişleri bekleyen kart satışlarıyla eşleştirilir. Komisyon oranı her POS hesabında Banka ve kasa ekranından girilir.">
+          <div className="dj-form">
+            <Field label="Kabul edilen komisyon farkı" hint={`Beklenen net ile banka girişi arasındaki bu kadarlık fark uyarı üretmez. Varsayılan ${def.posTolerance} ₺`}>
+              {(id) => <div className="dj-input-unit"><input id={id} type="number" min={0} step="0.01" value={f.posTolerance} onChange={num('posTolerance')} disabled={ro} required /><span aria-hidden>₺</span></div>}
+            </Field>
+            <Field label="Oran bilinmezken en yüksek komisyon" hint={`Oranı girilmemiş POS için bundan yüksek kesinti POS geçişi olarak önerilmez. Varsayılan %${def.posUnknownMaxPct}`}>
+              {(id) => <div className="dj-input-unit"><input id={id} type="number" min={0.1} max={20} step="0.1" value={f.posUnknownMaxPct} onChange={num('posUnknownMaxPct')} disabled={ro} required /><span aria-hidden>%</span></div>}
             </Field>
           </div>
         </Card>

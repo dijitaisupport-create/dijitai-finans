@@ -282,6 +282,8 @@ model MoneyAccount {
   isAvailable Boolean          @default(true)
   /// Belgesiz (faturasız) nakit kasası: hareketleri varsayılan olarak faturasız girilir, defteri ayrı izin ister
   informal    Boolean          @default(false)
+  /// Bekleyen POS hesabının sözleşmedeki komisyon oranı (yüzde)
+  posCommissionRate Decimal?   @db.Decimal(6, 3)
   active      Boolean          @default(true)
   createdAt   DateTime         @default(now())
 
@@ -514,6 +516,8 @@ model ImportRow {
   postSource       String?
   /// postAs = TRANSFER ise karşı kasa/banka hesabı
   postAccountId    String?     @db.Uuid
+  /// postAs = POS_SETTLEMENT ise kapanan brüt POS tutarı
+  postGross        Decimal?    @db.Decimal(18, 2)
   batch            ImportBatch @relation(fields: [tenantId, batchId], references: [tenantId, id], onDelete: Cascade)
 
   @@index([tenantId, batchId])
@@ -880,6 +884,8 @@ model ControlSetting {
   escalateDays Int      @default(3)
   emailEnabled Boolean  @default(false)
   pushEnabled  Boolean  @default(false)
+  posTolerance Decimal  @default(1) @db.Decimal(18, 2)
+  posUnknownMaxPct Decimal @default(5) @db.Decimal(6, 2)
   updatedById  String?  @db.Uuid
   updatedAt    DateTime @default(now())
 

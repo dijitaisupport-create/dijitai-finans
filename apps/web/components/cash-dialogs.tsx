@@ -7,7 +7,7 @@ import { Alert, Button, Dialog, Field, MoneyInput, normalizeAmount, SelectOption
 import { useMeta } from '@/components/shell/meta';
 
 /** Kasa sayımı ve POS banka geçişi diyaloglarının ihtiyaç duyduğu hesap bilgisi. balance: bekleyen/anlık bakiye. */
-export interface DialogAcc { id: string; name: string; businessId: string; balance: string }
+export interface DialogAcc { id: string; name: string; businessId: string; balance: string; posCommissionRate?: string | null }
 
 /** Europe/Istanbul takvim günü (YYYY-AA-GG) */
 export const todayTr = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Istanbul', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
@@ -35,6 +35,13 @@ export function PosDialog({ acc, onClose, onDone, defaultDate }: { acc: DialogAc
         <Field label="Bankaya geçen net tutar">{(id) => <MoneyInput id={id} value={net} onChange={setNet} />}</Field>
         <Field label="Geçiş tarihi">{(id) => <input id={id} type="date" value={d} onChange={(e) => setD(e.target.value)} />}</Field>
         {g > 0 && n > 0 ? <Alert tone={n > g ? 'critical' : 'info'} title={n > g ? 'Banka girişi brüt tutarı aşamaz' : `Önerilen komisyon: ${tl((Math.round(g * 100) - Math.round(n * 100)) / 100)} (%${(((g - n) / g) * 100).toLocaleString('tr-TR', { maximumFractionDigits: 2 })})`} /> : null}
+        {g > 0 && n > 0 && n <= g && acc.posCommissionRate ? (() => {
+          const expected = Math.round(g * (100 - Number(acc.posCommissionRate)));
+          const diff = Math.round(n * 100) - expected;
+          return Math.abs(diff) > 100
+            ? <Alert tone="warning" title={`Sözleşme oranına (%${Number(acc.posCommissionRate).toLocaleString('tr-TR')}) göre beklenen net ${tl(expected / 100)}`}>Fark {tl(diff / 100)}. Bankanın kestiği komisyonu kontrol edin; kayıt yine de girilebilir.</Alert>
+            : <p className="muted" style={{ margin: 0 }}>Sözleşme oranıyla (%{Number(acc.posCommissionRate).toLocaleString('tr-TR')}) uyumlu.</p>;
+        })() : null}
         {s.error ? <Alert tone="critical" title="Kaydedilemedi">{s.error.message}</Alert> : null}
         <div className="row"><Button variant="primary" type="submit" busy={s.busy}>Geçişi kaydet</Button><Button type="button" onClick={onClose}>Vazgeç</Button></div>
       </form>
@@ -69,6 +76,25 @@ export function CountDialog({ acc, onClose, onDone, defaultDate }: { acc: Dialog
           <div className="row"><Button variant="primary" type="submit" busy={s.busy} disabled={!counted}>Sayımı kaydet</Button><Button type="button" onClick={onClose}>Vazgeç</Button></div>
         </form>
       )}
+    </Dialog>
+  );
+}
+
+/** Bekleyen POS hesabının sözleşmedeki komisyon oranı. Boş bırakılırsa oran bilinmiyor sayılır ve fark uyarısı üretilmez. */
+export function PosRateDialog({ acc, onClose, onDone }: { acc: DialogAcc; onClose: () => void; onDone: () => void }) {
+  const [rate, setRate] = useState(acc.posCommissionRate ? Number(acc.posCommissionRate).toLocaleString('tr-TR', { maximumFractionDigits: 3 }) : '');
+  const s = useSubmit(async () => {
+    await api(`/hesaplar/${acc.id}/pos-komisyon`, { method: 'PUT', json: { rate: rate.trim() ? rate.trim().replace(',', '.') : null } });
+    onDone();
+  });
+  return (
+    <Dialog open onClose={onClose} title={`POS komisyon oranı · ${acc.name}`}>
+      <form className="stack" onSubmit={(e: FormEvent) => { e.preventDefault(); void s.run(); }}>
+        <p style={{ margin: 0 }}>Bankayla yapılan üye işyeri sözleşmesindeki oranı girin. Banka ekstresi aktarılırken her POS geçişinde beklenen net hesaplanır; fark varsa Ay sonu › Kontrol ve mutabakat ekranında gösterilir.</p>
+        <Field label="Komisyon oranı (%)" optional hint="Örnek: 1,79. Bilmiyorsanız boş bırakın.">{(id) => <input id={id} inputMode="decimal" value={rate} onChange={(e) => setRate(e.target.value)} />}</Field>
+        {s.error ? <Alert tone="critical" title="Kaydedilemedi">{s.error.message}</Alert> : null}
+        <div className="row"><Button variant="primary" type="submit" busy={s.busy}>Oranı kaydet</Button><Button type="button" onClick={onClose}>Vazgeç</Button></div>
+      </form>
     </Dialog>
   );
 }

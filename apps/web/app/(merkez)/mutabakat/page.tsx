@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { useState } from 'react';
 import { api } from '@/lib/api';
 import { useApi, useSubmit } from '@/lib/hooks';
+import { PosReconciliation } from '@/components/pos-reconciliation';
 import { date, dateTime, REVIEW_LABEL } from '@/lib/format';
 import { Alert, Button, Card, Dialog, EmptyState, ErrorState, Field, Loading, Money, PageHeader, StatusBadge, ProcedureNote, useConfirm } from '@/components/ui';
 import { bizName, useMeta } from '@/components/shell/meta';
@@ -61,6 +62,7 @@ export default function ReconPage() {
             </ul>
           ) : <EmptyState title="Kontroller temiz" reason="Bekleyen eski POS, grup içi fark veya güncel olmayan kaynak yok." />) : <Loading />}
         </Card>
+        <PosReconciliation />
         <Card title={`İnceleme kuyruğu${q.data ? ` (${q.data.items.length})` : ''}`}>
           <ErrorState error={q.error ?? assign.error} onRetry={q.reload} />
           {q.data && !q.data.items.length ? <EmptyState title="Açık inceleme yok" reason="Yeni kasa farkı, transfer veya aktarım hatası oluştuğunda burada listelenir." /> : null}

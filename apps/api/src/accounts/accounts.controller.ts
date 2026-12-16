@@ -8,6 +8,7 @@ import { amount, fmtDate, isoDate, uuid } from '../common/validate';
 import { Auth, CenterStaff, RequirePermission, Roles } from '../auth/decorators';
 import { AuthContext, canSeeBusiness, canSeeInformal, inScope, scopeFilter } from '../auth/context';
 import { LedgerService } from '../ledger/ledger.service';
+import { controlSettings } from '../settings/control-settings.controller';
 
 const AccountDto = z.object({ businessId: uuid, branchId: uuid.nullable().optional(), name: z.string().trim().min(2).max(80), kind: z.enum(['CASH', 'BANK', 'POS_PENDING', 'BLOCKED']), ibanLast4: z.string().regex(/^\d{4}$/).optional() });
 const PosDto = z.object({ posAccountId: uuid, bankAccountId: uuid, gross: amount, net: amount, date: isoDate, idempotencyKey: z.string().min(8).max(100) });
@@ -15,6 +16,18 @@ const PosDto = z.object({ posAccountId: uuid, bankAccountId: uuid, gross: amount
 export async function accountBalance(tx: Tx, accountId: string, asOf: string): Promise<string> {
   const r = await tx.$queryRaw<{ b: string }[]>`SELECT COALESCE(SUM(amount),0)::text b FROM journal_line WHERE "moneyAccountId" = ${accountId}::uuid AND date <= ${asOf}::date`;
   return core.money(r[0].b).toFixed(2);
+}
+
+/** Bekleyen POS hesaplarının açık günleri (FIFO): satışlar gününe, banka geçişleri en eski günden düşülür */
+export async function posOpenDays(tx: Tx, accountIds: string[], asOf: string): Promise<Map<string, core.PosOpenDay[]>> {
+  const out = new Map<string, core.PosOpenDay[]>();
+  if (!accountIds.length) return out;
+  const rows = await tx.$queryRaw<{ a: string; date: Date; amount: string; settlement: boolean }[]>`
+    SELECT l."moneyAccountId" a, l.date, l.amount::text amount, (j.type = 'POS_SETTLEMENT') settlement
+    FROM journal_line l JOIN journal j ON j.id = l."journalId" AND j."tenantId" = l."tenantId"
+    WHERE l."moneyAccountId" = ANY(${accountIds}::uuid[]) AND l.date <= ${asOf}::date`;
+  for (const id of accountIds) out.set(id, core.openPosDays(rows.filter((r) => r.a === id).map((r) => ({ date: fmtDate(r.date)!, amount: r.amount, settlement: r.settlement }))));
+  return out;
 }
 
 /** Banka, kasa ve bekleyen POS hesapları */
@@ -30,8 +43,8 @@ export class AccountsController {
   list(@Auth() ctx: AuthContext, @Query('asOf') asOfRaw?: string) {
     const asOf = asOfRaw ? isoDate.parse(asOfRaw) : core.todayInTz();
     return this.db.tx(ctx, async (tx) => {
-      const rows = await tx.$queryRaw<{ id: string; name: string; kind: string; businessId: string; branchId: string | null; isAvailable: boolean; informal: boolean; currency: string; ibanLast4: string | null; balance: string; lastDate: Date | null; inflow: string; outflow: string }[]>`
-        SELECT a.id, a.name, a.kind::text, a."businessId", a."branchId", a."isAvailable", a.informal, a.currency, a."ibanLast4",
+      const rows = await tx.$queryRaw<{ id: string; name: string; kind: string; businessId: string; branchId: string | null; isAvailable: boolean; informal: boolean; currency: string; ibanLast4: string | null; posCommissionRate: string | null; balance: string; lastDate: Date | null; inflow: string; outflow: string }[]>`
+        SELECT a.id, a.name, a.kind::text, a."businessId", a."branchId", a."isAvailable", a.informal, a.currency, a."ibanLast4", a."posCommissionRate"::text AS "posCommissionRate",
           COALESCE(SUM(l.amount) FILTER (WHERE l.date <= ${asOf}::date), 0)::text AS balance,
           MAX(l.date) FILTER (WHERE l.date <= ${asOf}::date) AS "lastDate",
           COALESCE(SUM(l.amount) FILTER (WHERE l.amount > 0 AND date_trunc('month', l.date) = date_trunc('month', ${asOf}::date) AND l.date <= ${asOf}::date), 0)::text AS inflow,
@@ -89,6 +102,95 @@ export class AccountsController {
         WHERE a.kind = 'POS_PENDING' AND a.active AND ${scopeFilter(ctx.scope, 'a')}
         GROUP BY a.id ORDER BY a.name`;
       return rows.map((r) => ({ ...r, oldest: fmtDate(r.oldest) }));
+    });
+  }
+
+  /** Bekleyen POS hesabının sözleşmedeki komisyon oranı; null = bilinmiyor (fark uyarısı üretilmez) */
+  @CenterStaff()
+  @RequirePermission('approve')
+  @Put('hesaplar/:id/pos-komisyon')
+  setPosRate(@Auth() ctx: AuthContext, @Param('id') id: string, @Body() body: unknown) {
+    uuid.parse(id);
+    const dto = z.object({ rate: z.union([z.string(), z.number()]).transform((v) => String(v).trim().replace(',', '.')).refine((v) => /^\d{1,2}(\.\d{1,3})?$/.test(v) && Number(v) <= 20, 'Oran 0 ile 20 arasında, en çok 3 ondalık olmalı').nullable() }).strict().parse(body);
+    return this.db.tx(ctx, async (tx) => {
+      const a = await tx.moneyAccount.findUnique({ where: { id } });
+      if (!a || !inScope(ctx.scope, a.businessId, a.branchId)) throw new DomainError('Hesap bulunamadı', 'NOT_FOUND', 404);
+      if (a.kind !== 'POS_PENDING') throw new DomainError('Komisyon oranı yalnız bekleyen POS hesabına girilir', 'ACCOUNT_KIND');
+      await tx.moneyAccount.update({ where: { id }, data: { posCommissionRate: dto.rate } });
+      await tx.auditLog.create({ data: { tenantId: ctx.tenantId, userId: ctx.userId, action: 'money_account.pos_rate', entity: 'money_account', entityId: id, data: { before: a.posCommissionRate?.toString() ?? null, after: dto.rate } } });
+      return { id, rate: dto.rate };
+    });
+  }
+
+  /**
+   * POS mutabakatı: dönemdeki kart satışı (brüt), bankaya geçen brüt, komisyon, beklenen komisyon ve fark;
+   * bankaya geçmemiş (eksik tahsilat) günler. Oran tanımlı değilse fark hesaplanmaz.
+   */
+  @CenterStaff()
+  @Get('pos/mutabakat')
+  posReconciliation(@Auth() ctx: AuthContext, @Query() raw: unknown) {
+    const q = z.object({ from: isoDate.optional(), to: isoDate.optional(), businessId: uuid.optional(), today: isoDate.optional() }).strict().parse(raw);
+    const today = q.today ?? core.todayInTz();
+    const range = q.from && q.to ? { from: q.from, to: q.to } : core.monthToDateComparison(today).current;
+    if (range.from > range.to) throw new DomainError('Bitiş tarihi başlangıçtan önce olamaz', 'RANGE_INVALID');
+    return this.db.tx(ctx, async (tx) => {
+      const settings = await controlSettings(tx);
+      const accs = (await tx.moneyAccount.findMany({ where: { kind: 'POS_PENDING', active: true }, orderBy: { name: 'asc' } })).filter((a) => inScope(ctx.scope, a.businessId, a.branchId) && (!q.businessId || a.businessId === q.businessId));
+      const ids = accs.map((a) => a.id);
+      const open = await posOpenDays(tx, ids, today);
+      const sales = ids.length ? await tx.$queryRaw<{ a: string; gross: string; days: number }[]>`
+        SELECT l."moneyAccountId" a, COALESCE(SUM(l.amount),0)::text gross, COUNT(DISTINCT l.date)::int days
+        FROM journal_line l JOIN journal j ON j.id = l."journalId" AND j."tenantId" = l."tenantId"
+        WHERE l."moneyAccountId" = ANY(${ids}::uuid[]) AND j.type <> 'POS_SETTLEMENT' AND l.date BETWEEN ${range.from}::date AND ${range.to}::date GROUP BY 1` : [];
+      const st = ids.length ? await tx.$queryRaw<{ journalId: string; a: string; date: Date; gross: string; net: string | null; bank: string | null; reversed: boolean; reversal: boolean; importRowId: string | null }[]>`
+        SELECT j.id "journalId", l."moneyAccountId" a, l.date, (-l.amount)::text gross,
+          (SELECT SUM(b.amount)::text FROM journal_line b WHERE b."journalId" = j.id AND b."tenantId" = j."tenantId" AND b.kind = 'BANK') net,
+          (SELECT b."moneyAccountId"::text FROM journal_line b WHERE b."journalId" = j.id AND b."tenantId" = j."tenantId" AND b.kind = 'BANK' LIMIT 1) bank,
+          (j."reversedById" IS NOT NULL) reversed, (j."reversalOfId" IS NOT NULL) reversal, j."importRowId"
+        FROM journal_line l JOIN journal j ON j.id = l."journalId" AND j."tenantId" = l."tenantId"
+        WHERE l."moneyAccountId" = ANY(${ids}::uuid[]) AND j.type = 'POS_SETTLEMENT' AND l.date BETWEEN ${range.from}::date AND ${range.to}::date
+        ORDER BY l.date DESC` : [];
+      const names = new Map((await tx.moneyAccount.findMany({ select: { id: true, name: true } })).map((a) => [a.id, a.name]));
+      const lateDays = 2;
+      const accounts = accs.map((a) => {
+        const rate = a.posCommissionRate?.toString() ?? null;
+        const settlements = st
+          .filter((x) => x.a === a.id && !x.reversed && !x.reversal)
+          .map((x) => ({ journalId: x.journalId, date: fmtDate(x.date)!, bank: x.bank ? names.get(x.bank) ?? '—' : '—', fromImport: !!x.importRowId, ...core.checkPosSettlement({ gross: x.gross, net: x.net ?? '0', rate, tolerance: settings.posTolerance }) }));
+        const days = open.get(a.id) ?? [];
+        const late = days.filter((d) => core.daysBetween(d.date, today) > lateDays);
+        const sum = (xs: string[]) => core.sum(xs).toFixed(2);
+        const diffs = settlements.filter((x) => x.status === 'COMMISSION_DIFF');
+        return {
+          id: a.id,
+          name: a.name,
+          businessId: a.businessId,
+          branchId: a.branchId,
+          rate,
+          cardSales: core.money(sales.find((x) => x.a === a.id)?.gross ?? '0').toFixed(2),
+          settledGross: sum(settlements.map((x) => x.gross)),
+          settledNet: sum(settlements.map((x) => x.net)),
+          commission: sum(settlements.map((x) => x.commission)),
+          expectedCommission: rate === null ? null : sum(settlements.map((x) => core.money(x.gross).minus(x.expectedNet!).toFixed(2))),
+          commissionDifference: rate === null ? null : sum(settlements.map((x) => x.difference!)),
+          unexpected: diffs.length,
+          settlements,
+          pending: sum(days.map((d) => d.open)),
+          openDays: days,
+          /** Eksik tahsilat: satış günü üzerinden 2 günden fazla geçmiş, bankaya geçmemiş brüt */
+          missing: sum(late.map((d) => d.open)),
+          missingDays: late.map((d) => d.date),
+        };
+      });
+      const tot = (k: 'cardSales' | 'settledGross' | 'settledNet' | 'commission' | 'pending' | 'missing') => core.sum(accounts.map((a) => a[k])).toFixed(2);
+      return {
+        range,
+        today,
+        tolerance: settings.posTolerance.toFixed(2),
+        lateDays,
+        accounts,
+        totals: { cardSales: tot('cardSales'), settledGross: tot('settledGross'), settledNet: tot('settledNet'), commission: tot('commission'), pending: tot('pending'), missing: tot('missing'), unexpected: accounts.reduce((n, a) => n + a.unexpected, 0), rateMissing: accounts.filter((a) => a.rate === null).length },
+      };
     });
   }
 

@@ -11,6 +11,8 @@ import { dateOf, fmtDate, uuid } from '../common/validate';
 import { Auth, CenterStaff, RequirePermission } from '../auth/decorators';
 import { AuthContext, inScope } from '../auth/context';
 import { LedgerService } from '../ledger/ledger.service';
+import { accountBalance, posOpenDays } from '../accounts/accounts.controller';
+import { controlSettings } from '../settings/control-settings.controller';
 
 const MappingDto = z.object(Object.fromEntries(IMPORT_FIELDS.map((f) => [f, z.string().max(100).optional()])) as Record<(typeof IMPORT_FIELDS)[number], z.ZodOptional<z.ZodString>>);
 const CommitDto = z.object({
@@ -20,14 +22,17 @@ const CommitDto = z.object({
   activityId: uuid.optional(),
 });
 /** SKIP: satır aktarılmaz (ödeme masraf kartı, kira veya personel ekranından zaten girildi) */
-const POST_AS = ['COLLECTION', 'SALE', 'PAYABLE_PAYMENT', 'EXPENSE', 'TRANSFER', 'SKIP'] as const;
+/** POS_SETTLEMENT: banka girişi bekleyen POS'un bankaya geçişi (brüt kapanır, komisyon bir kez gider yazılır) */
+const POST_AS = ['COLLECTION', 'SALE', 'PAYABLE_PAYMENT', 'EXPENSE', 'TRANSFER', 'POS_SETTLEMENT', 'SKIP'] as const;
 const RowClassDto = z.object({
   rowIds: z.array(uuid).min(1).max(500),
   /** null: aktarımın genel ayarına dön */
   postAs: z.enum(POST_AS).nullable(),
   category: z.string().trim().min(2).max(60).optional(),
-  /** TRANSFER için karşı kasa/banka hesabı */
+  /** TRANSFER için karşı kasa/banka hesabı; POS_SETTLEMENT için bekleyen POS hesabı */
   accountId: uuid.optional(),
+  /** POS_SETTLEMENT: kapanan brüt POS tutarı (banka girişinden küçük olamaz) */
+  gross: z.union([z.string(), z.number()]).transform((v) => String(v).trim()).refine((v) => /^\d{1,15}(\.\d{1,2})?$/.test(v), 'Brüt tutar geçersiz').optional(),
 });
 const SOURCES = ['Banka ekstresi', 'Kasa defteri', 'Luca dışa aktarımı', 'Genresman dışa aktarımı', 'e-Fatura listesi', 'Diğer'] as const;
 
@@ -232,6 +237,31 @@ export class ImportsController {
       .map((t) => ({ ...t, date: fmtDate(t.date)!, amount: t.amount.toFixed(2), otherName: accNames.get(t.fromAccountId === batch.moneyAccountId ? t.toAccountId : t.fromAccountId) ?? 'diğer hesap' }));
     const cardCatIds = (await tx.recurringExpense.findMany({ where: { active: true, businessId: batch.businessId }, select: { categoryId: true } })).map((c) => c.categoryId);
     const cardCategories = cardCatIds.length ? (await tx.expenseCategory.findMany({ where: { id: { in: cardCatIds } }, select: { name: true } })).map((c) => c.name) : [];
+    // POS geçişi eşleştirmesi: yalnız banka ekstresinde, aynı işletmenin bekleyen POS hesaplarıyla; satırlar sırayla açık günleri tüketir
+    const bankAcc = await tx.moneyAccount.findUniqueOrThrow({ where: { id: batch.moneyAccountId } });
+    const posAccs = bankAcc.kind === 'BANK' ? await tx.moneyAccount.findMany({ where: { kind: 'POS_PENDING', active: true, businessId: batch.businessId } }) : [];
+    const rowDates = parsed.map((p) => p.date).filter(Boolean).sort() as string[];
+    const posOpen = posAccs.length && rowDates.length ? await posOpenDays(tx, posAccs.map((a) => a.id), rowDates[rowDates.length - 1]) : new Map<string, core.PosOpenDay[]>();
+    const settings = posAccs.length ? await controlSettings(tx) : null;
+    // Gün sonu ekranından elle girilmiş POS geçişleri: aynı banka hesabına, aynı net, 0–3 gün içinde → ikinci kez yazılmasın
+    const manualPos = posAccs.length && rowDates.length
+      ? (await tx.$queryRaw<{ date: Date; amount: string }[]>`
+          SELECT l.date, l.amount::text amount FROM journal_line l JOIN journal j ON j.id = l."journalId" AND j."tenantId" = l."tenantId"
+          WHERE l."moneyAccountId" = ${batch.moneyAccountId}::uuid AND j.type = 'POS_SETTLEMENT' AND j."importRowId" IS NULL AND j."reversedById" IS NULL AND j."reversalOfId" IS NULL
+            AND l.date BETWEEN (${rowDates[0]}::date - 3) AND ${rowDates[rowDates.length - 1]}::date`).map((x) => ({ date: fmtDate(x.date)!, amount: core.money(x.amount).toFixed(2), used: false }))
+      : [];
+    const posName = new Map(posAccs.map((a) => [a.id, a.name]));
+    const tl = (v: string) => `${Number(v).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} TL`;
+    const consume = (accountId: string, days: string[], gross: string) => {
+      let left = core.money(gross);
+      const list = posOpen.get(accountId) ?? [];
+      for (const d of list.filter((x) => days.includes(x.date))) {
+        const take = core.Decimal.min(left, d.open);
+        d.open = core.money(d.open).minus(take).toFixed(2);
+        left = left.minus(take);
+      }
+      posOpen.set(accountId, list.filter((d) => core.money(d.open).gt(0)));
+    };
     let valid = 0, errors = 0, dup = 0;
     for (let i = 0; i < batch.rows.length; i++) {
       const p = parsed[i];
@@ -251,7 +281,31 @@ export class ImportsController {
             // Bu hesaba aynı gün aynı tutarda kayıtlı transfer (ör. karşı hesabın ekstresinden) varsa ikinci kez yazmamak için "aktarma" önerilir
             const tr = status === 'VALID' && p.amount && p.date ? transfers.find((t) => t.date === p.date && t.amount === core.money(p.amount!).abs().toFixed(2) && (core.money(p.amount!).gt(0) ? t.toAccountId === batch.moneyAccountId : t.fromAccountId === batch.moneyAccountId)) : undefined;
             if (tr) sg = { postAs: 'SKIP', category: null, reason: `Bu tarihte bu hesapla ${tr.otherName} arasında aynı tutarda transfer zaten kayıtlı. Aynı işlemse aktarmayın; farklı bir işlemse türünü değiştirin.` };
-            return { postAs: sg?.postAs ?? null, postCategory: sg?.category ?? null, postAccountId: null, postReason: sg?.reason ?? null, postSource: sg ? 'SUGGESTED' : null };
+            let posAccountId: string | null = null;
+            let postGross: string | null = null;
+            const inflow = status === 'VALID' && p.amount && p.date && core.money(p.amount).gt(0);
+            if (!tr && inflow && posAccs.length && !counterpartyId) {
+              const amt = core.money(p.amount!).toFixed(2);
+              const man = manualPos.find((x) => !x.used && x.amount === amt && x.date <= p.date! && core.daysBetween(x.date, p.date!) <= 3);
+              if (man) {
+                man.used = true;
+                sg = { postAs: 'SKIP', category: null, reason: `${man.date.split('-').reverse().join('.')} tarihinde bu hesaba ${tl(amt)} POS geçişi elle kaydedilmiş. Aynı girişse aktarmayın; ikinci kez yazılırsa POS bakiyesi eksiye düşer.` };
+              } else {
+                const m = core.matchPosSettlement({ net: amt, date: p.date!, accounts: posAccs.map((a) => ({ id: a.id, name: a.name, rate: a.posCommissionRate?.toString() ?? null })), open: posOpen, tolerance: settings!.posTolerance, unknownMaxPct: settings!.posUnknownMaxPct });
+                if (m) {
+                  consume(m.accountId, m.days, m.gross);
+                  posAccountId = m.accountId;
+                  postGross = m.gross;
+                  const days = m.days.map((d) => d.split('-').reverse().slice(0, 2).join('.')).join(', ');
+                  const head = `${posName.get(m.accountId)}: ${days} kart satışı brüt ${tl(m.gross)}, banka girişi ${tl(m.net)}, komisyon ${tl(m.commission)} (%${Number(m.actualRate).toLocaleString('tr-TR')}).`;
+                  const tail = m.status === 'MATCH' ? ` Sözleşme oranıyla (%${Number(m.expectedRate).toLocaleString('tr-TR')}) uyumlu.`
+                    : m.status === 'COMMISSION_DIFF' ? ` Beklenen net ${tl(m.expectedNet!)}; fark ${tl(m.difference!)}. Bankayla kontrol edin.`
+                    : ' Komisyon oranı tanımlı değil; Banka ve kasa ekranından oran girilirse fark kontrol edilir.';
+                  sg = { postAs: 'POS_SETTLEMENT', category: null, reason: `POS geçişi olarak eşleşti. ${head}${tail}` };
+                }
+              }
+            }
+            return { postAs: sg?.postAs ?? null, postCategory: sg?.category ?? null, postAccountId: posAccountId, postGross, postReason: sg?.reason ?? null, postSource: sg ? 'SUGGESTED' : null };
           })()),
         },
       });
@@ -289,7 +343,7 @@ export class ImportsController {
           const matched = await tx.importRow.count({ where: { batchId: id, counterpartyId: { not: null } } });
           return { named, matched, unmatched: named - matched };
         })(),
-        rows: rows.map((r) => ({ id: r.id, rowNumber: r.rowNumber, date: fmtDate(r.date), amount: r.amount?.toFixed(2) ?? null, description: r.description, reference: r.reference, category: r.category, counterpartyName: r.counterpartyName, counterpartyMatched: !!r.counterpartyId, status: r.status, errors: r.errors, journalId: r.journalId, postAs: r.postAs, postCategory: r.postCategory, postAccountId: r.postAccountId, postReason: r.postReason, postSource: r.postSource, transferExists: transferExists.has(r.id) })),
+        rows: rows.map((r) => ({ id: r.id, rowNumber: r.rowNumber, date: fmtDate(r.date), amount: r.amount?.toFixed(2) ?? null, description: r.description, reference: r.reference, category: r.category, counterpartyName: r.counterpartyName, counterpartyMatched: !!r.counterpartyId, status: r.status, errors: r.errors, journalId: r.journalId, postAs: r.postAs, postCategory: r.postCategory, postAccountId: r.postAccountId, postGross: r.postGross?.toFixed(2) ?? null, postReason: r.postReason, postSource: r.postSource, transferExists: transferExists.has(r.id) })),
         categories: (await tx.expenseCategory.findMany({ where: { active: true, kind: 'OPEX' }, orderBy: { name: 'asc' }, select: { name: true } })).map((c) => c.name),
         mappingHistory: audit.filter((a) => a.action === 'import.mapping').map((a) => ({ at: a.createdAt, mapping: a.data })),
       };
@@ -346,6 +400,19 @@ export class ImportsController {
         if (own!.currency !== other.currency) throw new DomainError('Farklı para birimleri arasında doğrulanmış kur olmadan transfer yapılamaz', 'CURRENCY');
         accountId = other.id;
       }
+      let gross: string | null = null;
+      if (dto.postAs === 'POS_SETTLEMENT') {
+        if (!dto.accountId || !dto.gross) throw new DomainError('POS geçişi için bekleyen POS hesabını ve kapanan brüt tutarı girin', 'POS_REQUIRED');
+        const [own, posAcc] = await Promise.all([tx.moneyAccount.findUnique({ where: { id: b.moneyAccountId } }), tx.moneyAccount.findUnique({ where: { id: dto.accountId } })]);
+        if (own?.kind !== 'BANK') throw new DomainError('POS geçişi yalnız banka ekstresinden aktarılır', 'ACCOUNT_KIND');
+        if (!posAcc || posAcc.kind !== 'POS_PENDING') throw new DomainError('Bekleyen POS hesabı seçin', 'ACCOUNT_KIND');
+        if (posAcc.businessId !== own.businessId) throw new DomainError('POS ve banka hesabı aynı işletmeye ait olmalı', 'ACCOUNT_BUSINESS');
+        if (!inScope(ctx.scope, posAcc.businessId, posAcc.branchId)) throw new DomainError(`${posAcc.name} hesabı kapsamınız dışında`, 'OUT_OF_SCOPE', 403);
+        for (const r of rows) if (core.money(dto.gross).lt(r.amount!.toString())) throw new DomainError(`${r.rowNumber}. satır: banka girişi brüt POS tutarından büyük olamaz`, 'POS_GROSS');
+        if (rows.length !== 1) throw new DomainError('POS geçişi satır satır seçilir (her satırın brüt tutarı farklıdır)', 'POS_ONE_ROW');
+        accountId = posAcc.id;
+        gross = core.money(dto.gross).toFixed(2);
+      }
       if (dto.postAs === 'EXPENSE') {
         if (!dto.category) throw new DomainError('Gider için kalem seçin', 'CATEGORY_REQUIRED');
         const c = await tx.expenseCategory.findFirst({ where: { active: true, kind: 'OPEX', name: dto.category } });
@@ -355,12 +422,12 @@ export class ImportsController {
       for (const r of rows) {
         if (r.status !== 'VALID') throw new DomainError(`${r.rowNumber}. satır aktarılabilir değil (hatalı veya mükerrer)`, 'ROW_STATUS');
         const inflow = core.money(r.amount!.toString()).gt(0);
-        if (dto.postAs && dto.postAs !== 'SKIP' && dto.postAs !== 'TRANSFER' && inflow !== (dto.postAs === 'COLLECTION' || dto.postAs === 'SALE')) {
+        if (dto.postAs && dto.postAs !== 'SKIP' && dto.postAs !== 'TRANSFER' && inflow !== (dto.postAs === 'COLLECTION' || dto.postAs === 'SALE' || dto.postAs === 'POS_SETTLEMENT')) {
           throw new DomainError(`${r.rowNumber}. satır ${inflow ? 'giriş' : 'çıkış'}; ${inflow ? 'tahsilat veya satış' : 'borç ödemesi veya gider'} seçilebilir`, 'DIRECTION');
         }
       }
-      await tx.importRow.updateMany({ where: { id: { in: dto.rowIds } }, data: { postAs: dto.postAs, postCategory: category, postAccountId: accountId, postReason: null, postSource: 'USER' } });
-      await tx.auditLog.create({ data: { tenantId: ctx.tenantId, userId: ctx.userId, action: 'import.classify', entity: 'import_batch', entityId: id, data: { rows: dto.rowIds.length, postAs: dto.postAs, category, accountId } } });
+      await tx.importRow.updateMany({ where: { id: { in: dto.rowIds } }, data: { postAs: dto.postAs, postCategory: category, postAccountId: accountId, postGross: gross, postReason: null, postSource: 'USER' } });
+      await tx.auditLog.create({ data: { tenantId: ctx.tenantId, userId: ctx.userId, action: 'import.classify', entity: 'import_batch', entityId: id, data: { rows: dto.rowIds.length, postAs: dto.postAs, category, accountId, gross } } });
       return { updated: rows.length };
     });
   }
@@ -426,6 +493,20 @@ export class ImportsController {
               : core.internalTransfer({ businessId: from.businessId, date, from: fromRef, to: toRef, amount: amt.abs(), branchId: from.branchId, toBranchId: to.branchId });
             const j = await this.ledger.post(tx, ctx, draft, { idempotencyKey: `import:${acc.id}:${r.fingerprint}`, memo: [r.reference, r.description].filter(Boolean).join(' · ').slice(0, 300), importRowId: r.id, transferId: t.id });
             if (interco) await tx.reviewItem.create({ data: { tenantId: ctx.tenantId, businessId: from.businessId, kind: 'INTERCO_UNVERIFIED', title: 'İşletmeler arası transfer doğrulanmadı: ekstreden aktarıldı', amount: amt.abs().toFixed(2), refType: 'transfer', refId: t.id } });
+            await tx.importedFingerprint.create({ data: { tenantId: ctx.tenantId, moneyAccountId: acc.id, fingerprint: r.fingerprint, journalId: j.id } });
+            await tx.importRow.update({ where: { id: r.id }, data: { status: 'POSTED', journalId: j.id } });
+            posted++;
+            if (!maxDate || date > maxDate) maxDate = date;
+            continue;
+          }
+          if (kind === 'POS_SETTLEMENT') {
+            const date = fmtDate(r.date)!;
+            if (acc.kind !== 'BANK' || !r.postAccountId || !r.postGross) throw new DomainError(`${r.rowNumber}. satır: POS geçişi için POS hesabı ve brüt tutar eksik`, 'POS_REQUIRED');
+            const posAcc = await tx.moneyAccount.findUniqueOrThrow({ where: { id: r.postAccountId } });
+            const pending = await accountBalance(tx, posAcc.id, date);
+            if (core.money(r.postGross.toString()).gt(pending)) throw new DomainError(`${r.rowNumber}. satır: kapanacak brüt ${r.postGross.toFixed(2)}, ${posAcc.name} hesabında ${date} itibarıyla bekleyen ${pending}. Önce kart satışlarını girin veya brüt tutarı düzeltin.`, 'POS_EXCEEDS_PENDING');
+            const draft = core.posSettlement({ businessId: posAcc.businessId, branchId: posAcc.branchId, date, posKey: posAcc.id, bankKey: acc.id, gross: r.postGross.toString(), net: r.amount!.toString() });
+            const j = await this.ledger.post(tx, ctx, draft, { idempotencyKey: `import:${acc.id}:${r.fingerprint}`, memo: [r.reference, r.description].filter(Boolean).join(' · ').slice(0, 300), importRowId: r.id });
             await tx.importedFingerprint.create({ data: { tenantId: ctx.tenantId, moneyAccountId: acc.id, fingerprint: r.fingerprint, journalId: j.id } });
             await tx.importRow.update({ where: { id: r.id }, data: { status: 'POSTED', journalId: j.id } });
             posted++;
