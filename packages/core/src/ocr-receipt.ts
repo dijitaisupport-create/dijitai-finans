@@ -70,7 +70,6 @@ const KNOWN_VAT = new Set([0, 1, 8, 10, 18, 20]);
 
 /** Satır sonundaki iki ondalıklı tutar: 1.234,56 / 1234,56 / 1234.56; önünde * veya - olabilir */
 const AMOUNT_END = /(-)?\s*\*?\s*(-)?\s*(\d{1,3}(?:\.\d{3})+,\d{2}|\d+,\d{2}|\d+\.\d{2})\s*(?:TL|₺)?\s*$/;
-const AMOUNT_ANY = /\*?\s*(\d{1,3}(?:\.\d{3})+,\d{2}|\d+,\d{2}|\d+\.\d{2})/g;
 
 function toDec(s: string): Decimal {
   return new Decimal(s.includes(',') ? s.replace(/\./g, '').replace(',', '.') : s);

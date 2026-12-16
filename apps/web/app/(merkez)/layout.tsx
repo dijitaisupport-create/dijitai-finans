@@ -1,7 +1,7 @@
 'use client';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api } from '@/lib/api';
 import { useApi, type Me } from '@/lib/hooks';
 import { ROLE_LABEL } from '@/lib/format';
@@ -130,6 +130,16 @@ export default function CenterLayout({ children }: { children: React.ReactNode }
   const me = useApi<Me>('/auth/ben');
   const center = me.data ? me.data.user.role === 'CENTER_ADMIN' || me.data.user.role === 'FINANCE_STAFF' : false;
   const meta = useApi<Meta>(center ? '/meta' : null);
+  // Dar ekranda sekme şeridi kayar: seçili sekme görünür alana getirilir (sayfa kaydırılmaz)
+  const tabsRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const nav = tabsRef.current;
+    const a = nav?.querySelector<HTMLElement>('[aria-current="page"]');
+    if (!nav || !a) return;
+    const n = nav.getBoundingClientRect();
+    const r = a.getBoundingClientRect();
+    if (r.right > n.right || r.left < n.left) nav.scrollLeft += r.left - n.left - 12;
+  }, [path, meta.data]);
   useEffect(() => {
     // Patron özete, şube personeli şube paneline: merkez ekranları yalnız merkez ekibi içindir
     if (me.data && !center) window.location.replace(me.data.home);
@@ -194,7 +204,7 @@ export default function CenterLayout({ children }: { children: React.ReactNode }
         </nav>
         <main className="main" id="icerik">
           {section ? (
-            <nav className="dj-tabs" aria-label={`${section.label} bölümleri`}>
+            <nav className="dj-tabs" ref={tabsRef} aria-label={`${section.label} bölümleri`}>
               {section.tabs!.filter((t) => (!t.adminOnly || isAdmin) && (!t.perm || meta.data!.permissions.includes(t.perm))).map((t) => (
                 <Link key={t.href} href={t.href} aria-current={tabActive(path, t.href, section.tabs!) ? 'page' : undefined}>{t.label}</Link>
               ))}

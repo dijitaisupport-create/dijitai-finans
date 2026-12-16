@@ -193,7 +193,7 @@ Migration içeren her sürümden önce sunucuda root ile çalıştırılır; can
 - Yeni ortam değişkenleri isteğe bağlı: OCR_CONCURRENCY, OCR_TIMEOUT_MS, OCR_MAX_RSS_MB, OCR_MIN_FREE_MB, OCR_MAX_PIXELS (deploy/env/api.env.example). OCR_ENABLED=off kalır.
 - Geri dönüş (6fc1bc2): şema ekleyici olduğu için kod geri alınabilir. Önce onay bekleyen gün sonu satışları ve teslim alınmamış nakit gönderimleri sonuçlandırılmalı (eski sürüm bunları göstermez; bekletilen kasa sayımları kaydedilmez).
 
-### 9.5 Paket 06 — yedek güvencesi ve sistem izleme (yayında değil)
+### 9.5 Paket 06 — yedek güvencesi ve sistem izleme (2026-12-16 yayında)
 - `backup.sh`: sunucu dışı kopya `OFFSITE_ATTEMPTS` (varsayılan 4) kez, artan bekleme ile (0/30/90/270 sn, `RETRY_BASE_SEC`) denenir. Her denemeden sonra dosya ve `.sha256` karşı taraftan indirilerek bayt bayt karşılaştırılır (`rclone check --one-way --download`). Sonuç `OPS_STATUS_DIR/backup.json` ve `backup-history.jsonl` (son 90) dosyalarına yazılır. Sunucu dışı kopya doğrulanamazsa iş başarısız sayılır, HEALTHCHECK_URL/fail çağrılır.
 - `restore-test.sh`: varsayılan kaynak artık sunucu dışındaki son yedek (`RESTORE_SOURCE=offsite`). İndirilen dosyanın sha256 özeti, şifre çözme, geçici veritabanına açma ve denge/çakışma kontrolleri yapılır; sonuç `restore-test.json`. Zamanlayıcı günlük 04:30.
 - `resource-sample.sh` (salt okunur, 5 dakikada bir): işlemci, yük, bellek, takas, disk ve yalnız bu ürünün hizmetleri (api, web, postgresql@16-main, nginx). Holy Cup veya başka uygulamaların ayrıntısı toplanmaz; hiçbir ayar değişmez. `resources.jsonl` son 8640 satır (30 gün).
@@ -202,8 +202,17 @@ Migration içeren her sürümden önce sunucuda root ile çalıştırılır; can
 - İlk deneme 501 hatası incelemesi: `docs/YEDEKLEME-INCELEME.md`.
 - Migration: `20261220010000_ops_uat` (ekleyici: bildirim türü SYSTEM, `uat_run`, `uat_step_result`).
 
-### 9.6 Paket 06 — Dijitai AI (yayında değil)
+### 9.6 Paket 06 — Dijitai AI (2026-12-16 yayında)
 - Migration `20261220030000_dijitai_ai` (ekleyici: ai_setting, ai_finding, ai_finding_event, ai_analysis_run, ai_question, ai_usage, ai_error, ai_cache; RLS ve finans_backup okuma izni).
 - `AI_SCHEDULE` (varsayılan `on`): günlük özet saatinde denetçiler bir kez çalışır. Kapatmak için `AI_SCHEDULE=off`.
 - Harici yapay zekâ çağrısı varsayılan kapalıdır ve bu sürümde gerçek sağlayıcı istemcisi yoktur; sunucudan dışarı istek çıkmaz. Anahtar girilirse SECRETS_KEY ile şifrelenir (SECRETS_KEY değiştirilmez).
 - Geri dönüş: şema ekleyici; 766a816 bu tabloları kullanmaz.
+
+### 9.6.1 Yedek rclone sürümü (2026-12-16)
+- Sistem rclone'u (1.60.1) R2'de yüklemeden sonra `HEAD ?versionId=` isteğine 501 alıyordu. Resmî rclone v1.76.1 SHA256SUMS ile doğrulanıp `/opt/rclone-v1.76.1/rclone` olarak kuruldu; yalnız `/etc/dijitai-finans/backup.env` sonundaki `PATH=/opt/rclone-v1.76.1:...` satırıyla finans yedek, geri yükleme ve kaynak birimleri kullanır. `/usr/bin/rclone` değişmedi.
+- Geri dönüş: backup.env'den o PATH satırını ve yorumunu silmek (yedek: backup.env.bak-20261216T195504Z).
+
+### 9.7 Paket 07 — finansal planlama (yayında değil)
+- Migration'lar (ekleyici): `20261221010000_partner_kinds` (LedgerKind'e EQUITY, PARTNER), `20261221030000_planning` (partner, journal.partnerId + tür denetimi, budget_line.branchId + ifade tekil dizini, cost_behavior, plan_scenario; RLS ve yedek okuma izni).
+- `AI_PROVIDER_CLIENTS` (varsayılan kapalı): gerçek sağlayıcı istemcisini kaydeder. Canlıda açılmaz; açmak ayrı onay ister.
+- Geri dönüş: şema ekleyici; 5fbb530 yeni tabloları kullanmaz. EQUITY/PARTNER türlü satırlar eski sürümde tanınmayan hesap türü olur; ortak hareketi girildiyse geri dönüş öncesi değerlendirilmeli.

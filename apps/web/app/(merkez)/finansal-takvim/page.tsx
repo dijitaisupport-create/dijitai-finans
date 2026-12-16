@@ -1,7 +1,7 @@
 'use client';
 import { useState } from 'react';
 import { useApi } from '@/lib/hooks';
-import { date, monthName } from '@/lib/format';
+import { CAL_TYPE, date, monthName } from '@/lib/format';
 import { Alert, Card, EmptyState, ErrorState, Field, Loading, Money, PageHeader, ProcedureNote, Segmented, SelectOptions, StatusBadge } from '@/components/ui';
 import { useMeta } from '@/components/shell/meta';
 import { PlanStatusCard } from '@/components/plan/status';
@@ -14,10 +14,6 @@ interface Calendar {
   overdue: { count: number; inflow: string; outflow: string }; salaryIncluded: boolean; gaps: string[];
 }
 
-export const CAL_TYPE: Record<string, string> = {
-  SALARY: 'Maaş', RENT_EXPENSE: 'Kira (ödenen)', SGK: 'SGK', TAX: 'Vergi', SUPPLIER: 'Tedarikçi', LOAN: 'Kredi', CREDIT_CARD: 'Kredi kartı', POS: 'POS geçişi',
-  RENT_INCOME: 'Kira geliri', COLLECTION: 'Tahsilat', OTHER_EXPENSE: 'Diğer ödeme', PEOPLE_TAX: 'Personel, SGK ve vergi',
-};
 const VIEW_LABEL: Record<View, string> = { day: 'Gün', week: 'Hafta', month: 'Ay' };
 
 export default function FinancialCalendarPage() {
@@ -25,7 +21,8 @@ export default function FinancialCalendarPage() {
   const [businessId, setBusiness] = useState('');
   const [view, setView] = useState<View>('day');
   const cal = useApi<Calendar>(`/planlama/takvim?view=${view}${businessId ? `&businessId=${businessId}` : ''}`);
-  const label = (p: Period) => (view === 'day' ? date(p.from) : view === 'week' ? `${date(p.from)} – ${date(p.to)}` : monthName(p.key));
+  // Etiket, verinin kendi görünümüne göre: yeni görünüm yüklenirken eski satırlar yanlış biçimlenmez
+  const label = (p: Period, v: View) => (v === 'day' ? date(p.from) : v === 'week' ? `${date(p.from)} – ${date(p.to)}` : monthName(p.from.slice(0, 7)));
   return (
     <>
       <PageHeader title="Finansal takvim" description="Ödenecek ve tahsil edilecek tutarlar, her günün tahmini kapanış bakiyesi ve nakit açığı olabilecek günler." />
@@ -48,14 +45,14 @@ export default function FinancialCalendarPage() {
               ? <Alert tone="critical" title={`Nakit açığı riski: ${date(cal.data.firstGapDate)}`}>Bu tarihte tahmini kapanış eksiye düşüyor. En düşük nokta {cal.data.lowest ? <><Money value={cal.data.lowest.closing} /> ({date(cal.data.lowest.date)})</> : '—'}. Tahsilatları öne almayı veya ödemeleri planlamayı değerlendirin.</Alert>
               : <Alert tone="good" title="Görünür dönemde nakit açığı beklenmiyor">En düşük tahmini kapanış {cal.data.lowest ? <><Money value={cal.data.lowest.closing} /> ({date(cal.data.lowest.date)})</> : '—'}.</Alert>}
             {cal.data.gaps.map((g) => <Alert key={g} tone="warning" title="Takvime katılmayan">{g}</Alert>)}
-            <Card title={`${VIEW_LABEL[view]} görünümü`} actions={<span className="muted dj-small">Başlangıç: <Money value={cal.data.opening} /></span>}>
+            <Card title={`${VIEW_LABEL[cal.data.view]} görünümü`} actions={<span className="muted dj-small">Başlangıç: <Money value={cal.data.opening} /></span>}>
               <div className="dj-table-wrap">
                 <table className="dj-table">
-                  <thead><tr><th>{VIEW_LABEL[view]}</th><th className="num">Giriş</th><th className="num">Çıkış</th><th className="num">Tahmini kapanış</th><th className="num">Yalnız kesinlerle</th><th>Durum</th></tr></thead>
+                  <thead><tr><th>{VIEW_LABEL[cal.data.view]}</th><th className="num">Giriş</th><th className="num">Çıkış</th><th className="num">Tahmini kapanış</th><th className="num">Yalnız kesinlerle</th><th>Durum</th></tr></thead>
                   <tbody>
                     {cal.data.periods.map((p) => (
                       <tr key={p.key} className={p.gapDays ? 'dj-cal-gap' : undefined}>
-                        <td>{label(p)}{Object.keys(p.byType).length ? <div className="muted dj-small">{Object.entries(p.byType).map(([t, v]) => `${CAL_TYPE[t] ?? t} ${Number(v).toLocaleString('tr-TR', { maximumFractionDigits: 0 })}`).join(' · ')}</div> : null}</td>
+                        <td>{label(p, cal.data!.view)}{Object.keys(p.byType).length ? <div className="muted dj-small">{Object.entries(p.byType).map(([t, v]) => `${CAL_TYPE[t] ?? t} ${Number(v).toLocaleString('tr-TR', { maximumFractionDigits: 0 })}`).join(' · ')}</div> : null}</td>
                         <td className="num"><Money value={p.inflow} /></td>
                         <td className="num"><Money value={p.outflow} /></td>
                         <td className="num"><strong><Money value={p.closing} /></strong></td>

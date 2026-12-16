@@ -48,6 +48,7 @@ pnpm --filter @dijitai-finans/api db:reset-dev
 | `SECRETS_KEY` | Yönetim ekranından girilen SMTP parolası / VAPID özel anahtarı için 32 baytlık base64 anahtar (`openssl rand -base64 32`); boşsa `JWT_SECRET`'tan türetilir |
 | `NOTIFY_SCHEDULER`, `NOTIFY_TRANSPORT` | Zamanlayıcı (bildirim kuyruğu ve belge okuma) `on`; dışarı gönderim `capture` (kapalı) / `live` |
 | `AI_SCHEDULE` | Dijitai AI denetçilerinin günlük özet saatinde çalışması (`on`/`off`, varsayılan `on`). Harici yapay zekâ çağrısı ekrandan açılır ve varsayılan kapalıdır |
+| `AI_PROVIDER_CLIENTS` | Gerçek AI sağlayıcı istemcisini kaydeder (`on`/`off`, varsayılan kapalı). Kapalıyken dışarı istek çıkmaz; açmak ayrı onay ister |
 | `OPS_STATUS_DIR` | (isteğe bağlı) yedek/geri yükleme/kaynak durum dosyalarının dizini; Sistem durumu ekranı buradan okur |
 | `SEED_PASSWORD` | (isteğe bağlı) sentetik kullanıcıların parolası |
 

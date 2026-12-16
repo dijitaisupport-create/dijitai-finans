@@ -1,5 +1,14 @@
 # Devir notu (HANDOVER)
 
+## Paket 07 (dal `claude/paket-07-planlama`, 5fbb530 üstüne) — YAYIN YOK (ayrı onay gerekir)
+- Kapsam ve kararlar: PROGRESS.md, DECISIONS.md "Paket 07", FINANCIAL_RULES §4z. Yayın bekleyen 2 ekleyici migration (DEPLOYMENT §9.7).
+- Yeni izin `partners` (yalnız merkez yöneticisi varsayılan). Patron yalnız `/api/ozet/plan` toplamlarını görür.
+- Harici AI hâlâ kapalı; Anthropic bağdaştırıcısı `AI_PROVIDER_CLIENTS=on` olmadan kayıtlı değil.
+
+## Paket 06 — YAYINDA (5fbb530, 2026-12-16 ~23:05 TSİ)
+- Yedekler finans_finans_prod_20261216T195542Z (ön kontrol), T200334Z (yayın sonrası, tek denemede doğrulandı). İzleme kurulu. Geri dönüş `release.sh 766a816c2cff9c08705572f008bb48e3fde4ab44`.
+- Yedek artık resmî rclone v1.76.1 ile (DEPLOYMENT §9.6.1); 501 çözüldü.
+
 ## Paket 06 (dal `claude/paket-06-ai`, 766a816 üstüne) — YAYIN YOK
 - Canlı 766a816 korunur. Kod: A yedek güvencesi/izleme/kabul testi/OCR ölçümü, B–J Dijitai AI (ayrıntı PROGRESS.md ve DECISIONS.md).
 - Yayın bekleyen migration'lar (ekleyici): 20261220010000_ops_uat, 20261220030000_dijitai_ai. Yayında `install-app.sh izleme` adımı ayrıca çalıştırılmalı (DEPLOYMENT §9.5).

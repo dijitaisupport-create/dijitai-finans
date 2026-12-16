@@ -31,15 +31,18 @@ test('yan menü: işe göre gruplar, ilgili sayfalar sekmede, ayarlar katlanır 
   if (mobile) await page.getByRole('button', { name: 'Menü' }).click();
   await expect(menu.getByRole('button', { name: /Ayarlar/ })).toHaveAttribute('aria-expanded', 'true');
 
-  // Raporlar tek bağlantı; sekmelerle bütçeye geçilir, menüde Raporlar seçili kalır
+  // Raporlar tek bağlantı; sekmelerle gelişmiş karşılaştırmaya geçilir, menüde Raporlar seçili kalır
   await menu.getByRole('link', { name: 'Raporlar' }).click();
   await page.waitForURL(/\/karsilastirma$/);
   const tabs = page.getByRole('navigation', { name: 'Raporlar bölümleri' });
-  await tabs.getByRole('link', { name: 'Bütçe' }).click();
-  await page.waitForURL(/\/butce$/);
-  await expect(tabs.getByRole('link', { name: 'Bütçe' })).toHaveAttribute('aria-current', 'page');
+  await tabs.getByRole('link', { name: 'Gelişmiş karşılaştırma' }).click();
+  await page.waitForURL(/\/karsilastirma\/gelismis$/);
+  await expect(tabs.getByRole('link', { name: 'Gelişmiş karşılaştırma' })).toHaveAttribute('aria-current', 'page');
   if (mobile) await page.getByRole('button', { name: 'Menü' }).click();
   await expect(menu.getByRole('link', { name: 'Raporlar' })).toHaveAttribute('aria-current', 'page');
+  // Bütçe Finansal planlama sekmelerinde
+  await page.goto('/butce');
+  await expect(page.getByRole('navigation', { name: 'Finansal planlama bölümleri' }).getByRole('link', { name: 'Bütçe' })).toHaveAttribute('aria-current', 'page');
   // Eski adresler çalışır
   await page.goto('/transferler');
   await expect(page.getByRole('navigation', { name: 'Banka ve kasa bölümleri' }).getByRole('link', { name: 'Para transferleri' })).toHaveAttribute('aria-current', 'page');

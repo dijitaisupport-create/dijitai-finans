@@ -163,3 +163,13 @@ Kaynak: kullanıcının yüklediği `docs/DIJITAI-KURUMSAL-TASARIM-STANDARDI-V1.
 - Test modunda girilen fiyatla maliyet benzetimi yapılır (bütçe ayarını denemek için); gerçek ve benzetim harcamaları birbirinin bütçesini tüketmez.
 - Analiz aynı müşteride aynı anda bir kez çalışır (süreç içi kilit; API tek süreçtir).
 - Patron günlük bildirimi Patron Özeti'nin ay başından bugüne toplamlarıdır (net satış, yönetimsel sonuç, kullanılabilir nakit); bulgu, isim veya kalem içermez. Bildirim konusu "Günlük özet hazır".
+
+## 2026-12-16 — Paket 07 kararları (finansal planlama)
+- Gerçekleşen nakit: açılış bakiyeleri ve aynı işletmede hesaplar arası transfer hariç; kredi, ortak ve avans hareketleri "finansman" satırında, faaliyetle karıştırılmaz. Kısmi ödemelerde yalnız kalan tutar beklenir; ters kaydı olan hareket sayılmaz.
+- Beklenen hareketler mevcut nakit tahmini motorundan gelir (ikinci motor yok): kesin = vadeli borç/alacak ve kredi taksiti; tahmini = masraf kartı, maaş, kira ve POS.
+- Maliyet davranışı varsayılanı: satılan ürün/hizmet maliyeti ve POS komisyonu değişken, diğer faaliyet giderleri sabit. Merkez yöneticisi kalem bazında değiştirebilir. Başa baş yalnız geçmiş aylar için hesaplanır; maliyet kaydı eksikse "geçici".
+- Patron planı nakit beklentisinde maaşı içerir (yoksa risk iyi görünür) ama maaş, SGK ve vergiyi tek "Personel, SGK ve vergi" toplamı olarak verir. Şube kırılımı yalnız net satış ve sonuç.
+- Ortaklar ayrı izin (`partners`), varsayılan yalnız merkez yöneticisi. Ortak hareketleri EQUITY/PARTNER türlerinde, gelir/gider değildir. Kâr dağıtımı nakit hareketi değildir (ortağa borç doğar).
+- Senaryolar yalnız hesap; `plan_scenario` tablosunda parametre saklanır, defter kaydı üretilmez.
+- Anthropic bağdaştırıcısı (`@anthropic-ai/sdk`, model `claude-opus-5-5`) kodda hazır ama `AI_PROVIDER_CLIENTS=on` olmadan kayıtlı değil; açmak ayrı karar ve kullanıcı onayı ister. Sunucu tarafı yedek model (fallback) henüz eklenmedi; açmadan önce eklenmeli.
+- Menü: Özet altında "Finansal planlama" (takvim, nakit tahmini, bütçe, başa baş, senaryolar); "Krediler" → "Krediler ve sermaye". Menü bağlantı sınırı 18.

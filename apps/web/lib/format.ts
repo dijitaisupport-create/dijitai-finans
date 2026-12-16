@@ -51,3 +51,10 @@ export const DOC_TYPE_LABEL: Record<string, string> = { FIS: 'Fiş', FATURA: 'Fa
 export const DOC_TYPES = Object.keys(DOC_TYPE_LABEL);
 /** Bugünün tarihi (Europe/Istanbul), YYYY-AA-GG */
 export const todayTr = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Istanbul', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+
+/** Finansal takvim hareket türleri (takvim, patron planı) */
+export const CAL_TYPE: Record<string, string> = {
+  SALARY: 'Maaş', RENT_EXPENSE: 'Kira (ödenen)', SGK: 'SGK', TAX: 'Vergi', SUPPLIER: 'Tedarikçi', LOAN: 'Kredi', CREDIT_CARD: 'Kredi kartı', POS: 'POS geçişi',
+  RENT_INCOME: 'Kira geliri', COLLECTION: 'Tahsilat', OTHER_EXPENSE: 'Diğer ödeme', PEOPLE_TAX: 'Personel, SGK ve vergi',
+};
+

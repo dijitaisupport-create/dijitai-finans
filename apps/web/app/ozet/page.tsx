@@ -5,6 +5,7 @@ import { Brandmark } from '@/components/brand';
 import { useMemo, useState } from 'react';
 import { api } from '@/lib/api';
 import { useApi, type Me } from '@/lib/hooks';
+import { OwnerPlanSection } from '@/components/plan/owner-plan';
 import { date } from '@/lib/format';
 import { Alert, Card, EmptyState, ErrorState, Field, KpiTile, Loading, Money, Segmented } from '@/components/ui';
 import { HBarList } from '@/components/ui/charts';
@@ -91,6 +92,7 @@ export default function OwnerSummary() {
               <KpiTile size="lg" label="Yönetimsel sonuç" kpi={toKpi(data.headline.managementResult)} />
               <KpiTile size="lg" label="Dönem sonu kullanılabilir nakit" kpi={toKpi(data.headline.availableCash)} />
             </section>
+            {mode === 'mtd' && !branchId && !activityId ? <OwnerPlanSection businessId={businessId} /> : null}
             <div className="grid-2">
               <Card title="Faaliyet dağılımı" subtitle="Net gelir. Bir faaliyete dokunarak özeti o faaliyete daraltabilirsiniz.">
                 {data.activities.length ? <HBarList items={data.activities.map((a) => ({ id: a.activityId, label: a.name, value: Number(a.netRevenue) }))} selected={activityId || null} onSelect={(id) => setAct(id ?? '')} /> : <EmptyState title="Bu dönemde gelir yok" reason="Seçili kapsamda gelir oluşmadı." />}

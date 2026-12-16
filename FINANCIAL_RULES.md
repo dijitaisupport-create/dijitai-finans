@@ -279,3 +279,14 @@ Tüm tutarlar mevcut hesap uçlarından gelir; denetçi yeni formül tanımlamaz
 - **Kârlılık:** şube kârlılık ekranı; maliyet verisi yoksa zarar/kâr kesin sayılmaz ve "maliyet eksik" bulgusu yazılır.
 - **Finans Direktörü:** günlük özet konuları ve veri kaynağı eksikleri. Ana ekranda en çok 5 öncelik: önem → parasal etki büyüklüğü, aynı kuraldan en çok iki.
 - Soru-cevap yanıtları panel/nakit tahmini/borç-alacak/kârlılık/personel uçlarının aynı değerleridir; dönem, kapsam ve kaynak güncelliği (banka/kasa kaynaklarının son güncel tarihi) yanıtta yazılır.
+
+## 4z. Finansal planlama (Paket 07; `/api/planlama/*`, `/api/ozet/plan`)
+- **Gerçekleşen (ay başından bugüne):** kullanılabilir banka/kasa hesaplarındaki hareketler; açılış ve aynı işletme hesapları arası transfer hariç. Faaliyet giriş/çıkışı ile finansman (kredi, ortak, avans) ayrı. Tarih alanı: hareket tarihi.
+- **Beklenen (bugünden ay sonuna):** nakit tahmini kalemleri; kesin ve tahmini ayrı. Vadesi geçmiş kalemler ayrı satırda, tahmine katılmaz.
+- **Tahmini dönem sonu nakit** = mevcut kullanılabilir nakit + beklenen giriş − beklenen çıkış (yalnız kesinlerle ve tahminlerle iki değer).
+- **Takvim kapanışı** = önceki gün kapanışı + o günün beklenen girişi − çıkışı; ilk gün açılışı mevcut nakittir. Kapanış < 0 olan gün "nakit açığı".
+- **Başa baş:** katkı payı = net satış − değişken giderler; katkı oranı = katkı ÷ net satış; başa baş cirosu = sabit giderler ÷ katkı oranı; günlük hedef = başa baş cirosu ÷ ayın gün sayısı. Satış veya maliyet yoksa hesaplanmaz; maliyet eksikse geçici. Tutarlar KDV hariç, tahakkuk tarihine göre.
+- **Bütçe:** kalan = max(bütçe − gerçekleşen, 0); aşım = gerçekleşen − bütçe (pozitifse); ay sonu beklenen = gerçekleşen ÷ geçen gün × ayın gün sayısı (yalnız içinde bulunulan ay); yıl sonu beklenen = kapanan aylar gerçekleşen + bu ay beklenen + gelecek ayların bütçesi (bütçesiz gelecek ay varsa hesaplanmaz).
+- **Karşılaştırma:** önceki eşdeğer dönem (geçen yıl için aynı tarihler). Önceki dönemde veri yoksa ya da birim dönem içinde başlayıp önceki dönemde verisi yoksa yüzde verilmez; satış günü sayısı farklıysa günlük ortalama ayrıca verilir.
+- **Senaryo:** taban = son 3 tamamlanan ayın ortalaması (satış, değişken, kira, diğer sabit, maaş yalnız bordro izniyle ayrık); 12 ay ileri hesap; gerçek kayıt yazılmaz.
+- **Ortak hareketleri:** sermaye (EQUITY) ve ortak cari (PARTNER); faaliyet sonucu, net satış ve gider toplamlarını değiştirmez; kullanılabilir nakdi değiştirir.
