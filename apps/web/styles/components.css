@@ -505,3 +505,7 @@ button.dj-info-drill:focus-visible { outline: 2px solid var(--dj-focus, var(--dj
 .dj-paid-from > legend { padding: 0; margin-bottom: var(--dj-space-1); }
 .dj-paid-opt { align-items: flex-start; padding: var(--dj-space-1) 0; }
 .dj-paid-opt input { margin-top: 2px; }
+/* Alan dışında kullanılan tutar kutusu (cihaz satırı) form alanıyla aynı görünür, satırı doldurur */
+.dj-pos-row .dj-input-unit { flex: 1 1 100%; display: flex; }
+.dj-pos-row .dj-input-unit input, .dj-form > .dj-input-unit input { font: inherit; flex: 1; min-width: 0; min-height: var(--dj-touch); padding: 0 var(--dj-space-3); border: 1px solid var(--dj-border-strong); border-right: 0; border-radius: var(--dj-radius-sm) 0 0 var(--dj-radius-sm); background: var(--dj-surface-1); color: var(--dj-text); text-align: right; }
+.dj-pos-row .dj-input-unit > span, .dj-form > .dj-input-unit > span { display: flex; align-items: center; padding: 0 var(--dj-space-3); border: 1px solid var(--dj-border-strong); border-radius: 0 var(--dj-radius-sm) var(--dj-radius-sm) 0; background: var(--dj-surface-2); color: var(--dj-text-secondary); }

@@ -176,7 +176,7 @@ export function extractReceipt(text: string): ReceiptRead {
       vatTotal = fix(toDec(end[3]));
       continue;
     }
-    const vm = l.match(/\bKDV\s*(?:%|S|5)?\s*(\d{1,2})\b|(?:%|\bS)\s?(\d{1,2})\s*KDV\b/);
+    const vm = l.match(/\bKDV\s*(?:%|&|S|5)?\s*(\d{1,2})\b|(?:%|&|\bS)\s?(\d{1,2})\s*KDV\b/); // OCR "%" işaretini sık "&" okur
     if (vm && end && !/MATRAH/.test(l)) {
       const rate = Number(vm[1] ?? vm[2]);
       if (KNOWN_VAT.has(rate)) vat.push({ rate, amount: fix(toDec(end[3])) });
@@ -242,7 +242,7 @@ export function extractReceipt(text: string): ReceiptRead {
 
   const vatSum = vat.reduce((a, x) => a.plus(x.amount), new Decimal(0));
   const vatF = vat.length ? f(vat, vatTotal && near(vatSum, new Decimal(vatTotal)) ? 90 : 60, vatTotal && near(vatSum, new Decimal(vatTotal)) ? 'Oran satırlarının toplamı toplam KDV ile tutuyor' : 'KDV satırları okundu; toplamla doğrulanamadı') : f<VatRow[]>(null, 0, 'KDV dökümü okunamadı');
-  const vatTotalF = vatTotal ? f(vatTotal, vat.length && near(vatSum, new Decimal(vatTotal)) ? 90 : 70, 'Toplam KDV satırından') : f<string>(null, 0, 'Toplam KDV okunamadı');
+  const vatTotalF = vatTotal ? f(vatTotal, vat.length && near(vatSum, new Decimal(vatTotal)) ? 90 : 70, 'Toplam KDV satırından') : vat.length ? f(fix(vatSum), 55, 'Toplam KDV satırı yok; oran satırlarının toplamı') : f<string>(null, 0, 'Toplam KDV okunamadı');
   const discountF = discount ? f(fix(discount), totalF.confidence >= 90 ? 90 : 65, 'İndirim/iskonto satırından') : f<string>(null, 0, 'İskonto yok veya okunamadı');
   const payF = pay ? f(pay.m, pay.amount && totalF.value && near(pay.amount, new Decimal(totalF.value)) ? 85 : 65, `"${pay.label.toLocaleLowerCase('tr-TR')}" satırından`) : f<PaymentMethod>(null, 0, 'Ödeme yöntemi okunamadı');
 

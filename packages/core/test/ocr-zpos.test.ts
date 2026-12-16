@@ -59,6 +59,13 @@ describe('Z ve POS raporu okuma (sentetik)', () => {
     expect(none.issues.join(' ')).toMatch(/elle/);
   });
 
+  it('gerçek motorda görülen okuma hataları: "TIADE" iade sayılır, "KDV &20" KDV %20 sayılır', () => {
+    expect(extractZPos('Z RAPORU\nBRUT SATIS 1.000,00\nTIADE 100,00\nNET TOPLAM 900,00').fields.refund.value).toBe('100.00');
+    const r = extractReceipt('BAKIM HIZMETI 2.000,00\nKDV &20 400,00\nGENEL TOPLAM 2.400,00');
+    expect(r.vat.value).toEqual([{ rate: 20, amount: '400.00' }]);
+    expect(r.vatTotal).toMatchObject({ value: '400.00', confidence: 55 });
+  });
+
   it('terminal ipucu: eşleşme yalnız öneri; iki cihaz aynı son 4 haneyse belirsiz, hiçbiri atanmaz', () => {
     const r = extractZPos(POS);
     expect(terminalHint(r, [{ id: 'a', last4: '1234' }, { id: 'b', last4: '9999' }])).toEqual({ status: 'MATCH', terminalIds: ['a'] });

@@ -15,7 +15,19 @@ import path from 'node:path';
 import * as core from '@dijitai-finans/core';
 import { availableMb, OcrRunner } from '../documents/ocr-runner';
 
-type Fields = Partial<Record<'vendorName' | 'taxId' | 'documentNo' | 'date' | 'total' | 'vatTotal' | 'paymentMethod', string>>;
+type Fields = Partial<Record<'vendorName' | 'taxId' | 'documentNo' | 'date' | 'time' | 'total' | 'vatTotal' | 'paymentMethod' | 'reportNo' | 'terminal' | 'gross' | 'refund' | 'net' | 'count', string>> & { kind?: string };
+
+/** Paket 08: belge türüne göre okunan alanlar (fiş/fatura: extractReceipt; Z/POS: extractZPos). Metin sonuç dosyasına yazılmaz. */
+export function readFields(text: string, kind?: string): Fields {
+  if (kind === 'Z_RAPORU' || kind === 'POS_SLIP') {
+    const z = core.extractZPos(text, kind as core.DocType);
+    const v = (x: { value: string | number | null }) => (x.value === null ? undefined : String(x.value));
+    return { date: v(z.fields.date), time: v(z.fields.time), reportNo: v(z.fields.reportNo), terminal: v(z.fields.terminal), gross: v(z.fields.gross), refund: v(z.fields.refund), net: v(z.fields.net), count: v(z.fields.count) };
+  }
+  const x = core.extractReceipt(text);
+  return { vendorName: x.vendorName.value ?? undefined, taxId: x.taxId.value ?? undefined, documentNo: x.documentNo.value ?? undefined, date: x.date.value ?? undefined, time: x.time.value ?? undefined, total: x.total.value ?? undefined, vatTotal: x.vatTotal.value ?? undefined, paymentMethod: x.paymentMethod.value ?? undefined };
+}
+const fieldOk = (k: string, got: string | undefined, want: string) => (k === 'vendorName' ? core.normText(got ?? '').includes(core.normText(want)) : got === want);
 
 function arg(name: string, def: string): string {
   const i = process.argv.indexOf(`--${name}`);
@@ -27,6 +39,7 @@ export interface BenchResult {
   host: { memAvailBeforeMb: number | null; memAvailMinMb: number | null; cpus: number };
   limits: { concurrency: number; timeoutMs: number; maxRssMb: number; minFreeMb: number };
   files: { file: string; runs: { ms: number | null; error: string | null }[]; peakRssMb: number | null; fieldsFound: string[]; accuracy: { checked: number; correct: number } | null }[];
+  fieldStats: Record<string, { checked: number; correct: number }>;
   summary: { okRuns: number; failedRuns: number; medianMs: number | null; maxMs: number | null; peakRssMb: number | null; accuracyPct: number | null; stoppedForMemory: boolean };
 }
 
@@ -34,7 +47,7 @@ export async function bench(opts: { dir: string; runs: number; concurrency: numb
   const free = opts.freeMb ?? availableMb;
   const files = readdirSync(opts.dir).filter((f) => /\.(jpe?g|png|webp)$/i.test(f)).sort();
   const limits = { concurrency: opts.concurrency, timeoutMs: opts.timeoutMs, maxRssMb: opts.maxRssMb, minFreeMb: opts.minFreeMb, maxPixels: 16_000_000 };
-  const out: BenchResult = { startedAt: new Date().toISOString(), host: { memAvailBeforeMb: free(), memAvailMinMb: null, cpus: (await import('node:os')).cpus().length }, limits: { concurrency: limits.concurrency, timeoutMs: limits.timeoutMs, maxRssMb: limits.maxRssMb, minFreeMb: limits.minFreeMb }, files: [], summary: { okRuns: 0, failedRuns: 0, medianMs: null, maxMs: null, peakRssMb: null, accuracyPct: null, stoppedForMemory: false } };
+  const out: BenchResult = { startedAt: new Date().toISOString(), host: { memAvailBeforeMb: free(), memAvailMinMb: null, cpus: (await import('node:os')).cpus().length }, limits: { concurrency: limits.concurrency, timeoutMs: limits.timeoutMs, maxRssMb: limits.maxRssMb, minFreeMb: limits.minFreeMb }, files: [], fieldStats: {}, summary: { okRuns: 0, failedRuns: 0, medianMs: null, maxMs: null, peakRssMb: null, accuracyPct: null, stoppedForMemory: false } };
   const times: number[] = [];
   let checked = 0;
   let correct = 0;
@@ -60,15 +73,23 @@ export async function bench(opts: { dir: string; runs: number; concurrency: numb
         row.runs.push({ ms, error: null });
         out.summary.okRuns++;
         if (i === 0) {
-          const x = core.extractReceipt(text);
-          const got: Fields = { vendorName: x.vendorName.value ?? undefined, taxId: x.taxId.value ?? undefined, documentNo: x.documentNo.value ?? undefined, date: x.date.value ?? undefined, total: x.total.value ?? undefined, vatTotal: x.vatTotal.value ?? undefined, paymentMethod: x.paymentMethod.value ?? undefined };
+          const got = readFields(text, expected?.kind);
           row.fieldsFound = Object.entries(got).filter(([, v]) => v).map(([k]) => k);
           if (expected) {
-            const keys = Object.keys(expected) as (keyof Fields)[];
-            const ok = keys.filter((k) => (got[k] ?? '').toLocaleUpperCase('tr-TR').includes(String(expected[k]).toLocaleUpperCase('tr-TR'))).length;
-            row.accuracy = { checked: keys.length, correct: ok };
+            const keys = Object.keys(expected).filter((k) => k !== 'kind') as (keyof Fields)[];
+            let okN = 0;
+            for (const k of keys) {
+              const good = fieldOk(k, got[k] as string | undefined, String(expected[k]));
+              const st = (out.fieldStats[k] ??= { checked: 0, correct: 0 });
+              st.checked++;
+              if (good) {
+                st.correct++;
+                okN++;
+              }
+            }
+            row.accuracy = { checked: keys.length, correct: okN };
             checked += keys.length;
-            correct += ok;
+            correct += okN;
           }
         }
       } catch (e) {
@@ -88,12 +109,33 @@ export async function bench(opts: { dir: string; runs: number; concurrency: numb
   return out;
 }
 
-if (require.main === module) {
+/**
+ * Eşzamanlı ölçüm: N belge aynı anda (her biri ayrı süreçte, uygulamadaki sınırlarla). Duvar saati süresi ve
+ * süreçlerin tepe bellek toplamı (aynı anda çalıştıkları varsayımıyla üst sınır) raporlanır.
+ */
+export async function benchParallel(opts: { dir: string; n: number; maxRssMb: number; timeoutMs: number; minFreeMb: number }) {
+  const files = readdirSync(opts.dir).filter((f) => /\.(jpe?g|png|webp)$/i.test(f)).sort().slice(0, opts.n);
+  const before = availableMb();
+  if (before !== null && before < opts.minFreeMb) return { stoppedForMemory: true, before };
+  const limits = { concurrency: 1, timeoutMs: opts.timeoutMs, maxRssMb: opts.maxRssMb, minFreeMb: opts.minFreeMb, maxPixels: 16_000_000 };
+  const runners = files.map(() => new OcrRunner(limits, { freeMb: availableMb }));
+  const t0 = Date.now();
+  const res = await Promise.allSettled(files.map((f, i) => runners[i].run(readFileSync(path.join(opts.dir, f)))));
+  const wallMs = Date.now() - t0;
+  const peaks = runners.map((r) => r.stats.peakRssMb ?? 0);
+  return { docs: files.length, ok: res.filter((r) => r.status === 'fulfilled').length, wallMs, peakRssEachMb: peaks, peakRssSumMb: peaks.reduce((a, b) => a + b, 0), memAvailBeforeMb: before, memAvailAfterMb: availableMb() };
+}
+
+if (require.main === module && process.argv.includes('--parallel')) {
+  const dir = arg('dir', path.join(__dirname, '../../test/fixtures'));
+  void benchParallel({ dir, n: Number(arg('parallel', '3')), maxRssMb: Number(arg('max-rss', '700')), timeoutMs: Number(arg('timeout', '60000')), minFreeMb: Number(arg('min-free', '800')) }).then((r) => console.log(JSON.stringify(r)));
+} else if (require.main === module) {
   const dir = arg('dir', path.join(__dirname, '../../test/fixtures'));
   void bench({ dir, runs: Number(arg('runs', '3')), concurrency: Number(arg('concurrency', '1')), maxRssMb: Number(arg('max-rss', '700')), timeoutMs: Number(arg('timeout', '60000')), minFreeMb: Number(arg('min-free', '800')) }).then((r) => {
     const outFile = arg('out', '');
     if (outFile) writeFileSync(outFile, JSON.stringify(r, null, 2));
     console.log(JSON.stringify(r.summary));
+    console.log(JSON.stringify(r.fieldStats));
     console.log(`Dosya: ${r.files.length}, boş bellek önce ${r.host.memAvailBeforeMb ?? '?'} MB, en düşük ${r.host.memAvailMinMb ?? '?'} MB`);
   });
 }

@@ -110,7 +110,7 @@ export function extractZPos(text: string, hint?: DocType | null): ZPosRead {
 
   // Tutarlar. Kümülatif (mali hafıza) toplamlar günlük tutar değildir: hariç tutulur.
   const CUM = /KUMULATIF|MALI HAFIZA|GENEL TOPLAM KUM|ONCEKI/;
-  const refundHit = amountAfter(lines, /\b(IADE|IPTAL)\b/, CUM);
+  const refundHit = amountAfter(lines, /(IADE|IPTAL)\b/, CUM); // baştaki sınır yok: OCR "IADE"yi "TIADE" okuyabiliyor
   // Öncelik: açık "net" etiketi > günlük/genel toplam > yalın "TOPLAM" satırı ("TOPLAM SATIS" brüttür)
   const netEx = new RegExp(`${CUM.source}|KDV|IADE|IPTAL`);
   const netHit = amountAfter(lines, /\b(NET TOPLAM|NET TUTAR|NET SATIS)\b/, netEx) ?? amountAfter(lines, /\b(GUNLUK TOPLAM|GENEL TOPLAM)\b/, netEx) ?? amountAfter(lines, /^TOPLAM\b/, new RegExp(`${netEx.source}|SATIS|ADEDI`));

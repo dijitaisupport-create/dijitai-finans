@@ -69,6 +69,13 @@ test('telefonda gün sonu: nakit + iki POS cihazı, belge, kör sayım, merkez k
   await expect(dialog.getByText('76.250,00')).toBeVisible(); // canlı toplam satış
   await noHorizontalOverflow(page);
   await shots('gun-sonu-satislar', page);
+  // Ekran genişlikleri: 360 / 390 / 768 / 1440 px — yatay taşma yok
+  for (const w of [360, 390, 768, 1440]) {
+    await page.setViewportSize({ width: w, height: 800 });
+    await noHorizontalOverflow(page);
+    await page.screenshot({ path: `../../artifacts/ekran/genislik-${w}-gun-sonu.png` });
+  }
+  await page.setViewportSize({ width: 375, height: 812 });
   await dialog.getByRole('button', { name: 'Devam et' }).click();
 
   // 2 belgeler: Z raporu galeriden eklenir; Paket POS raporu gerekçeyle eksik; Kasa POS raporu gerekçeyle eksik
@@ -129,4 +136,10 @@ test('telefonda gün sonu: nakit + iki POS cihazı, belge, kör sayım, merkez k
   await expect(page.getByText('Satışlar deftere yazıldı')).toBeVisible();
   await noHorizontalOverflow(page);
   await shots('merkez-gun-sonu', page);
+  await page.keyboard.press('Escape');
+  for (const w of [360, 390, 768, 1440]) {
+    await page.setViewportSize({ width: w, height: 900 });
+    await noHorizontalOverflow(page);
+    await page.screenshot({ path: `../../artifacts/ekran/genislik-${w}-merkez-gun-sonu.png` });
+  }
 });

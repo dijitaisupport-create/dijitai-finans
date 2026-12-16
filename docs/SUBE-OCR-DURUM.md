@@ -37,18 +37,18 @@ Paket 07 OCR üzerinde işlevsel değişiklik yapmadı: yalnız kullanılmayan b
 8. **Merkez onayı** — belgeden gelen masraf her zaman merkez onayına gider (`source: 'DOCUMENT'`, `branch-expense.service.ts`).
 9. **Finansal hareket** — yalnız merkez onayında defter kaydı oluşur.
 
-## 4. Alan bazında durum (ilk inceleme)
+## 4. Alan bazında durum (ilk inceleme → Paket 08 sonu)
 
 Durum değerleri: **eksik**, **yalnız elle giriliyor**, **sentetik test geçti**, **gerçek örnekle ölçüldü**, **doğrulanamadı**.
 Gerçek belge örneği bu ortamda yok (proje klasöründe yalnız ekran görüntüleri var); bu yüzden hiçbir alan "gerçek örnekle ölçüldü" değildir.
 
-| Alan | Dosya / fonksiyon | Test | Durum (ilk inceleme) |
+| Alan | Dosya / fonksiyon | Test | Durum (ilk inceleme → şimdi) |
 |---|---|---|---|
 | Belge türü | `branch.ts` `classifyDocument` | core `branch.test.ts` › "okunan metinden fiş, Z raporu, POS slipi…" | sentetik test geçti (metin girdisiyle) |
 | Satıcı (firma adı) | `ocr-receipt.ts` `extractReceipt` › vendor | core `ocr-receipt.test.ts` › "temiz fişte tüm alanlar…"; API `ocr-runner.test.ts` gerçek motor | sentetik test geçti |
 | VKN | `extractReceipt` › taxId (sağlama hanesi kontrolü) | "VKN sağlama hanesi tutmazsa düşük güven…" | sentetik test geçti |
 | Tarih | `extractReceipt` › date | "temiz fişte…" | sentetik test geçti |
-| Saat | — | — | eksik |
+| Saat | `ocr-zpos.ts` `readTime` (fiş: `extractReceipt` › time) | core `ocr-zpos.test.ts` › "fişte saat okunur"; sentetik görüntü 5/5 | eksik → **sentetik test geçti** |
 | Belge numarası | `extractReceipt` › documentNo | "temiz fişte…", "fatura: …e-Fatura numarası" | sentetik test geçti |
 | Genel toplam | `extractReceipt` › total | "temiz fişte…", "gürültülü okumada okunamayan tutar uydurulmaz" | sentetik test geçti |
 | KDV kırılımı | `extractReceipt` › vat, vatTotal | "temiz fişte…" | sentetik test geçti |
@@ -57,13 +57,45 @@ Gerçek belge örneği bu ortamda yok (proje klasöründe yalnız ekran görünt
 | Birim fiyat | lines[].unitPrice | "fatura: …" | sentetik test geçti |
 | İskonto | `extractReceipt` › discount | "temiz fişte…" | sentetik test geçti |
 | Ödeme yöntemi | `extractReceipt` › paymentMethod | "yemek kartı", "temiz fişte…" | sentetik test geçti |
-| Ödeme hesabı önerisi | `suggestPaidFrom` (yalnız nakitte şube kasası) | "ödeme kaynağı: yalnız nakitte…" | sentetik test geçti |
+| Ödeme hesabı önerisi | `suggestPaidFrom` (yalnız nakitte şube kasası; kartta "şirket kartı mı kendi kartınız mı" sorulur) | "ödeme kaynağı: yalnız nakitte…" | sentetik test geçti |
 | Kategori önerisi | `suggestCategory` | "kategori: aynı VKN geçmişi önce…" | sentetik test geçti |
 | Cari eşleştirme önerisi | `matchCounterparty` | "cari: VKN birebir…" | sentetik test geçti |
-| Z raporu: tarih, rapor no, brüt, iade, net, fiş sayısı | — | — | eksik (Z raporu yalnız tür olarak tanınıyor; gün sonunda tutar elle giriliyor) |
-| POS kapanış: terminal, batch no, brüt, iade, net, işlem sayısı | — | — | eksik (yalnız tür olarak tanınıyor) |
-| Gün sonunda Z/POS tutarlarının forma önerilmesi | — | — | yalnız elle giriliyor |
+| Z raporu: tarih, saat, rapor no, brüt, iade, net, fiş sayısı | `ocr-zpos.ts` `extractZPos` (kümülatif toplam hariç; brüt − iade = net çapraz kontrolü) | core `ocr-zpos.test.ts`; API `sube-ocr-odeme.test.ts` › "okunan net yalnız öneri"; sentetik görüntü (gerçek motor) 7/7 | eksik → **sentetik test geçti** |
+| POS kapanış: terminal (yalnız son 4 hane), batch no, brüt, iade, net, işlem sayısı, saat | `extractZPos`, `terminalHint` (atama yapmaz) | core `ocr-zpos.test.ts` › "terminal ipucu"; sentetik görüntü 6/6 | eksik → **sentetik test geçti** |
+| Gün sonunda Z/POS tutarlarının forma önerilmesi | `day-end.service.ts` `zPosSuggestion`; sihirbaz "Belgeler" adımı | API `sube-ocr-odeme.test.ts` (girilen tutar değişmez, terminal atanmaz) | yalnız elle giriliyor → **öneri olarak gösteriliyor, tutar elle girilir** |
+
+Ek satırlar (Paket 08):
+
+| Alan | Dosya / fonksiyon | Test | Durum |
+|---|---|---|---|
+| Belge yönlendirme (fiş/hizmet faturası → masraf taslağı, malzeme faturası → satın alma/mal kabulü, irsaliye → teslim, Z → gün sonu, POS slipi/dekont → ödeme kanıtı) | `ocr-zpos.ts` `routeDocument`; `ocr.service.ts` (extracted.route) | core `ocr-zpos.test.ts` › "belge yönlendirme"; API › POS slipi PAYMENT_PROOF | sentetik test geçti (yalnız öneri; kayıt üretmez) |
+| İncelemeye düşen durumlar: çoklu KDV, iskonto, iade/iptal, bölünmüş ödeme | `routeDocument` › review | core › "çoklu KDV, iskonto, iade…" | sentetik test geçti |
+| Tutar biçimleri 1.250,00 / 1250,00 / 1.250 | `parseTrAmount`, API `normalizeTrAmount`, web `normalizeAmount` | core › "tutar biçimleri"; API › "1.250,00" taslak gönderimi | sentetik test geçti |
+| OCR'ın sık hataları: "%"→"&", "IADE"→"TIADE" | `extractReceipt` KDV, `extractZPos` iade | core › "gerçek motorda görülen okuma hataları" | sentetik görüntüde görüldü ve düzeltildi |
 
 ## 5. Paket 08 ile yapılanlar
 
-(Geliştirme ilerledikçe güncellenir.)
+- **Z ve POS raporu okuma** (`packages/core/src/ocr-zpos.ts`): tarih, saat, terminal (yalnız son 4 hane; tam numara saklanmaz), rapor/batch no, brüt, iade, net, adet. Her alan değer + güven + gerekçe. Çelişkide güven düşer ve uyarı yazılır. Okuma yalnız öneridir: **girilen tutarın yerine yazılmaz, cihaz kendiliğinden atanmaz**; rapordaki terminal seçilen cihazla tutmazsa personele uyarı gösterilir.
+- **Fişte saat**, **belge yönlendirme** ve **inceleme işaretleri** (çoklu KDV, iskonto, iade, bölünmüş ödeme).
+- **Şube belgesi yüklenince okuma kuyruğu hemen başlar** (önceden 20 sn'lik döngüyü bekliyordu); okuma kapalıysa iş oluşmaz.
+- **OCR kapalıyken**: belge eklenir, ekranda "Otomatik okuma şu an kapalı / yapılmadı" yazar; masraf, gün sonu ve sayım tamamen elle çalışır (API testi `OCR kapalıyken manuel akış`). Şube ekranı `ocrOn` bilgisini sunucudan alır, "okunur" diye yanlış söz vermez.
+- **Ödeme kaynağı**: şube kasası / şirket kartı / personelin cebi (iade edilir) / veresiye (tedarikçiye borç). Yalnız şube kasası kasayı azaltır. OCR kaynaklı masraf her zaman merkez onayına gider; onay atomiktir (iki eşzamanlı onaydan biri 409).
+
+## 6. Ölçümler (sentetik, bu geliştirme ortamı)
+
+Gerçek belge yok; aşağıdakiler **sentetik görüntülerle** (düz beyaz zemin, eş aralıklı yazı, `apps/api/test/fixtures/sentetik/uret.cjs`) gerçek okuma motoruyla (tesseract.js 7, Türkçe veri) ölçüldü. Gerçek fotoğraf koşulları (eğiklik, termal kağıt solması, gölge, buruşukluk) yoktur. **Gerçek belge doğruluğu: ölçülmedi.**
+
+| Ölçüm | Sonuç |
+|---|---|
+| Alan doğruluğu (6 belge, 43 alan) | ilk turda 38/43 (%89) → okuma kuralları düzeltildikten sonra 43/43. Düzeltilen: "%"→"&" KDV, "TIADE", tek oranlı faturada KDV toplamı, karşılaştırmada Türkçe İ |
+| 1 belge süresi (medyan / en çok, 18 okuma) | 453 ms / 494 ms |
+| 1 belge tepe bellek (okuma süreci RSS) | ~126 MB |
+| 3 belge eşzamanlı | 628 ms duvar saati; süreç başına 120–133 MB, toplam ~373 MB |
+| Uygulamadaki sınır | kuyruk tek tek okur (eşzamanlılık 1), süreç başına bellek tavanı 700 MB, boş bellek altındaysa ertelenir |
+
+Komutlar: `cd apps/api && pnpm exec tsx src/scripts/ocr-bench.ts --dir test/fixtures/sentetik --runs 3 --min-free 300` ve `... --parallel 3`.
+Ortam: bulut geliştirme makinesi (boş bellek ~14,9 GB). Üretim sunucusunda kullanılabilir bellek ~2,4 GB'tır (VMware balonu); OCR açılmadan önce sunucuda aynı ölçüm yapılmalıdır.
+
+## 7. Gerçek belge testi (yapılmadı)
+
+20 gerçek belge (Z raporu, her bankanın POS kapanışı, fiş, fatura, irsaliye, dekont) kullanıcı onayıyla, yalnız sunucuda yerel klasörden `ocr-bench --dir <klasör>` ile ölçülmelidir. Belgeler depoya, günlüklere veya üçüncü taraf servislere taşınmaz; sonuç dosyasına belge metni yazılmaz. Bu ölçüm yapılana kadar OCR canlıda **kapalı** kalır.
