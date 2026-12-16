@@ -16,6 +16,8 @@ export const LEDGER_KINDS = [
   'ADVANCE', // personel avansı (faaliyet sonucuna girmez)
   'OPENING_EQUITY', // açılış bakiyesi karşılığı (gelir değildir)
   'OWNER', // elden nakit hesabı: kasadan elden çıkan veya kasaya elden giren para (gelir/gider değildir)
+  'EQUITY', // sermaye ve dağıtılacak kâr (özkaynak; gelir/gider değildir)
+  'PARTNER', // ortak cari hesabı: + ortaktan alacak, − ortağa borç (gelir/gider değildir)
   'REVENUE', // faaliyet geliri
   'CONTRA_REVENUE', // iade ve indirim
   'COGS', // satılan ürün/hizmet maliyeti

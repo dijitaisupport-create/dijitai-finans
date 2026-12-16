@@ -42,6 +42,8 @@ enum LedgerKind {
   ADVANCE
   OPENING_EQUITY
   OWNER
+  EQUITY
+  PARTNER
   REVENUE
   CONTRA_REVENUE
   COGS
@@ -356,6 +358,8 @@ model Journal {
   importRowId        String?       @db.Uuid
   leaseId            String?       @db.Uuid
   employeeId         String?       @db.Uuid
+  /// Ortak hareketi (sermaye, ortak cari, kâr dağıtımı)
+  partnerId          String?       @db.Uuid
   createdById        String?       @db.Uuid
   createdAt          DateTime      @default(now())
   lines              JournalLine[]
@@ -876,6 +880,8 @@ model BudgetLine {
   id          String   @id @default(uuid()) @db.Uuid
   tenantId    String   @db.Uuid
   businessId  String   @db.Uuid
+  /// Boş: işletme geneli bütçe
+  branchId    String?  @db.Uuid
   month       String
   kind        String
   category    String   @default("")
@@ -883,7 +889,8 @@ model BudgetLine {
   updatedById String?  @db.Uuid
   updatedAt   DateTime @default(now())
 
-  @@unique([tenantId, businessId, month, kind, category], map: "budget_line_key")
+  /// Benzersizlik veritabanında (işletme, şube ya da boş, ay, tür, kalem) ifade dizinidir
+  @@index([tenantId, businessId, month])
   @@map("budget_line")
 }
 
@@ -1599,4 +1606,47 @@ model AiCache {
 
   @@id([tenantId, key])
   @@map("ai_cache")
+}
+
+/// Ortak kartı (işletme bazında). Ortak hareketleri faaliyet geliri/gideri değildir.
+model Partner {
+  id          String   @id @default(uuid()) @db.Uuid
+  tenantId    String   @db.Uuid
+  businessId  String   @db.Uuid
+  name        String
+  sharePct    Decimal? @db.Decimal(7, 4)
+  note        String?
+  active      Boolean  @default(true)
+  createdById String?  @db.Uuid
+  createdAt   DateTime @default(now())
+
+  @@unique([tenantId, id])
+  @@map("partner")
+}
+
+/// Gider kaleminin başa baş analizindeki davranışı (yönetimsel varsayım; kayıt üretmez)
+model CostBehavior {
+  tenantId    String   @db.Uuid
+  category    String
+  behavior    String
+  updatedById String?  @db.Uuid
+  updatedAt   DateTime @default(now())
+
+  @@id([tenantId, category])
+  @@map("cost_behavior")
+}
+
+/// Senaryo simülasyonu varsayımları (gerçek kayıtlara dokunmaz)
+model PlanScenario {
+  id          String   @id @default(uuid()) @db.Uuid
+  tenantId    String   @db.Uuid
+  name        String
+  businessId  String?  @db.Uuid
+  params      Json     @default("{}")
+  createdById String?  @db.Uuid
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @default(now())
+  archived    Boolean  @default(false)
+
+  @@map("plan_scenario")
 }

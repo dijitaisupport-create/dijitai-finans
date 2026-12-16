@@ -20,7 +20,7 @@ const SOURCE_LABEL: Record<string, string> = {
   LOAN: 'Kredi taksiti (anapara + faiz)',
 };
 
-interface Item extends core.ForecastItem { businessId: string; label: string }
+interface Item extends core.ForecastItem { businessId: string; label: string; type?: core.CalendarType; branchId?: string | null }
 
 /**
  * 7/30/90 günlük nakit tahmini. Kesin (kayıtlı vadeli alacak/borç) ve tahmini (kaydı olmayan beklenen) hareketler ayrıdır.
@@ -60,7 +60,7 @@ export class ForecastController {
       const tryAcc = mine.filter((a) => a.currency === 'TRY');
       const opening = tryAcc.filter((a) => a.isAvailable && (a.kind === 'CASH' || a.kind === 'BANK')).reduce((s, a) => s.plus(a.balance), new core.Decimal(0));
       for (const a of tryAcc.filter((x) => x.kind === 'POS_PENDING' && new core.Decimal(x.balance).gt(0)))
-        items.push({ date: core.addDays(today, 1), amount: a.balance.toString(), certainty: 'ESTIMATED', source: 'POS', businessId: a.businessId, label: SOURCE_LABEL.POS });
+        items.push({ date: core.addDays(today, 1), amount: a.balance.toString(), certainty: 'ESTIMATED', source: 'POS', businessId: a.businessId, branchId: a.branchId, label: SOURCE_LABEL.POS, type: 'POS' });
 
       // Kayıtlı vadeli alacak ve borçlar: cari + işletme bazında FIFO açık kalemler
       const lines = (await openLines(tx, ctx, today, { businessId: f.businessId })).filter((l) => bizOk(l.businessId));
@@ -69,11 +69,24 @@ export class ForecastController {
         const k = `${l.kind}|${l.businessId}|${l.counterpartyId ?? '-'}`;
         groups.set(k, [...(groups.get(k) ?? []), l]);
       }
+      // Takvim türü için açık kalemin kaynak kaydındaki kalem adı (SGK, vergi, kira, kredi kartı…) okunur; ad dışarı verilmez
+      const hints = new Map<string, string>();
+      const jIds = [...new Set(lines.map((l) => l.journalId))];
+      if (jIds.length) {
+        const rows = await tx.$queryRaw<{ journalId: string; hint: string | null; lease: boolean }[]>`
+          SELECT j.id AS "journalId", string_agg(DISTINCT l.category, ' ') AS hint, (j."leaseId" IS NOT NULL) AS lease
+          FROM journal j LEFT JOIN journal_line l ON l."tenantId" = j."tenantId" AND l."journalId" = j.id AND l.kind IN ('OPEX','COGS','REVENUE')
+          WHERE j.id = ANY(${jIds}::uuid[]) GROUP BY j.id`;
+        for (const r of rows) hints.set(r.journalId, `${r.lease ? 'kira ' : ''}${r.hint ?? ''}`);
+      }
       for (const [k, g] of groups) {
         const [kind, businessId] = k.split('|');
         const sign = kind === 'RECEIVABLE' ? 1 : -1;
-        const q2 = core.openQueue(g.map((l) => ({ date: fmtDate(l.date)!, dueDate: fmtDate(l.dueDate), amount: new core.Decimal(l.amount).mul(sign).toString() })), today);
-        for (const it of q2.items) items.push({ date: it.due, amount: it.rest.mul(sign).toString(), certainty: 'FIRM', source: kind, businessId, label: SOURCE_LABEL[kind] });
+        const q2 = core.openQueue(g.map((l) => ({ date: fmtDate(l.date)!, dueDate: fmtDate(l.dueDate), amount: new core.Decimal(l.amount).mul(sign).toString(), ref: l.journalId })), today);
+        for (const it of q2.items) {
+          const src = g.find((l) => l.journalId === it.ref);
+          items.push({ date: it.due, amount: it.rest.mul(sign).toString(), certainty: 'FIRM', source: kind, businessId, branchId: src?.branchId ?? null, label: SOURCE_LABEL[kind], type: core.calendarTypeOf(kind, it.ref ? hints.get(it.ref) : null) });
+        }
       }
 
       // Kredi taksitleri: ödenmemiş taksitler vade tarihinde kesin çıkış
@@ -81,7 +94,7 @@ export class ForecastController {
       const plans = await loanPlans(tx, loans.map((l) => l.id), today);
       for (const l of loans) for (const i of plans.get(l.id) ?? []) {
         if (i.status === 'PAID') continue;
-        items.push({ date: i.dueDate, amount: i.principal.plus(i.interest).neg().toString(), certainty: 'FIRM', source: 'LOAN', businessId: l.businessId, label: `${SOURCE_LABEL.LOAN} · ${l.name} ${i.no}. taksit` });
+        items.push({ date: i.dueDate, amount: i.principal.plus(i.interest).neg().toString(), certainty: 'FIRM', source: 'LOAN', businessId: l.businessId, label: `${SOURCE_LABEL.LOAN} · ${l.name} ${i.no}. taksit`, type: 'LOAN' });
       }
 
       // Kira: ufuktaki ayların henüz tahakkuk edilmemiş kiraları (tahakkuk edilmiş olanlar zaten alacakta)
@@ -94,11 +107,12 @@ export class ForecastController {
         if (due < today || due > last) continue;
         if (fmtDate(l.startDate)! > due || (l.endDate && fmtDate(l.endDate)! < due)) continue;
         if (accr.get(l.id)?.items.some((a) => a.period === m)) continue;
-        items.push({ date: due, amount: l.monthlyRent.toString(), certainty: 'ESTIMATED', source: 'RENT', businessId: l.businessId, label: `${SOURCE_LABEL.RENT} · ${l.lesseeName}` });
+        items.push({ date: due, amount: l.monthlyRent.toString(), certainty: 'ESTIMATED', source: 'RENT', businessId: l.businessId, label: `${SOURCE_LABEL.RENT} · ${l.lesseeName}`, type: 'RENT_INCOME' });
       }
 
       // Masraf kartları: ufukta vadesi gelen ve kaydedilmemiş; tutarı değişken kartlar sayılır ama toplama girmez
       const cards = (await tx.recurringExpense.findMany({ where: { active: true } })).filter((c) => bizOk(c.businessId) && inScope(ctx.scope, c.businessId, c.branchId));
+      const catNames = new Map((await tx.expenseCategory.findMany({ select: { id: true, name: true } })).map((c) => [c.id, c.name]));
       const recorded = cards.length ? await tx.journal.findMany({ where: { recurringExpenseId: { in: cards.map((c) => c.id) }, recurringPeriod: { in: months }, reversedById: null, reversalOfId: null }, select: { recurringExpenseId: true, recurringPeriod: true } }) : [];
       let unknownCards = 0;
       for (const c of cards) for (const m of months) {
@@ -106,7 +120,7 @@ export class ForecastController {
         const due = core.dueDateOf(c, m);
         if (due < today || due > last || recorded.some((r) => r.recurringExpenseId === c.id && r.recurringPeriod === m)) continue;
         if (!c.amount) { unknownCards++; continue; }
-        items.push({ date: due, amount: c.amount.neg().toString(), certainty: 'ESTIMATED', source: 'EXPENSE_CARD', businessId: c.businessId, label: `${SOURCE_LABEL.EXPENSE_CARD} · ${c.name}` });
+        items.push({ date: due, amount: c.amount.neg().toString(), certainty: 'ESTIMATED', source: 'EXPENSE_CARD', businessId: c.businessId, branchId: c.branchId, label: `${SOURCE_LABEL.EXPENSE_CARD} · ${c.name}`, type: core.calendarTypeOf('EXPENSE_CARD', `${catNames.get(c.categoryId) ?? ''} ${c.name}`) });
       }
       if (unknownCards) gaps.push(`${unknownCards} masraf kartı ödemesinin tutarı değişken; tahmine katılmadı`);
 
@@ -128,7 +142,7 @@ export class ForecastController {
             if (paid.some((p) => p.employeeId === e.id && p.salaryPeriod === m)) continue;
             byBiz.set(e.businessId, (byBiz.get(e.businessId) ?? new core.Decimal(0)).plus(e.monthlySalary));
           }
-          for (const [businessId, total] of byBiz) items.push({ date: due, amount: total.neg().toString(), certainty: 'ESTIMATED', source: 'SALARY', businessId, label: `${SOURCE_LABEL.SALARY} · ${m}` });
+          for (const [businessId, total] of byBiz) items.push({ date: due, amount: total.neg().toString(), certainty: 'ESTIMATED', source: 'SALARY', businessId, label: `${SOURCE_LABEL.SALARY} · ${m}`, type: 'SALARY' });
         }
         salaryIncluded = true;
       } else gaps.push('Maaşlar bordro izni olmadığı için tahmine katılmadı');
@@ -149,9 +163,14 @@ export class ForecastController {
           .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0))
           .slice(0, 200)
           .map((i) => ({ date: i.date, amount: core.money(i.amount).toFixed(2), certainty: i.certainty, source: i.source, label: i.label, businessId: i.businessId })),
-        allItems: items.filter((i) => i.date >= today && i.date <= last).map((i) => ({ date: i.date, amount: core.money(i.amount).toFixed(2), certainty: i.certainty, source: i.source, label: i.label, businessId: i.businessId })),
+        allItems: items.filter((i) => i.date >= today && i.date <= last).map((i) => ({ date: i.date, amount: core.money(i.amount).toFixed(2), certainty: i.certainty, source: i.source, label: i.label, businessId: i.businessId, branchId: i.branchId ?? null, type: i.type ?? core.calendarTypeOf(i.source, null) })),
         overdueItems: items.filter((i) => i.date < today).sort((a, b) => (a.date < b.date ? -1 : 1)).slice(0, 100)
-          .map((i) => ({ date: i.date, amount: core.money(i.amount).toFixed(2), source: i.source, label: i.label, businessId: i.businessId })),
+          .map((i) => ({ date: i.date, amount: core.money(i.amount).toFixed(2), source: i.source, label: i.label, businessId: i.businessId, type: i.type ?? core.calendarTypeOf(i.source, null) })),
+        overdueTotals: (() => {
+          const od = items.filter((i) => i.date < today);
+          const sumIf = (f: (a: core.Decimal) => boolean) => od.reduce((s, i) => (f(core.money(i.amount)) ? s.plus(i.amount) : s), new core.Decimal(0)).toFixed(2);
+          return { count: od.length, inflow: sumIf((a) => a.gt(0)), outflow: core.money(sumIf((a) => a.lt(0))).abs().toFixed(2) };
+        })(),
       };
     });
   }
