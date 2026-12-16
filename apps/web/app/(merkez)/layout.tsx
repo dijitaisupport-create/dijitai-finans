@@ -77,7 +77,10 @@ const NAV: { group: string; collapsible?: boolean; items: NavItem[] }[] = [
     ] },
     { href: '/gider-kalemleri', label: 'Gider kalemleri' },
     { href: '/kontrol-ayarlari', label: 'Kontrol ve bildirim ayarları' },
-    { href: '/aktarim', label: 'Veri aktarımı' },
+    { href: '/entegrasyonlar', label: 'Entegrasyonlar', tabs: [
+      { href: '/entegrasyonlar', label: 'Entegrasyon merkezi' },
+      { href: '/aktarim', label: 'Veri aktarımı' },
+    ] },
     { href: '/kullanicilar', label: 'Kullanıcılar', adminOnly: true },
   ] },
 ];

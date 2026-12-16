@@ -234,6 +234,8 @@ export class ReceiptsController {
       const prev = await tx.goodsReceipt.findFirst({ where: { source: 'DEPO_OPERASYON', externalRef } });
       if (prev) {
         if (!inScope(ctx.scope, prev.businessId, prev.branchId)) throw new DomainError('Kapsam dışı', 'OUT_OF_SCOPE', 403);
+        // Entegrasyon merkezi mükerrer gönderim sayısı için iz (yeni kayıt yok)
+        await tx.auditLog.create({ data: { tenantId: ctx.tenantId, userId: ctx.userId, action: 'goods_receipt.external_duplicate', entity: 'goods_receipt', entityId: prev.id, data: { externalRef, businessId: prev.businessId } } });
         return { id: prev.id, created: false };
       }
       return { id: (await this.create(tx, ctx, rest, 'DEPO_OPERASYON', externalRef)).id, created: true };

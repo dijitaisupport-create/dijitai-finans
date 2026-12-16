@@ -48,6 +48,7 @@ import { BranchPanelController } from './branchops/branch-panel.controller';
 import { BranchCenterController } from './branchops/branch-center.controller';
 import { BranchExpenseService } from './branchops/branch-expense.service';
 import { OcrService } from './documents/ocr.service';
+import { IntegrationsController } from './integrations/integrations.controller';
 import { IntegrationSettingsController } from './settings/integration-settings.controller';
 
 @Module({})
@@ -56,7 +57,7 @@ export class AppModule {
     return {
       module: AppModule,
       controllers: [HealthController, AuthController, OrgController, AccountsController, TransactionsController, TransfersController, ReconciliationController, PeriodsController, StockController, UsersController, ReportsController, SummaryController, ImportsController, SetupController,
-    GoLiveController, CounterpartiesController, ExpensesController, EInvoicesController, LeasesController, EmployeesController, DocumentsController, ForecastController, LoansController, BudgetController, ProfitabilityController, DayEndController, IntercoController, CorrectionsController, BriefController, CashBookController, BillsController, ControlSettingsController, NotificationsController, PayrollController, ReceiptsController, IntegrationSettingsController, BranchPanelController, BranchCenterController],
+    GoLiveController, CounterpartiesController, ExpensesController, EInvoicesController, LeasesController, EmployeesController, DocumentsController, ForecastController, LoansController, BudgetController, ProfitabilityController, DayEndController, IntercoController, CorrectionsController, BriefController, CashBookController, BillsController, ControlSettingsController, NotificationsController, PayrollController, ReceiptsController, IntegrationSettingsController, BranchPanelController, BranchCenterController, IntegrationsController],
       providers: [
         { provide: CONFIG, useValue: config },
         PrismaService,
