@@ -1,13 +1,16 @@
 import { Body, Controller, Get, NotFoundException, Param, Post, Put, Query } from '@nestjs/common';
 import { z } from 'zod';
-import { ageOpenItems, AgingResult, money, sumAging, todayInTz } from '@dijitai-finans/core';
+import { addMonths, ageOpenItems, AgingResult, money, monthOf, openQueue, sumAging, todayInTz } from '@dijitai-finans/core';
+import { priceInfoFor } from '../einvoices/einvoices.controller';
 import { normalizeName } from '@dijitai-finans/core/import';
 import { Prisma } from '../generated/prisma/client';
 import { PrismaService, Tx } from '../common/prisma.service';
 import { DomainError } from '../common/errors';
 import { fmtDate, isoDate, uuid } from '../common/validate';
 import { Auth, CenterStaff } from '../auth/decorators';
-import { AuthContext, scopeFilter } from '../auth/context';
+import { AuthContext, inScope, scopeFilter } from '../auth/context';
+
+const scopeAllows = (ctx: AuthContext, businessId: string) => inScope(ctx.scope, businessId);
 
 const KINDS = ['CUSTOMER', 'SUPPLIER', 'BOTH'] as const;
 const CounterpartyDto = z.object({
@@ -28,7 +31,10 @@ const AsOfQuery = z.object({ asOf: isoDate.optional(), businessId: uuid.optional
 const ListQuery = z.object({ q: z.string().max(80).optional(), kind: z.enum(KINDS).optional(), active: z.enum(['true', 'false', 'all']).default('true') });
 
 type Side = 'RECEIVABLE' | 'PAYABLE';
-interface OpenLine {
+export interface OpenLine {
+  journalId: string;
+  memo: string | null;
+  branchId: string | null;
   counterpartyId: string | null;
   businessId: string;
   kind: Side;
@@ -55,7 +61,7 @@ export async function openLines(tx: Tx, ctx: AuthContext, asOf: string, opts: { 
   if (opts.businessId) conds.push(Prisma.sql`l."businessId" = ${opts.businessId}::uuid`);
   if (opts.counterpartyId) conds.push(Prisma.sql`l."counterpartyId" = ${opts.counterpartyId}::uuid`);
   return tx.$queryRaw<OpenLine[]>`
-    SELECT l."counterpartyId", l."businessId", l.kind::text AS kind, l.date, j."dueDate", l.amount
+    SELECT j.id AS "journalId", j.memo, l."branchId", l."counterpartyId", l."businessId", l.kind::text AS kind, l.date, j."dueDate", l.amount
     FROM journal_line l JOIN journal j ON j."tenantId" = l."tenantId" AND j.id = l."journalId"
     WHERE ${Prisma.join(conds, ' AND ')}
     ORDER BY l.date, j."createdAt"`;
@@ -166,6 +172,43 @@ export class CounterpartiesController {
         return { journalId: r.journalId, date: fmtDate(r.date), dueDate: fmtDate(r.dueDate), type: r.type, memo: r.memo, side: r.kind, businessId: r.businessId, increase: delta.gt(0) ? delta.toFixed(2) : null, decrease: delta.lt(0) ? delta.abs().toFixed(2) : null, balance: run[r.kind].toFixed(2), reversed: r.reversed, isReversal: r.isReversal };
       });
       const lines = await openLines(tx, ctx, asOf, { counterpartyId: id, businessId: q.businessId });
+      // Ay özeti: bu ay / geçen ay alınan (borç artışı = fatura, vadeli gider) ve ödenen (borç azalışı); satış tarafında da aynı
+      const m = monthOf(asOf);
+      const pm = addMonths(m, -1);
+      const flow = (side: Side, mm: string) => {
+        const own = rows.filter((r) => r.kind === side && fmtDate(r.date)!.startsWith(mm));
+        const inc = own.reduce((acc, r) => acc.plus(side === 'RECEIVABLE' ? r.amount : r.amount.neg()), new Prisma.Decimal(0));
+        const pos = own.filter((r) => (side === 'RECEIVABLE' ? r.amount.gt(0) : r.amount.lt(0))).reduce((acc, r) => acc.plus(r.amount.abs()), new Prisma.Decimal(0));
+        const neg = own.filter((r) => (side === 'RECEIVABLE' ? r.amount.lt(0) : r.amount.gt(0))).reduce((acc, r) => acc.plus(r.amount.abs()), new Prisma.Decimal(0));
+        return { increase: pos.toFixed(2), decrease: neg.toFixed(2), net: inc.toFixed(2) };
+      };
+      // Sıradaki vade: işletme bazında FIFO açık kalemlerin en yakını
+      const nextDue = (side: Side) => {
+        const byBiz = new Map<string, OpenLine[]>();
+        for (const l of lines.filter((x) => x.kind === side)) byBiz.set(l.businessId, [...(byBiz.get(l.businessId) ?? []), l]);
+        const items = [...byBiz.values()].flatMap((g) => openQueue(g.map((l) => ({ date: fmtDate(l.date)!, dueDate: fmtDate(l.dueDate), amount: signed(l) })), asOf).items);
+        if (!items.length) return null;
+        const first = items.reduce((a, b) => (a.due <= b.due ? a : b));
+        const sameDay = items.filter((i) => i.due === first.due).reduce((acc, i) => acc.plus(i.rest), money(0));
+        return { dueDate: first.due, amount: sameDay.toFixed(2), openItems: items.length };
+      };
+      const invRows = await tx.eInvoice.findMany({
+        where: { OR: [{ counterpartyId: id }, ...(c.taxId ? [{ partyTaxId: c.taxId, counterpartyId: null }] : [])], ...(q.businessId ? { businessId: q.businessId } : {}) },
+        orderBy: [{ issueDate: 'desc' }, { number: 'desc' }],
+        take: 100,
+      });
+      const visibleInv = invRows.filter((r) => scopeAllows(ctx, r.businessId));
+      const prices = await priceInfoFor(tx, visibleInv);
+      const invoices = visibleInv.map((r) => {
+        const ls = (r.lines as unknown as { name: string; quantity: string | null; unit: string | null; amount: string }[]) ?? [];
+        return {
+          id: r.id, businessId: r.businessId, direction: r.direction, number: r.number, issueDate: fmtDate(r.issueDate), dueDate: fmtDate(r.dueDate),
+          taxExclusive: money(r.taxExclusive.toString()).toFixed(2), payable: money(r.payable.toString()).toFixed(2), status: r.status, journalId: r.journalId,
+          waybillNo: r.waybillNo, waybillDate: fmtDate(r.waybillDate),
+          items: ls.slice(0, 3).map((l) => ({ name: l.name, quantity: l.quantity, unit: l.unit, amount: l.amount })), itemCount: ls.length,
+          priceAlert: prices.get(r.id)?.alert ?? false,
+        };
+      });
       return {
         id: c.id,
         name: c.name,
@@ -177,6 +220,13 @@ export class CounterpartiesController {
         receivable: ageGrouped(lines.filter((l) => l.kind === 'RECEIVABLE'), asOf),
         payable: ageGrouped(lines.filter((l) => l.kind === 'PAYABLE'), asOf),
         statement: statement.reverse().slice(0, 500),
+        months: { current: m, previous: pm },
+        flows: {
+          payable: { current: flow('PAYABLE', m), previous: flow('PAYABLE', pm) },
+          receivable: { current: flow('RECEIVABLE', m), previous: flow('RECEIVABLE', pm) },
+        },
+        nextDue: { payable: nextDue('PAYABLE'), receivable: nextDue('RECEIVABLE') },
+        invoices,
       };
     });
   }

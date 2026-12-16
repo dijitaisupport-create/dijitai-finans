@@ -11,6 +11,8 @@ export interface OpenItemEntry {
   date: string;
   dueDate?: string | null;
   amount: MoneyInput;
+  /** Kaynak kayıt (açık kalemin hangi kayıttan kaldığını göstermek için) */
+  ref?: string;
 }
 
 export const AGING_BUCKETS = ['notDue', 'd1_30', 'd31_60', 'd61_90', 'd90p'] as const;
@@ -46,12 +48,12 @@ export function bucketOf(daysOverdue: number): AgingBucket {
 }
 
 /** FIFO ile kapanmamış kalemler (vade, kalan) ve kalem kalmadan gelen fazla tutar */
-export function openQueue(entries: OpenItemEntry[], asOf: string): { items: { due: string; rest: Decimal }[]; advance: Decimal } {
+export function openQueue(entries: OpenItemEntry[], asOf: string): { items: { due: string; rest: Decimal; date: string; amount: Decimal; ref?: string }[]; advance: Decimal } {
   const sorted = entries
     .filter((e) => e.date <= asOf)
     .map((e, i) => ({ ...e, i, amt: money(e.amount) }))
     .sort((a, b) => (a.date === b.date ? a.i - b.i : a.date < b.date ? -1 : 1));
-  const queue: { due: string; rest: Decimal }[] = [];
+  const queue: { due: string; rest: Decimal; date: string; amount: Decimal; ref?: string }[] = [];
   let advance = new Decimal(0);
   for (const e of sorted) {
     if (e.amt.isZero()) continue;
@@ -62,7 +64,7 @@ export function openQueue(entries: OpenItemEntry[], asOf: string): { items: { du
         advance = advance.minus(use);
         rest = rest.minus(use);
       }
-      if (rest.gt(0)) queue.push({ due: e.dueDate && e.dueDate >= e.date ? e.dueDate : e.date, rest });
+      if (rest.gt(0)) queue.push({ due: e.dueDate && e.dueDate >= e.date ? e.dueDate : e.date, rest, date: e.date, amount: e.amt, ref: e.ref });
     } else {
       let pay = e.amt.abs();
       while (pay.gt(0) && queue.length) {

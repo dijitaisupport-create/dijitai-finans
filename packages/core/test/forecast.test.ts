@@ -52,6 +52,17 @@ describe('Personel avansı ve kesinti', () => {
     assertBalanced(full);
     expect(full.lines.some((l) => l.kind === 'CASH')).toBe(false);
   });
+  it('maaş resmi (banka) ve elden (kasa) olarak bölünür; gider brüt tutar kalır', () => {
+    const bank = { key: 'banka', kind: 'BANK' as const };
+    const sal = salaryPaid({ businessId: 'A', date: '2026-12-31', moneyAccount: bank, gross: '40000', deduction: '2000', category: 'Personel maaşı', cash: { moneyAccount: acc, amount: '10000' } });
+    assertBalanced(sal);
+    expect(sal.lines.find((l) => l.kind === 'OPEX')!.amount).toBe('40000.00');
+    expect(sal.lines.find((l) => l.kind === 'BANK')).toMatchObject({ amount: '-28000.00', category: 'Resmi maaş ödemesi' });
+    expect(sal.lines.find((l) => l.kind === 'CASH')).toMatchObject({ amount: '-10000.00', category: 'Elden maaş ödemesi' });
+    const allCash = salaryPaid({ businessId: 'A', date: '2026-12-31', moneyAccount: bank, gross: '5000', category: 'x', cash: { moneyAccount: acc, amount: '5000' } });
+    expect(allCash.lines.some((l) => l.kind === 'BANK')).toBe(false);
+    expect(() => salaryPaid({ businessId: 'A', date: '2026-12-31', moneyAccount: bank, gross: '5000', deduction: '1000', category: 'x', cash: { moneyAccount: acc, amount: '4500' } })).toThrow();
+  });
 });
 
 import { loanDisbursement, loanInstallmentPaid } from '../src';

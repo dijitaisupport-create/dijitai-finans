@@ -85,7 +85,7 @@ describe('Belgesiz kasa ve kasa defteri', () => {
     ]);
     expect(grp(book.current, 'BILL')!.total).toBe('800.00');
     expect(grp(book.current, 'RENT')!.total).toBe('2000.00');
-    expect(grp(book.current, 'EXPENSE')!.total).toBe('150.00');
+    expect(grp(book.current, 'MAINT')!.total).toBe('150.00');
     expect(grp(book.current, 'OWNER_OUT')!.total).toBe('3000.00');
     expect(grp(book.current, 'COUNT_OUT')!.total).toBe('60.00');
     expect(book.accounts[0]).toMatchObject({ informal: true, balance: '1990.00' });

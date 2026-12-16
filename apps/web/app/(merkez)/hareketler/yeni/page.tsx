@@ -1,10 +1,11 @@
 'use client';
+import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
-import { FormEvent, useMemo, useState } from 'react';
+import { FormEvent, Suspense, useMemo, useState } from 'react';
 import { api, ApiError, newKey } from '@/lib/api';
 import { useApi, useSubmit } from '@/lib/hooks';
 import { tl } from '@/lib/format';
-import { Alert, Button, Card, Field, MoneyInput, normalizeAmount, PageHeader, SelectOptions, SearchSelect } from '@/components/ui';
+import { Alert, Button, Card, Field, Loading, MoneyInput, normalizeAmount, PageHeader, SelectOptions, SearchSelect } from '@/components/ui';
 import { useMeta } from '@/components/shell/meta';
 
 const TYPES = [
@@ -36,28 +37,49 @@ interface Cp { id: string; name: string; kind: 'CUSTOMER' | 'SUPPLIER' | 'BOTH';
 interface Lease { id: string; businessId: string; property: string; lesseeName: string; monthlyRent: string; outstanding: string }
 
 export default function NewEntry() {
+  return (
+    <Suspense fallback={<Loading />}>
+      <NewEntryForm />
+    </Suspense>
+  );
+}
+
+function NewEntryForm() {
+  const params = useSearchParams();
   const meta = useMeta();
   const leases = useApi<Lease[]>('/kira-sozlesmeleri');
   const cps = useApi<{ items: Cp[] }>('/cariler');
   const cats = useApi<{ items: { id: string; name: string; kind: 'OPEX' | 'COGS'; active: boolean }[] }>('/gider-kalemleri');
   const sources = useApi<{ items: { id: string; name: string; active: boolean }[] }>('/gelir-kaynaklari');
+  // Başka ekrandan ön doldurma (ör. Ödenecekler › "Ödemeyi gir"): tür, işletme, şube, cari, tutar, açıklama. Kullanıcı kaydetmeden önce görür ve değiştirebilir.
+  const pt = params.get('type');
+  const pb = params.get('businessId');
+  const pa = params.get('amount');
+  const linked = {
+    type: pt && TYPES.some((x) => x.v === pt) ? (pt as (typeof TYPES)[number]['v']) : null,
+    businessId: pb && /^[0-9a-f-]{36}$/i.test(pb) ? pb : null,
+    branchId: params.get('branchId') ?? '',
+    counterpartyId: params.get('counterpartyId') ?? '',
+    amount: pa && /^\d+(\.\d{1,2})?$/.test(pa) ? Number(pa).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '',
+    memo: (params.get('memo') ?? '').slice(0, 300),
+  };
   const [incomeSourceId, setSource] = useState('');
   const [invoiceless, setInvoiceless] = useState<boolean | null>(null);
-  const [counterpartyId, setCounterparty] = useState('');
+  const [counterpartyId, setCounterparty] = useState(linked.counterpartyId);
   const [dueDate, setDueDate] = useState('');
   const [key, setKey] = useState(newKey());
-  const [type, setType] = useState<(typeof TYPES)[number]['v']>('CASH_SALE');
-  const [businessId, setBusiness] = useState(meta.businesses[0]?.id ?? '');
-  const [branchId, setBranch] = useState('');
+  const [type, setType] = useState<(typeof TYPES)[number]['v']>(linked.type ?? 'CASH_SALE');
+  const [businessId, setBusiness] = useState(linked.businessId ?? meta.businesses[0]?.id ?? '');
+  const [branchId, setBranch] = useState(linked.branchId);
   const [allocation, setAllocation] = useState<'CENTER' | 'UNALLOCATED'>('CENTER');
   const [activityId, setActivity] = useState('');
   const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
-  const [amount, setAmount] = useState('');
+  const [amount, setAmount] = useState(linked.amount);
   const [accountId, setAccount] = useState('');
   const [category, setCategory] = useState('');
   const [leaseId, setLease] = useState('');
   const [vehicleCount, setVehicles] = useState('');
-  const [memo, setMemo] = useState('');
+  const [memo, setMemo] = useState(linked.memo);
   const [done, setDone] = useState<{ id: string; created: boolean } | null>(null);
   const t = TYPES.find((x) => x.v === type)!;
   const accounts = useMemo(() => meta.accounts.filter((a) => a.businessId === businessId && (t.acc as readonly string[]).includes(a.kind) && (!branchId || !a.branchId || a.branchId === branchId)), [meta.accounts, businessId, t, branchId]);

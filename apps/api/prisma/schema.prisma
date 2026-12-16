@@ -297,6 +297,10 @@ model Employee {
   fullName      String
   title         String
   monthlySalary Decimal   @db.Decimal(18, 2)
+  /// Maaşın resmi (bordrolu) kısmı; kalan elden ödenir. Boşsa ayrım girilmemiş.
+  officialSalary Decimal? @db.Decimal(18, 2)
+  /// Aylık SGK işveren maliyeti (bordrodan elle; tahmini, gider değildir)
+  sgkMonthly    Decimal?  @db.Decimal(18, 2)
   active        Boolean   @default(true)
   startDate     DateTime? @db.Date
   endDate       DateTime? @db.Date
@@ -552,7 +556,7 @@ model ExpenseCategory {
   tenantId  String      @db.Uuid
   name      String
   kind      ExpenseKind
-  /// Kasa defterindeki grup: BILL (fatura), RENT (kira), PAYROLL (maaş), SUPPLY (malzeme), OTHER
+  /// Başlık: BILL (fatura), RENT (kira), PAYROLL (maaş), SGK, TAX (vergi/harç), MAINT (tadilat/temizlik), FEES (komisyon), SUPPLY (malzeme), OTHER
   cashGroup String      @default("OTHER")
   active    Boolean     @default(true)
   createdAt DateTime    @default(now())
@@ -618,6 +622,9 @@ model EInvoice {
   /// Bizim taraf VKN (işletme eşlemesi doğrulaması için)
   ownTaxId       String?
   counterpartyId String?          @db.Uuid
+  /// İrsaliye numarası ve tarihi (malzeme alımında)
+  waybillNo      String?
+  waybillDate    DateTime?        @db.Date
   taxExclusive   Decimal          @db.Decimal(18, 2)
   taxAmount      Decimal          @db.Decimal(18, 2)
   withholding    Decimal          @db.Decimal(18, 2)

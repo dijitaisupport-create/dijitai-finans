@@ -4,18 +4,18 @@ import { useSearchParams } from 'next/navigation';
 import { Suspense, useMemo, useState } from 'react';
 import { useApi } from '@/lib/hooks';
 import { date, monthName, pct, TYPE_LABEL } from '@/lib/format';
-import { Alert, Card, EmptyState, ErrorState, Field, KpiTile, Loading, Money, PageHeader, ProcedureNote, SelectOptions, StatusBadge } from '@/components/ui';
+import { Alert, Card, EmptyState, ErrorState, Field, Loading, Money, PageHeader, ProcedureNote, SelectOptions, StatusBadge } from '@/components/ui';
 import { bizName, useMeta } from '@/components/shell/meta';
 
 type Dir = 'IN' | 'OUT';
 interface Group { key: string; dir: Dir; label: string; total: string; count: number; items: { label: string; total: string; count: number }[] }
-interface Summary { opening: string; inflow: string; outflow: string; net: string; closing: string; groups: Group[] }
+interface Summary { opening: string; inflow: string; outflow: string; net: string; closing: string; expense: string; groups: Group[] }
 interface Line { journalId: string; accountId: string; account: string; date: string; type: string; group: string; dir: Dir; label: string; memo: string | null; amount: string; invoiceless: boolean; fromCard: boolean; isReversal: boolean; reversed: boolean; balance: string }
 interface Book {
   month: string; today: string; isCurrentMonth: boolean;
   periods: { current: { from: string; to: string }; previous: { from: string; to: string }; previousFull: { from: string; to: string }; label: string };
   accounts: { id: string; name: string; businessId: string; branchId: string | null; informal: boolean; balance: string }[];
-  current: Summary; previous: Summary; previousFull: Summary;
+  current: Summary; previous: Summary; previousFull: Summary; todaySummary: Summary | null;
   comparison: { key: string; dir: Dir; label: string; current: string; previous: string; previousFull: string; difference: string; percent: string | null }[];
   lines: Line[];
   listOpening?: string;
@@ -24,6 +24,53 @@ interface Book {
 }
 
 const ALL = '';
+const EXPENSE_KEYS = ['BILL', 'RENT', 'PAYROLL', 'SGK', 'TAX', 'MAINT', 'FEES', 'SUPPLY', 'EXPENSE', 'PAYABLE'];
+
+/** Üst bilgi şeridi: bugün ve bu ay ne geldi, ne çıktı, bunun ne kadarı masraf; şu an kasada ne var */
+function InfoStrip({ data, onShowToday }: { data: Book; onShowToday: () => void }) {
+  const t = data.todaySummary;
+  const todayExpenses = (t?.groups ?? []).filter((g) => EXPENSE_KEYS.includes(g.key)).flatMap((g) => g.items).sort((a, b) => Number(b.total) - Number(a.total));
+  const fig = (label: string, value: string, meta?: string) => (
+    <div className="dj-info-fig">
+      <span className="dj-info-label">{label}</span>
+      <span className="dj-info-value"><Money value={value} /></span>
+      {meta ? <span className="dj-info-meta">{meta}</span> : null}
+    </div>
+  );
+  return (
+    <section className="dj-info" aria-label="Kasa bilgisi: bugün ve bu ay">
+      {t ? (
+        <div className="dj-info-block">
+          <h2 className="dj-info-title">Bugün · {date(data.today)}</h2>
+          <div className="dj-info-figs">
+            {fig('Gelen', t.inflow)}
+            {fig('Çıkan', t.outflow)}
+            {fig('Masraf', t.expense, 'çıkanın masraf kısmı')}
+          </div>
+          <p className="dj-info-note">
+            {todayExpenses.length ? (
+              <>Bugünkü masraflar: {todayExpenses.slice(0, 4).map((i, n) => <span key={i.label}>{n ? ', ' : ''}{i.label} <Money value={i.total} /></span>)}{todayExpenses.length > 4 ? ` ve ${todayExpenses.length - 4} kalem daha` : ''}. </>
+            ) : <>Bugün masraf girilmedi. </>}
+            <button type="button" className="dj-linklike" onClick={onShowToday}>Bugünün hareketlerini göster</button>
+          </p>
+        </div>
+      ) : null}
+      <div className="dj-info-block">
+        <h2 className="dj-info-title">{data.isCurrentMonth ? `Bu ay · ${dayRange(data.periods.current)}` : `${monthName(data.month)} · tam ay`}</h2>
+        <div className="dj-info-figs">
+          {fig('Gelen', data.current.inflow)}
+          {fig('Çıkan', data.current.outflow)}
+          {fig('Masraf', data.current.expense, `geçen ay aynı dönem ${Number(data.previous.expense).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ₺`)}
+        </div>
+      </div>
+      <div className="dj-info-block dj-info-now">
+        <h2 className="dj-info-title">{data.isCurrentMonth ? 'Şu an kasada' : 'Ay sonu kalan'}</h2>
+        <span className="dj-info-big"><Money value={data.current.closing} /></span>
+        <span className="dj-info-meta">Anlık bakiye · ay başı <Money value={data.current.opening} /> · geçen ay sonu <Money value={data.previousFull.closing} /></span>
+      </div>
+    </section>
+  );
+}
 const INFORMAL = 'informal';
 const dayRange = (r: { from: string; to: string }) => `${Number(r.from.slice(8))}–${Number(r.to.slice(8))} ${monthName(r.from.slice(0, 7))}`;
 
@@ -49,9 +96,7 @@ function BookPage() {
   const { data, error, loading, reload } = useApi<Book>(`/kasa-defteri${qs ? `?${qs}` : ''}`);
   const m = data?.month ?? month;
   const single = data?.accounts.length === 1 ? data.accounts[0] : null;
-  const g = (s: Summary | undefined, k: string) => s?.groups.find((x) => x.key === k)?.total ?? '0.00';
   const prevLabel = data ? (data.isCurrentMonth ? `Geçen ay (${dayRange(data.periods.previous)})` : `${monthName(data.periods.previous.from.slice(0, 7))}`) : '';
-  const kpi = (cur: string, prev: string) => ({ current: cur, previous: prev, percent: Number(prev) === 0 ? null : String(((Number(cur) - Number(prev)) / Math.abs(Number(prev))) * 100), status: 'final', measure: 'period_total' });
   const entryHref = `/kasa-defteri/gunluk${single ? `?accountId=${single.id}` : ''}`;
 
   return (
@@ -66,6 +111,7 @@ function BookPage() {
           <li>Gelen para gelir kaynağına, giden para gider kaleminin kasa grubuna göre toplanır (grupları Gider kalemleri sayfasından değiştirebilirsiniz).</li>
           <li>Elden nakit çıkışı ve elden nakit girişi gelir veya gider sayılmaz; kasadan çıkan/giren para olarak ayrı satırda görünür. Satış hasılatı ise nakit gelir olarak gelir kaynağıyla girilir.</li>
           <li>Kalan = ay başı kasa + gelen − çıkan. Ters kayıt, düzelttiği kaydın satırında eksi tutar olarak görünür.</li>
+          <li><strong>Kasa defteri ile Gelir ve gider farkı:</strong> Kasa defteri yalnız kasadaki nakdin girişini ve çıkışını gösterir (ne zaman ödendiyse o gün). Gelir ve gider ise işin kendisini gösterir: vadeli satış, sonradan ödenecek fatura, bankadan ödenen gider de oradadır. Kasada ne kaldığını burada, işletmenin kâr ettiğini veya zarar ettiğini Gelir ve gider ile raporlarda izleyin.</li>
           <li>Belgesiz kasa, faturasız nakit akışı olan yerlerin kasasıdır (ör. otopark). Görmek ve kayıt girmek ayrı izin ister; grup toplamları herkes için aynıdır.</li>
         </ul>
       </ProcedureNote>
@@ -89,30 +135,19 @@ function BookPage() {
         {sel === ALL || sel === INFORMAL ? (
           <Field label="İşletme">{(id) => <select id={id} value={biz} onChange={(e) => setBiz(e.target.value)}><SelectOptions items={meta.businesses.map((b) => ({ id: b.id, name: b.shortName }))} placeholder="Tüm işletmeler" /></select>}</Field>
         ) : null}
-        <Field label="Ay">{(id) => <input id={id} type="month" value={m} max={data?.today.slice(0, 7)} onChange={(e) => { setMonth(e.target.value); setDay(''); }} style={{ maxWidth: 180 }} />}</Field>
-        <Field label="Hareket listesi günü" optional hint="Boşsa ayın tüm hareketleri">{(id) => <input id={id} type="date" value={day} min={data?.periods.current.from} max={data?.periods.current.to} onChange={(e) => setDay(e.target.value)} style={{ maxWidth: 180 }} />}</Field>
+        <Field label="Ay">{(id) => <input id={id} type="month" value={m} max={data?.today.slice(0, 7)} onChange={(e) => { setMonth(e.target.value); setDay(''); }} />}</Field>
+        <Field label="Hareket listesi günü" optional hint="Boşsa ayın tüm hareketleri">{(id) => <input id={id} type="date" value={day} min={data?.periods.current.from} max={data?.periods.current.to} onChange={(e) => setDay(e.target.value)} />}</Field>
       </form>
       {loading && !data ? <Loading /> : error ? <ErrorState error={error} onRetry={reload} /> : data ? (
         !data.accounts.length ? (
-          <EmptyState title="Kasa yok" reason={sel === INFORMAL ? 'Kapsamınızda belgesiz olarak işaretlenmiş kasa yok. Banka ve kasa ekranından bir kasayı belgesiz olarak işaretleyebilirsiniz.' : 'Kapsamınızda tanımlı kasa bulunmuyor.'} action={<Link className="dj-btn" href="/hesaplar">Banka ve kasa</Link>} />
+          <EmptyState title="Kasa yok" reason={sel === INFORMAL ? 'Kapsamınızda belgesiz olarak işaretlenmiş kasa yok. Banka ve kasa ekranından bir kasayı belgesiz olarak işaretleyebilirsiniz.' : biz ? 'Seçilen işletmede kasa yok. Banka ve kasa ekranından kasa ekleyin.' : 'Henüz kasa açılmadı. Banka ve kasa ekranından bir kasa ekleyin; firmaya bağlı olmayan nakit akışı için İşletme ve şubeler ekranından firmasız nakit birimi açın (kasası birlikte açılır).'} action={<div className="row" style={{ flexWrap: 'wrap', justifyContent: 'center' }}><Link className="dj-btn" data-variant="primary" href="/hesaplar">Kasa ekle</Link><Link className="dj-btn" href="/isletmeler">Firmasız nakit birimi aç</Link></div>} />
         ) : (
           <div className="stack">
             <p className="muted" style={{ margin: 0 }}>
               {single ? <><strong>{single.name}</strong> · {bizName(meta, single.businessId)} {single.informal ? <StatusBadge tone="info">Belgesiz kasa</StatusBadge> : null}</> : <>{data.accounts.length} kasa birlikte · {data.accounts.filter((a) => a.informal).length} belgesiz</>}
               {' · '}{data.isCurrentMonth ? `${dayRange(data.periods.current)} (bugüne kadar)` : `${monthName(data.month)} tam ay`}
             </p>
-            <div className="dj-dayend-summary" role="list" aria-label="Kasa özeti">
-              <div className="dj-kpi" role="listitem"><span className="dj-kpi-label">Ay başı kasada</span><span className="dj-kpi-value"><Money value={data.current.opening} /></span><span className="dj-kpi-meta">Anlık bakiye ({date(data.periods.current.from)} öncesi)</span></div>
-              <div role="listitem" style={{ display: 'contents' }}><KpiTile label="Gelen para" kpi={kpi(data.current.inflow, data.previous.inflow)} previousLabel={prevLabel} /></div>
-              <div role="listitem" style={{ display: 'contents' }}><KpiTile label="Çıkan para" kpi={kpi(data.current.outflow, data.previous.outflow)} previousLabel={prevLabel} upIsGood={false} /></div>
-              <div role="listitem" style={{ display: 'contents' }}><KpiTile label="Elden nakit çıkışı" kpi={kpi(g(data.current, 'OWNER_OUT'), g(data.previous, 'OWNER_OUT'))} previousLabel={prevLabel} /></div>
-              <div className="dj-kpi" role="listitem" data-size="lg">
-                <span className="dj-kpi-label">{data.isCurrentMonth ? 'Şu an kasada' : 'Ay sonu kalan'}</span>
-                <span className="dj-kpi-value"><Money value={data.current.closing} /></span>
-                <span className="dj-kpi-meta">Anlık bakiye ({date(data.periods.current.to)} sonu) · Geçen ay sonu <Money value={data.previousFull.closing} /></span>
-              </div>
-            </div>
-
+            <InfoStrip data={data} onShowToday={() => { setDay(data.today); setTimeout(() => document.getElementById('kasa-hareketler')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50); }} />
             {data.pending ? (
               <Card title="Ay sonu tahmini" subtitle="Tahmindir: bu ay ödenmesi beklenen ama henüz girilmemiş masraf kartları. Kartta ödeme hesabı olmadığından bu kasadan ödeneceği varsayılır." actions={<StatusBadge tone="warning">Tahmini</StatusBadge>}>
                 {data.pending.items.length ? (
@@ -214,7 +249,7 @@ function BookPage() {
               <Alert tone="warning" title="Bu kasalarda henüz sayım girilmedi">Gün sonunda sayılan tutarı Günlük kasa girişi veya Gün sonu ekranından girin. Fark kayda alınır ve incelemeye düşer.</Alert>
             )}
 
-            <Card title={day ? `${date(day)} hareketleri ve kalan` : 'Hareketler ve kalan (cari)'} subtitle="Ne geldi, ne çıktı, her hareketten sonra kasada ne kaldı. Satıra tıklayınca kaynak kayıt açılır. En yeni üstte.">
+            <Card id="kasa-hareketler" title={day ? `${date(day)} hareketleri ve kalan` : 'Hareketler ve kalan (cari)'} subtitle="Ne geldi, ne çıktı, her hareketten sonra kasada ne kaldı. Satıra tıklayınca kaynak kayıt açılır. En yeni üstte.">
               {data.lines.length ? (
                 <div className="dj-table-wrap">
                   <table className="dj-table">

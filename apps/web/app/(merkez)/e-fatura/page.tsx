@@ -1,6 +1,7 @@
 'use client';
+import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
-import { FormEvent, useMemo, useRef, useState } from 'react';
+import { FormEvent, Suspense, useMemo, useRef, useState } from 'react';
 import { api, ApiError, newKey } from '@/lib/api';
 import { useApi, useSubmit } from '@/lib/hooks';
 import { date, tl } from '@/lib/format';
@@ -12,11 +13,14 @@ type Status = 'PENDING' | 'POSTED' | 'IGNORED';
 interface Row {
   id: string; businessId: string; direction: 'IN' | 'OUT'; number: string; issueDate: string; dueDate: string | null; typeCode: string | null; partyName: string; partyTaxId: string | null;
   counterpartyId: string | null; taxExclusive: string; taxAmount: string; withholding: string; payable: string; status: Status; journalId: string | null; ignoreReason: string | null; source: string;
+  waybillNo: string | null; waybillDate: string | null; priceAlert?: boolean;
 }
+interface PriceInfo { previous: { id: string; number: string; issueDate: string; taxExclusive: string } | null; totalChangePct: string | null; changes: { name: string; unit: string | null; previousPrice: string; currentPrice: string; changePct: string }[]; alert: boolean }
 interface List { counts: Record<Status, number>; items: Row[] }
 interface Detail extends Omit<Row, 'counterpartyId'> {
   ettn: string; profile: string | null; partyIsPerson: boolean; ownCheck: 'MATCH' | 'MISMATCH' | 'UNVERIFIED'; vatEffect: string; fileName: string; postable: boolean; warnings: string[];
-  lines: { name: string; quantity: string | null; unit: string | null; amount: string; taxPercent: string | null }[];
+  lines: { name: string; quantity: string | null; unit: string | null; amount: string; taxPercent: string | null; unitPrice?: string | null }[];
+  price: PriceInfo | null;
   journal: { id: string; date: string } | null;
   counterparty: { id: string; name: string; kind: string } | null;
   counterpartyCandidates: { id: string; name: string; kind: string }[];
@@ -33,13 +37,24 @@ const TABS: { value: Status; label: string }[] = [
 const DIR_LABEL = { IN: 'Gelen (alış)', OUT: 'Giden (satış)' } as const;
 
 export default function EInvoicePage() {
+  return (
+    <Suspense fallback={<Loading />}>
+      <EInvoice />
+    </Suspense>
+  );
+}
+
+function EInvoice() {
+  const params = useSearchParams();
   const meta = useMeta();
   const [status, setStatus] = useState<Status>('PENDING');
   const [businessId, setBusiness] = useState('');
   const qs = new URLSearchParams({ status });
   if (businessId) qs.set('businessId', businessId);
   const list = useApi<List>(`/e-fatura?${qs}`);
-  const [open, setOpen] = useState<string | null>(null);
+  // Başka ekrandan doğrudan fatura açma (ör. Ödenecekler › fiyat uyarısı): /e-fatura?fatura=<id>
+  const linked = params.get('fatura');
+  const [open, setOpen] = useState<string | null>(linked && /^[0-9a-f-]{36}$/i.test(linked) ? linked : null);
   const [result, setResult] = useState<UploadResult | null>(null);
   const canImport = meta.permissions.includes('import');
   return (
@@ -76,7 +91,7 @@ export default function EInvoicePage() {
                 <tbody>
                   {list.data.items.map((r) => (
                     <tr key={r.id}>
-                      <td><strong>{r.number}</strong><div className="muted" style={{ fontSize: 12 }}>{DIR_LABEL[r.direction]} · {bizName(meta, r.businessId)}{r.typeCode && r.typeCode !== 'SATIS' ? ` · ${r.typeCode}` : ''}</div></td>
+                      <td><strong>{r.number}</strong> {r.priceAlert ? <StatusBadge tone="warning">Fiyat farkı</StatusBadge> : null}<div className="muted" style={{ fontSize: 12 }}>{DIR_LABEL[r.direction]} · {bizName(meta, r.businessId)}{r.typeCode && r.typeCode !== 'SATIS' ? ` · ${r.typeCode}` : ''}{r.waybillNo ? ` · irsaliye ${r.waybillNo}` : ''}</div></td>
                       <td>{r.partyName}<div style={{ fontSize: 12 }}>{r.counterpartyId ? <span className="muted">Cariye bağlı</span> : <StatusBadge tone="warning">Cari eşleşmedi</StatusBadge>}</div></td>
                       <td>{date(r.issueDate)}<div className="muted" style={{ fontSize: 12 }}>{r.dueDate ? `vade ${date(r.dueDate)}` : 'vade yok'}</div></td>
                       <td className="num"><Money value={r.taxExclusive} /></td>
@@ -175,6 +190,8 @@ function DetailBody({ d, canImport, onDone }: { d: Detail; canImport: boolean; o
   const [allocation, setAllocation] = useState<'CENTER' | 'UNALLOCATED'>('UNALLOCATED');
   const [confirmSale, setConfirmSale] = useState(false);
   const [reason, setReason] = useState('');
+  const [waybillNo, setWaybillNo] = useState(d.waybillNo ?? '');
+  const [waybillDate, setWaybillDate] = useState(d.waybillDate ?? '');
   const [confirmEl, confirm] = useConfirm();
   const card = d.recurringCards.find((c) => c.id === cardId);
   const catOptions = useMemo(() => (cats.data?.items ?? []).filter((c) => c.active && c.name !== 'Personel maaşı').map((c) => ({ id: c.id, name: c.kind === 'COGS' ? `${c.name} (maliyet)` : c.name })), [cats.data]);
@@ -186,6 +203,7 @@ function DetailBody({ d, canImport, onDone }: { d: Detail; canImport: boolean; o
         ...(cpMode === 'new' ? { createCounterparty: true } : { counterpartyId }),
         ...(card ? { recurringExpenseId: card.id } : { categoryId: d.direction === 'IN' ? categoryId : undefined, branchId: branchId || null, allocation: branchId ? undefined : allocation }),
         confirmNoOtherSale: d.direction === 'OUT' ? confirmSale : undefined,
+        ...(d.direction === 'IN' ? { waybillNo: waybillNo.trim() || null, waybillDate: waybillNo.trim() && waybillDate ? waybillDate : null } : {}),
       },
     });
     await onDone();
@@ -209,11 +227,24 @@ function DetailBody({ d, canImport, onDone }: { d: Detail; canImport: boolean; o
         <dt>KDV hariç</dt><dd><Money value={d.taxExclusive} /></dd>
         <dt>KDV</dt><dd><Money value={d.taxAmount} />{Number(d.withholding) ? <> · tevkifat <Money value={d.withholding} /></> : null}</dd>
         <dt>Ödenecek</dt><dd><strong><Money value={d.payable} /></strong></dd>
+        {d.waybillNo ? <><dt>İrsaliye</dt><dd>{d.waybillNo}{d.waybillDate ? ` · ${date(d.waybillDate)}` : ''}</dd></> : null}
+        {d.price?.previous ? (
+          <><dt>Önceki fatura</dt><dd>{d.price.previous.number} · {date(d.price.previous.issueDate)} · KDV hariç <Money value={d.price.previous.taxExclusive} />{d.price.totalChangePct !== null ? <> · <strong>{Number(d.price.totalChangePct) > 0 ? '+' : '−'}%{Math.abs(Number(d.price.totalChangePct)).toLocaleString('tr-TR')}</strong></> : null}</dd></>
+        ) : null}
       </dl>
+      {d.price?.changes.length ? (
+        <div className="dj-table-wrap">
+          <table className="dj-table">
+            <caption className="sr-only">Birim fiyatı değişen kalemler</caption>
+            <thead><tr><th>Fiyatı değişen kalem</th><th className="num">Önceki birim fiyat</th><th className="num">Bu fatura</th><th className="num">Değişim</th></tr></thead>
+            <tbody>{d.price.changes.map((c) => <tr key={c.name}><td>{c.name}{c.unit ? <span className="muted"> ({c.unit})</span> : null}</td><td className="num"><Money value={c.previousPrice} /></td><td className="num"><Money value={c.currentPrice} /></td><td className="num"><StatusBadge tone="warning">{Number(c.changePct) > 0 ? '+' : '−'}%{Math.abs(Number(c.changePct)).toLocaleString('tr-TR')}</StatusBadge></td></tr>)}</tbody>
+          </table>
+        </div>
+      ) : null}
       {d.lines.length ? (
         <details className="dj-advanced"><summary>Fatura satırları ({d.lines.length})</summary>
-          <div className="dj-table-wrap"><table className="dj-table"><thead><tr><th>Mal / hizmet</th><th className="num">Miktar</th><th className="num">KDV %</th><th className="num">Tutar</th></tr></thead>
-            <tbody>{d.lines.map((l, i) => <tr key={i}><td>{l.name}</td><td className="num">{l.quantity ? `${Number(l.quantity).toLocaleString('tr-TR')} ${l.unit ?? ''}` : '—'}</td><td className="num">{l.taxPercent ?? '—'}</td><td className="num"><Money value={l.amount} /></td></tr>)}</tbody></table></div>
+          <div className="dj-table-wrap"><table className="dj-table"><thead><tr><th>Mal / hizmet</th><th className="num">Miktar</th><th className="num">Birim fiyat</th><th className="num">KDV %</th><th className="num">Tutar</th></tr></thead>
+            <tbody>{d.lines.map((l, i) => <tr key={i}><td>{l.name}</td><td className="num">{l.quantity ? `${Number(l.quantity).toLocaleString('tr-TR')} ${l.unit ?? ''}` : '—'}</td><td className="num">{l.unitPrice ? <Money value={l.unitPrice} /> : '—'}</td><td className="num">{l.taxPercent ?? '—'}</td><td className="num"><Money value={l.amount} /></td></tr>)}</tbody></table></div>
         </details>
       ) : null}
       {d.warnings.map((w, i) => <Alert key={i} tone="warning" title="Kontrol edin">{w}</Alert>)}
@@ -241,6 +272,8 @@ function DetailBody({ d, canImport, onDone }: { d: Detail; canImport: boolean; o
               <Field label="Gider kalemi" hint={d.suggestion.reason ? `Öneri: ${d.suggestion.reason}` : undefined}>{(id) => <SearchSelect id={id} label="Kalem" value={categoryId} onChange={setCat} placeholder="Kalem seçin" options={catOptions} />}</Field>
             ) : null}
             {!card ? <Field label="Şube" optional hint="Boşsa şubesiz">{(id) => <SearchSelect id={id} label="Şube" value={branchId} onChange={setBranch} placeholder="Şubesiz" options={meta.branches.filter((b) => b.businessId === d.businessId).map((b) => ({ id: b.id, name: b.name }))} />}</Field> : <p className="muted" style={{ margin: 0 }}>{card.branchId ? `Şube: ${branchName(meta, card.branchId)}` : 'Kart şubesiz'}</p>}
+            {d.direction === 'IN' ? <Field label="İrsaliye no" optional hint={d.waybillNo ? 'Faturadan okundu' : 'Malzeme alımında sevk irsaliyesi'}>{(id) => <input id={id} value={waybillNo} onChange={(e) => setWaybillNo(e.target.value)} maxLength={60} />}</Field> : null}
+            {d.direction === 'IN' && waybillNo.trim() ? <Field label="İrsaliye tarihi" optional>{(id) => <input id={id} type="date" value={waybillDate} max={new Date().toISOString().slice(0, 10)} onChange={(e) => setWaybillDate(e.target.value)} />}</Field> : null}
             {!card && !branchId ? <Field label="Şubesiz tutarın niteliği">{(id) => <select id={id} value={allocation} onChange={(e) => setAllocation(e.target.value as 'CENTER' | 'UNALLOCATED')}><option value="UNALLOCATED">Henüz dağıtılmadı</option><option value="CENTER">Gerçekten merkeze ait</option></select>}</Field> : null}
             {d.direction === 'OUT' ? (
               <label style={{ gridColumn: '1 / -1', display: 'flex', gap: 8, alignItems: 'flex-start' }}>

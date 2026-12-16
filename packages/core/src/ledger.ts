@@ -365,13 +365,27 @@ export function advanceRepayment(p: Dim & { date: string; moneyAccount: { key: s
  * Maaş ödemesi ve avans kesintisi: gider brüt maaş kadar bir kez yazılır; ödenen = maaş − kesinti, kesinti avans alacağını kapatır.
  * Kesinti maaşı aşamaz. Kesinti yoksa sıradan ödenmiş gider kaydıyla aynıdır.
  */
-export function salaryPaid(p: Dim & { date: string; moneyAccount: { key: string; kind: 'CASH' | 'BANK' }; gross: MoneyInput; deduction?: MoneyInput | null; category: string }): JournalDraft {
+/** Maaşın resmi (bordrolu) ve elden ödenen kısımlarının para satırlarındaki etiketi */
+export const SALARY_OFFICIAL_LABEL = 'Resmi maaş ödemesi';
+export const SALARY_CASH_LABEL = 'Elden maaş ödemesi';
+
+/**
+ * Maaş ödemesi: gider brüt tutar (personelin şubesi), avans kesintisi avans alacağını kapatır, kalan net tutar ödenir.
+ * Net tutar iki kısma ayrılabilir: resmi (genelde bankadan) ve elden (genelde kasadan). Toplam gider değişmez.
+ */
+export function salaryPaid(
+  p: Dim & { date: string; moneyAccount: { key: string; kind: 'CASH' | 'BANK' }; gross: MoneyInput; deduction?: MoneyInput | null; category: string; cash?: { moneyAccount: { key: string; kind: 'CASH' | 'BANK' }; amount: MoneyInput } | null },
+): JournalDraft {
   const g = pos(p.gross);
   const d = money(p.deduction ?? 0);
   if (d.lt(0) || d.gt(g)) throw new Error('Kesinti sıfırdan küçük veya maaştan büyük olamaz');
   const net = g.minus(d);
+  const cash = money(p.cash?.amount ?? 0);
+  if (cash.lt(0) || cash.gt(net)) throw new Error('Elden ödenen kısım sıfırdan küçük veya net maaştan büyük olamaz');
+  const official = net.minus(cash);
   const lines: LineDraft[] = [{ accountKey: 'OPEX', kind: 'OPEX', businessId: p.businessId, branchId: p.branchId, activityId: p.activityId, amount: g.toFixed(2), category: p.category }];
-  if (net.gt(0)) lines.push({ accountKey: p.moneyAccount.key, kind: p.moneyAccount.kind, businessId: p.businessId, branchId: p.branchId, amount: net.neg().toFixed(2) });
+  if (official.gt(0)) lines.push({ accountKey: p.moneyAccount.key, kind: p.moneyAccount.kind, businessId: p.businessId, branchId: p.branchId, amount: official.neg().toFixed(2), category: SALARY_OFFICIAL_LABEL });
+  if (cash.gt(0)) lines.push({ accountKey: p.cash!.moneyAccount.key, kind: p.cash!.moneyAccount.kind, businessId: p.businessId, branchId: p.branchId, amount: cash.neg().toFixed(2), category: SALARY_CASH_LABEL });
   if (d.gt(0)) lines.push({ accountKey: 'ADVANCE', kind: 'ADVANCE', businessId: p.businessId, branchId: p.branchId, amount: d.neg().toFixed(2), category: 'Avans kesintisi' });
   return { type: 'EXPENSE', date: p.date, lines };
 }

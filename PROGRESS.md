@@ -244,3 +244,13 @@ Geliştirme veritabanı: `pnpm --filter @dijitai-finans/api db:reset-dev` (yaln�
 - Web: İşletme ve şubeler sayfasında Firma ekle / Şube ekle / Firmasız nakit birimi ekle ve birim listesi; kasa defterinde "Hareketler ve kalan (cari)" tablosu, Kalan sütunu, Devreden satırı.
 - Testler: core 71/71, API 77/77 (cashbook 4/4: yeni lunapark testi + kalan sütunu), e2e tam koşu 80/84 → 4 hata etiket seçicisiydi, düzeltilip kasa-defteri.spec 6/6 (masaüstü + mobil) geçti. Lint, tip kontrolü, derleme temiz.
 - Yayında değil; iki yeni migration (cash_book, standalone_unit) yayın onayı bekliyor.
+
+### 2026-12-16 — Faturalar ve masraflar, gider başlıkları, cari, personel maliyeti, kasa bilgi şeridi
+- CSS: filtre satırı üstten hizalı (yardım metni olan alan kaymıyor), "Nasıl çalışır" kartı ile filtre kartı arası boşluk, odak halkası inceltildi, dosya seçici taşmıyor; sayfalardaki satır içi `maxWidth` kaldırıldı.
+- Migration `20261217010000_headings_payroll_waybill`: yeni başlıklar (SGK, TAX, MAINT, FEES) + kalemlerin yeniden gruplanması, `employee.officialSalary` / `sgkMonthly`, `e_invoice.waybillNo` / `waybillDate`.
+- Core: başlık etiketleri, `summarizeCashBook.expense`, UBL birim fiyatı + irsaliye + `priceChanges`, `salaryPaid` resmi/elden ayrımı, `openQueue` ref.
+- API: `GET /api/gider-basliklari`, `GET /api/odenecekler` (yeni `src/bills`), e-Fatura fiyat karşılaştırması ve irsaliye, cari ayrıntısında aylık akış / sıradaki vade / faturalar, personel şube özeti (resmi, elden, SGK, toplam maliyet) ve bölünmüş maaş ödemesi, kasa defteri `todaySummary`, günlük özette fiyat uyarısı kuralı.
+- Web: `/odenecekler`, `/gider-basliklari`, kasa defteri üst bilgi şeridi (Bugün / Bu ay / Şu an kasada), masraf kartları başlıklara göre gruplu, e-Fatura irsaliye alanları + fiyat tablosu + `?fatura=` bağlantısı, cari sayfasında özet kutuları ve Faturalar kartı, personel şube tablosu ve resmi/elden/SGK alanları, hareket formu ön doldurma, Gelir ve gider listesinde kalem filtresi.
+- Testler: core 73/73; API 80/80 (yeni `test/bills.test.ts` 4/4, `cashbook.test` Temizlik → MAINT); tip kontrolü, lint, derleme temiz; e2e yeni `e2e/faturalar.spec.ts` + güncellenen `masraf`, `kira-personel` (masaüstü 1440 + mobil 375). Tam e2e 88/90; kalan 2 hata `kurulum.spec` yardımcısının Windows'ta `npx`i kabuksuz çağırmasıydı, düzeltildi, sonra 90/90.
+- Yerel test için izole Docker PostgreSQL `dijitai-finans-pg-dev` (127.0.0.1:55440) kullanıldı; başka konteynere dokunulmadı.
+- Yayında değil; yeni migration yayın onayı bekliyor.

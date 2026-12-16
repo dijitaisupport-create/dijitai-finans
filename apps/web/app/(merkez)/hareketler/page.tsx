@@ -1,6 +1,7 @@
 'use client';
+import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
-import { useMemo, useState } from 'react';
+import { Suspense, useMemo, useState } from 'react';
 import { useApi } from '@/lib/hooks';
 import { date, TYPE_LABEL } from '@/lib/format';
 import { Button, Card, EmptyState, ErrorState, Field, Loading, Money, PageHeader, StatusBadge } from '@/components/ui';
@@ -17,13 +18,31 @@ const monthStart = () => new Date().toISOString().slice(0, 8) + '01';
 const today = () => new Date().toISOString().slice(0, 10);
 
 export default function MovementsPage() {
+  return (
+    <Suspense fallback={<Loading />}>
+      <Movements />
+    </Suspense>
+  );
+}
+
+function Movements() {
+  const params = useSearchParams();
   const meta = useMeta();
   const [scope, setScope] = useState<ScopeValue>({ businessId: '', branchId: '', activityId: '' });
-  const [from, setFrom] = useState(monthStart());
-  const [to, setTo] = useState(today());
+  // Başka ekrandan gelen filtre (ör. Gider başlıkları › kalem): ?category=…&month=YYYY-AA
+  const pm = params.get('month');
+  const linkedMonth = pm && /^\d{4}-\d{2}$/.test(pm) ? pm : null;
+  const monthEnd = (m: string) => {
+    const [y, mm] = m.split('-').map(Number);
+    const end = new Date(Date.UTC(y, mm, 0)).toISOString().slice(0, 10);
+    return end < today() ? end : today();
+  };
+  const [from, setFrom] = useState(linkedMonth ? `${linkedMonth}-01` : monthStart());
+  const [to, setTo] = useState(linkedMonth ? monthEnd(linkedMonth) : today());
   const [type, setType] = useState('');
   const [page, setPage] = useState(1);
-  const path = useMemo(() => `/hareketler?from=${from}&to=${to}&page=${page}${type ? `&type=${type}` : ''}${scopeQuery(scope) ? `&${scopeQuery(scope)}` : ''}`, [from, to, page, type, scope]);
+  const [category, setCategory] = useState((params.get('category') ?? '').slice(0, 60));
+  const path = useMemo(() => `/hareketler?from=${from}&to=${to}&page=${page}${type ? `&type=${type}` : ''}${category ? `&category=${encodeURIComponent(category)}` : ''}${scopeQuery(scope) ? `&${scopeQuery(scope)}` : ''}`, [from, to, page, type, category, scope]);
   const { data, error, loading, reload } = useApi<List>(path);
   return (
     <>
@@ -40,6 +59,7 @@ export default function MovementsPage() {
           )}
         </Field>
         <ScopeFilters value={scope} onChange={(v) => { setScope(v); setPage(1); }} />
+        {category ? <Button type="button" size="sm" onClick={() => { setCategory(''); setPage(1); }} aria-label={`Kalem filtresini kaldır: ${category}`}>Kalem: {category} ✕</Button> : null}
       </form>
       <ErrorState error={error} onRetry={reload} />
       {loading && !data ? <Loading /> : null}

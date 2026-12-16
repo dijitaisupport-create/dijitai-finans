@@ -35,6 +35,7 @@ describe('Kasa defteri (belgesiz kasa senaryosu)', () => {
     expect(s.inflow).toBe('8000.00'); // 6000 + 1500 + 500
     expect(s.outflow).toBe('6950.00'); // 800 + 2000 + 150 + 3000 + 1000
     expect(s.closing).toBe('1250.00');
+    expect(s.expense).toBe('2950.00'); // masraf: elektrik + kira + temizlik; elden nakit ve transfer masraf değil
     const g = Object.fromEntries(s.groups.map((x) => [x.key, x]));
     expect(g.SALES.total).toBe('7500.00');
     expect(g.SALES.items.map((i) => i.label)).toEqual(['Otopark günlük hasılat', 'Otopark abonelik']);
@@ -76,6 +77,12 @@ describe('Kasa defteri (belgesiz kasa senaryosu)', () => {
     expect(suggestCashGroup('İşyeri kirası (ödenen)', 'OPEX')).toBe('RENT');
     expect(suggestCashGroup('Personel maaşı', 'OPEX')).toBe('PAYROLL');
     expect(suggestCashGroup('Kafe malzeme maliyeti', 'COGS')).toBe('SUPPLY');
-    expect(suggestCashGroup('Temizlik', 'OPEX')).toBe('OTHER');
+    expect(suggestCashGroup('Temizlik', 'OPEX')).toBe('MAINT');
+    expect(suggestCashGroup('Tadilat', 'OPEX')).toBe('MAINT');
+    expect(suggestCashGroup('SGK işveren primi', 'OPEX')).toBe('SGK');
+    expect(suggestCashGroup('Vergi, harç ve aidat', 'OPEX')).toBe('TAX');
+    expect(suggestCashGroup('POS komisyonu', 'OPEX')).toBe('FEES');
+    expect(suggestCashGroup('Banka masrafı ve komisyon', 'OPEX')).toBe('FEES');
+    expect(suggestCashGroup('Muhasebe ve danışmanlık', 'OPEX')).toBe('OTHER');
   });
 });

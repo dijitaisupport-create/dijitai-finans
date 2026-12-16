@@ -12,6 +12,7 @@ import { DayEndController } from '../dayend/dayend.controller';
 import { ForecastController } from '../forecast/forecast.controller';
 import { CounterpartiesController } from '../counterparties/counterparties.controller';
 import { PeriodsController } from '../periods/periods.controller';
+import { BillsController } from '../bills/bills.controller';
 import { IntercoController } from '../interco/interco.controller';
 import { missingDocuments } from '../documents/documents.controller';
 import { isoDate } from '../common/validate';
@@ -44,7 +45,7 @@ const CHECK_RULES: Record<string, { severity: Severity; area: string; title: (n:
   LOAN_OVERDUE: { severity: 'critical', area: 'Krediler', title: (n) => `${n} kredi taksiti vadesinde ödenmemiş görünüyor`, reason: 'Vadesi geçmiş, ödeme kaydı olmayan taksit var.', action: 'Ödendiyse taksiti Krediler ekranından ödenmiş olarak kaydedin; ödenmediyse bankayla görüşün.', href: '/krediler' },
   RENT_OVERDUE: { severity: 'warning', area: 'Kiralar', title: (n) => `${n} kiracıdan vadesi geçmiş kira alacağı var`, reason: 'Tahakkuk edilmiş kira vadesinde tahsil edilmemiş.', action: 'Tahsil edildiyse tahsilatı girin; edilmediyse kiracıyla iletişime geçin.', href: '/kiralar' },
   RENT_NOT_ACCRUED: { severity: 'warning', area: 'Kiralar', title: (n) => `${n} sözleşmenin bu ayki kirası tahakkuk edilmemiş`, reason: 'Vade günü geçti ama bu ayın kira geliri kaydedilmedi; dönem geliri eksik görünür.', action: 'Kiralar ekranından bu ayın kiralarını tahakkuk ettirin.', href: '/kiralar' },
-  EXPENSE_OVERDUE: { severity: 'warning', area: 'Giderler', title: (n) => `${n} düzenli gider faturası girilmemiş`, reason: 'Masraf kartının vadesi geçti, kaydı yok; gider eksik görünür.', action: 'Faturayı veya ödemeyi Masraf kartları ekranından girin.', href: '/masraf-kartlari' },
+  EXPENSE_OVERDUE: { severity: 'warning', area: 'Giderler', title: (n) => `${n} düzenli gider faturası girilmemiş`, reason: 'Masraf kartının vadesi geçti, kaydı yok; gider eksik görünür.', action: 'Faturayı veya ödemeyi Ödenecekler ya da Masraf kartları ekranından girin.', href: '/odenecekler' },
   POS_UNSETTLED: { severity: 'warning', area: 'POS', title: (n) => `${n} POS hesabında 3 günden eski bankaya geçmemiş satış var`, reason: 'Kart satışının banka geçişi kaydedilmedi veya banka ekstresi gelmedi.', action: 'Banka ekstresini kontrol edip POS geçişini Gün sonu ekranından kaydedin.', href: '/gun-sonu' },
   INTERCO_MISMATCH: { severity: 'warning', area: 'Grup içi', title: (n) => `${n} işletme çiftinde grup içi bakiye eşleşmiyor`, reason: 'İki tarafın grup içi cari bakiyesi toplamı sıfır değil.', action: 'Grup içi işlemler ekranında farkı ve yolda olan parayı kontrol edin.', href: '/grup-ici' },
   SOURCE_STALE: { severity: 'info', area: 'Veri kaynakları', title: (n) => `${n} veri kaynağı güncel değil`, reason: 'Kaynağın son kapsadığı gün dünden eski; o kaynaktan gelen rakamlar eksik olabilir.', action: 'Banka ve kasa ekstrelerini Veri aktarımı ekranından yükleyin.', href: '/aktarim' },
@@ -65,6 +66,7 @@ export class BriefController {
   private readonly aging: CounterpartiesController;
   private readonly periods: PeriodsController;
   private readonly interco: IntercoController;
+  private readonly bills: BillsController;
 
   constructor(
     private readonly db: PrismaService,
@@ -78,6 +80,7 @@ export class BriefController {
     this.aging = new CounterpartiesController(db);
     this.periods = new PeriodsController(db);
     this.interco = new IntercoController(db, ledger);
+    this.bills = new BillsController(db, ledger);
   }
 
   @CenterStaff()
@@ -151,7 +154,10 @@ export class BriefController {
     const recOver = core.money(aging.receivables.total.overdue);
     const payOver = core.money(aging.payables.total.overdue);
     if (recOver.gt(0)) push({ key: 'AR_OVERDUE', severity: 'info', area: 'Borç ve alacak', title: `Vadesi geçmiş alacak ${tl(recOver)}`, reason: 'Vadesi geçtiği halde tahsil edilmemiş müşteri ve kiracı alacakları.', action: 'Borç ve alacak ekranında en büyük gecikmelerden başlayarak takip edin.', amount: recOver.toFixed(2), count: null, href: '/borc-alacak', source: 'Borç ve alacak yaşlandırma' });
-    if (payOver.gt(0)) push({ key: 'AP_OVERDUE', severity: 'warning', area: 'Borç ve alacak', title: `Vadesi geçmiş borç ${tl(payOver)}`, reason: 'Vadesi geçtiği halde ödeme kaydı olmayan tedarikçi borçları. Ödendiyse kayıt eksik demektir.', action: 'Ödendiyse ödemeyi girin; ödenmediyse ödeme planı yapın.', amount: payOver.toFixed(2), count: null, href: '/borc-alacak', source: 'Borç ve alacak yaşlandırma' });
+    if (payOver.gt(0)) push({ key: 'AP_OVERDUE', severity: 'warning', area: 'Borç ve alacak', title: `Vadesi geçmiş borç ${tl(payOver)}`, reason: 'Vadesi geçtiği halde ödeme kaydı olmayan tedarikçi borçları. Ödendiyse kayıt eksik demektir.', action: 'Ödendiyse ödemeyi girin; ödenmediyse ödeme planı yapın.', amount: payOver.toFixed(2), count: null, href: '/odenecekler', source: 'Borç ve alacak yaşlandırma' });
+    const bills = await this.bills.due(ctx, {});
+    const alertCount = bills.alerts.invoices.length + bills.alerts.cards.length;
+    if (alertCount) push({ key: 'PRICE_ALERT', severity: 'warning', area: 'Faturalar', title: `${alertCount} faturada önceki aya göre aşırı fiyat farkı`, reason: `Aynı tedarikçinin önceki faturasına göre birim fiyatı %15 veya toplamı %30 ve üzeri değişen ${bills.alerts.invoices.length} e-Fatura, tahminden %20 ve üzeri sapan ${bills.alerts.cards.length} masraf kartı kaydı.`, action: 'Ödenecekler ekranındaki fiyat uyarılarını açıp tedarikçiyle kontrol edin.', amount: null, count: alertCount, href: '/odenecekler#fiyat-uyarilari', source: 'e-Fatura ve masraf kartları (son 60 gün)' });
 
     // Belgeler ve kapanış
     if (docs.length) push({ key: 'DOCS', severity: 'info', area: 'Belgeler', title: `Bu ay ${docs.length} kayıtta fatura veya dekont eksik`, reason: 'Gider, ödeme ve veresiye kayıtlarında belge yok; ay kapanışında sorun çıkarır.', action: 'Eksik belgeler ekranından belgeleri ekleyin.', amount: null, count: docs.length, href: '/belgeler', source: 'Eksik belgeler' });

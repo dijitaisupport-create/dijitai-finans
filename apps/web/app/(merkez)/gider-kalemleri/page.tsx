@@ -6,11 +6,10 @@ import { useApi, useSubmit } from '@/lib/hooks';
 import { Alert, Button, Card, EmptyState, ErrorState, Field, Loading, PageHeader, ProcedureNote, StatusBadge } from '@/components/ui';
 import { useMeta } from '@/components/shell/meta';
 
-type CashGroup = 'BILL' | 'RENT' | 'PAYROLL' | 'SUPPLY' | 'OTHER';
+import { Heading as CashGroup, HEADING_LABEL as CASH_GROUP } from '@/lib/headings';
+
 interface Cat { id: string; name: string; kind: 'OPEX' | 'COGS'; cashGroup: CashGroup; active: boolean }
 interface Source { id: string; name: string; active: boolean }
-/** Kasa defterinde giden paranın gruplandığı başlıklar */
-const CASH_GROUP: Record<CashGroup, string> = { BILL: 'Fatura (elektrik, su, doğalgaz, iletişim)', RENT: 'Ödenen kira', PAYROLL: 'Maaş', SUPPLY: 'Malzeme ve maliyet', OTHER: 'Diğer masraf' };
 interface Data { items: Cat[]; unlisted: { name: string; kind: 'OPEX' | 'COGS'; lineCount: number }[] }
 const KIND = { OPEX: 'Faaliyet gideri', COGS: 'Satılan ürün/hizmet maliyeti' } as const;
 
@@ -20,9 +19,11 @@ export default function ExpenseCategoriesPage() {
   const d = useApi<Data>('/gider-kalemleri');
   const [name, setName] = useState('');
   const [kind, setKind] = useState<'OPEX' | 'COGS'>('OPEX');
-  const add = useSubmit(async (n: string, k: 'OPEX' | 'COGS') => {
-    await api('/gider-kalemleri', { method: 'POST', json: { name: n, kind: k } });
+  const [group, setGroup] = useState<CashGroup | ''>('');
+  const add = useSubmit(async (n: string, k: 'OPEX' | 'COGS', g?: CashGroup | '') => {
+    await api('/gider-kalemleri', { method: 'POST', json: { name: n, kind: k, ...(g ? { cashGroup: g } : {}) } });
     setName('');
+    setGroup('');
     await d.reload();
   });
   const toggle = useSubmit(async (c: Cat) => {
@@ -52,16 +53,17 @@ export default function ExpenseCategoriesPage() {
           <li>Hareket girerken kalem bu listeden seçilir; “Elektrik” ile “elektrik faturası” ayrı kalem olmaz.</li>
           <li>Kalem adı sonradan değiştirilmez, çünkü geçmiş raporlar bu adla durur. Kullanılmayan kalemi pasife alın.</li>
           <li>Yeni kalemi merkez yöneticisi ekler. Faaliyet gideri yönetimsel sonuçta giderlere, maliyet (SMM) satılan ürün/hizmet maliyetine yazılır.</li>
-          <li>Kasa defteri grubu, kasadan çıkan paranın hangi başlıkta görüneceğini belirler (fatura, kira, maaş, malzeme, diğer). Değiştirmek geçmiş kayıtları değiştirmez, yalnız gruplamayı değiştirir.</li>
+          <li>Başlık, giderin hangi grupta toplanacağını belirler: faturalar, kira, maaş, SGK primleri, vergi ve harçlar, tadilat ve temizlik, POS ve banka komisyonları, malzeme, diğer. Kasa defteri ve Gider başlıkları ekranı bu başlıkları kullanır. Değiştirmek geçmiş kayıtları değiştirmez, yalnız gruplamayı değiştirir.</li>
           <li>Gelir kaynakları, kasaya gelen paranın nereden geldiğini gösterir (otopark hasılatı, abonelik…).</li>
         </ul>
       </ProcedureNote>
       <div className="stack">
         {admin ? (
           <Card title="Kalem ekle">
-            <form className="dj-form" onSubmit={(e: FormEvent) => { e.preventDefault(); void add.run(name, kind); }}>
+            <form className="dj-form" onSubmit={(e: FormEvent) => { e.preventDefault(); void add.run(name, kind, group); }}>
               <Field label="Kalem adı">{(id) => <input id={id} value={name} onChange={(e) => setName(e.target.value)} required minLength={2} maxLength={60} />}</Field>
               <Field label="Türü">{(id) => <select id={id} value={kind} onChange={(e) => setKind(e.target.value as 'OPEX' | 'COGS')}><option value="OPEX">{KIND.OPEX}</option><option value="COGS">{KIND.COGS}</option></select>}</Field>
+              <Field label="Başlık" optional hint="Boşsa addan önerilir (ör. “SGK” → SGK primleri)">{(id) => <select id={id} value={group} onChange={(e) => setGroup(e.target.value as CashGroup | '')}><option value="">Addan öner</option>{(Object.keys(CASH_GROUP) as CashGroup[]).map((g) => <option key={g} value={g}>{CASH_GROUP[g]}</option>)}</select>}</Field>
               {add.error ? <div style={{ gridColumn: '1 / -1' }}><Alert tone="critical" title="Kalem eklenemedi">{add.error.message}</Alert></div> : null}
               <div className="dj-form-actions"><Button variant="primary" type="submit" busy={add.busy} disabled={name.trim().length < 2}>Kalemi kaydet</Button></div>
             </form>
@@ -94,14 +96,14 @@ export default function ExpenseCategoriesPage() {
                 {!rows.length ? <EmptyState title="Bu türde kalem yok" reason="Yukarıdan ekleyebilirsiniz." /> : (
                   <div className="dj-table-wrap">
                     <table className="dj-table">
-                      <thead><tr><th>Kalem</th><th>Kasa defteri grubu</th><th>Durum</th><th><span className="sr-only">İşlem</span></th></tr></thead>
+                      <thead><tr><th>Kalem</th><th>Başlık</th><th>Durum</th><th><span className="sr-only">İşlem</span></th></tr></thead>
                       <tbody>
                         {rows.map((c) => (
                           <tr key={c.id}>
                             <td>{c.name}</td>
                             <td>
                               {admin && c.name !== 'Personel maaşı' ? (
-                                <select aria-label={`${c.name} kasa defteri grubu`} value={c.cashGroup} disabled={regroup.busy} onChange={(e) => void regroup.run(c, e.target.value as CashGroup)}>
+                                <select aria-label={`${c.name} başlığı`} value={c.cashGroup} disabled={regroup.busy} onChange={(e) => void regroup.run(c, e.target.value as CashGroup)}>
                                   {(Object.keys(CASH_GROUP) as CashGroup[]).map((g) => <option key={g} value={g}>{CASH_GROUP[g]}</option>)}
                                 </select>
                               ) : CASH_GROUP[c.cashGroup]}

@@ -19,6 +19,8 @@ export interface UblLine {
   unit: string | null;
   amount: string;
   taxPercent: string | null;
+  /** Birim fiyat (KDV hariç): PriceAmount, yoksa tutar / miktar. Hesaplanamazsa null */
+  unitPrice: string | null;
 }
 export interface UblInvoice {
   ettn: string;
@@ -37,6 +39,8 @@ export interface UblInvoice {
   payable: string;
   lines: UblLine[];
   notes: string[];
+  /** İrsaliye (DespatchDocumentReference): malzeme alımında faturaya bağlı sevk belgesi */
+  waybill: { number: string; date: string | null } | null;
 }
 
 export class UblError extends Error {}
@@ -125,15 +129,25 @@ export function parseUblInvoice(xml: string): UblInvoice {
   const lines = ((inv.InvoiceLine as unknown[] | undefined) ?? []).slice(0, 500).map((l) => {
     const q = get(l, 'InvoicedQuantity');
     const pct = text(get(l, 'TaxTotal', 'TaxSubtotal', 'Percent'));
+    const lineAmount = amt(get(l, 'LineExtensionAmount'), 'Satır tutarı', false);
+    const priceText = text(get(l, 'Price', 'PriceAmount'));
+    const qty = text(q);
+    let unitPrice: string | null = null;
+    if (priceText && /^\d+(\.\d+)?$/.test(priceText)) unitPrice = money(priceText).toDecimalPlaces(4).toFixed(4);
+    else if (qty && /^\d+(\.\d+)?$/.test(qty) && !money(qty).isZero()) unitPrice = money(lineAmount).div(qty).toDecimalPlaces(4).toFixed(4);
     return {
       name: (text(get(l, 'Item', 'Name')) ?? '').slice(0, 200),
       quantity: text(q),
       unit: q && typeof q === 'object' ? String((q as Record<string, unknown>)['@unitCode'] ?? '') || null : null,
-      amount: amt(get(l, 'LineExtensionAmount'), 'Satır tutarı', false),
+      amount: lineAmount,
       taxPercent: pct,
+      unitPrice,
     };
   });
   const currency = (text(inv.DocumentCurrencyCode) ?? 'TRY').toUpperCase();
+  const wbNumber = text(get(inv, 'DespatchDocumentReference', 'ID'));
+  const wbDate = text(get(inv, 'DespatchDocumentReference', 'IssueDate'));
+  const waybill = wbNumber ? { number: wbNumber.slice(0, 60), date: wbDate && isValidDate(wbDate) ? wbDate : null } : null;
   return {
     ettn: ettn.toLowerCase(),
     number,
@@ -151,5 +165,39 @@ export function parseUblInvoice(xml: string): UblInvoice {
     payable: amt(get(total, 'PayableAmount'), 'Ödenecek tutar'),
     lines,
     notes: ((inv.Note as unknown[] | undefined) ?? []).map(text).filter(Boolean).slice(0, 5) as string[],
+    waybill,
   };
+}
+
+/** Fiyat karşılaştırması için kalem adı: büyük/küçük harf, boşluk ve noktalama farkı yok sayılır */
+export const priceKey = (name: string, unit: string | null) => `${name.toLocaleLowerCase('tr-TR').replace(/[^\p{L}\p{N}]+/gu, ' ').trim()}|${unit ?? ''}`;
+
+export interface PriceChange {
+  name: string;
+  unit: string | null;
+  previousPrice: string;
+  currentPrice: string;
+  /** Yüzde değişim, bir ondalık */
+  changePct: string;
+}
+
+/**
+ * Aynı tedarikçinin önceki faturasıyla birim fiyat karşılaştırması. Yalnız aynı ad ve birimdeki kalemler karşılaştırılır;
+ * eşleşmeyen kalem için uyarı üretilmez (uydurma karşılaştırma yok). Eşik varsayılan %15.
+ */
+export function priceChanges(current: Pick<UblLine, 'name' | 'unit' | 'unitPrice'>[], previous: Pick<UblLine, 'name' | 'unit' | 'unitPrice'>[], thresholdPct = 15): PriceChange[] {
+  const prev = new Map<string, string>();
+  for (const l of previous) if (l.unitPrice && l.name) prev.set(priceKey(l.name, l.unit), l.unitPrice);
+  const out: PriceChange[] = [];
+  const seen = new Set<string>();
+  for (const l of current) {
+    if (!l.unitPrice || !l.name) continue;
+    const k = priceKey(l.name, l.unit);
+    const p = prev.get(k);
+    if (!p || seen.has(k) || money(p).isZero()) continue;
+    seen.add(k);
+    const pct = money(l.unitPrice).minus(p).div(p).times(100);
+    if (pct.abs().gte(thresholdPct)) out.push({ name: l.name, unit: l.unit, previousPrice: money(p).toFixed(2), currentPrice: money(l.unitPrice).toFixed(2), changePct: pct.toDecimalPlaces(1).toFixed(1) });
+  }
+  return out;
 }

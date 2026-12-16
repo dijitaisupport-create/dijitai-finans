@@ -16,6 +16,10 @@ const EmployeeCreate = z.object({
   fullName: z.string().trim().min(3, 'Ad soyad en az 3 karakter').max(120),
   title: z.string().trim().min(2).max(60),
   monthlySalary: amount,
+  /** Maaşın resmi (bordrolu) kısmı; kalan elden ödenir */
+  officialSalary: amount.nullable().optional(),
+  /** Aylık SGK işveren maliyeti (bordrodan; sistem hesaplamaz) */
+  sgkMonthly: amount.nullable().optional(),
   startDate: isoDate.optional(),
   note: z.string().trim().max(300).optional(),
 });
@@ -24,12 +28,29 @@ const EmployeeUpdate = z.object({
   fullName: z.string().trim().min(3).max(120).optional(),
   title: z.string().trim().min(2).max(60).optional(),
   monthlySalary: amount.optional(),
+  officialSalary: amount.nullable().optional(),
+  sgkMonthly: amount.nullable().optional(),
   startDate: isoDate.nullable().optional(),
   endDate: isoDate.nullable().optional(),
   active: z.boolean().optional(),
   note: z.string().trim().max(300).nullable().optional(),
 });
-const PayDto = z.object({ period: month, date: isoDate, amount: amount.optional(), deduction: amount.optional(), accountId: uuid, idempotencyKey: z.string().min(8).max(80), memo: z.string().trim().max(200).optional() });
+const PayDto = z.object({
+  period: month,
+  date: isoDate,
+  amount: amount.optional(),
+  deduction: amount.optional(),
+  /** Resmi kısmın ödendiği hesap (genelde banka) */
+  accountId: uuid,
+  /** Elden ödenen kısım ve hesabı (genelde kasa); verilmezse net tutarın tamamı resmi sayılır */
+  cashAmount: amount.optional(),
+  cashAccountId: uuid.optional(),
+  idempotencyKey: z.string().min(8).max(80),
+  memo: z.string().trim().max(200).optional(),
+}).refine((d) => !d.cashAmount || Number(d.cashAmount) === 0 || !!d.cashAccountId, { message: 'Elden ödenen kısım için kasa seçin', path: ['cashAccountId'] });
+const officialOk = (monthly: string, official: string | null | undefined) => {
+  if (official && core.money(official).gt(monthly)) throw new DomainError('Resmi kısım aylık net maaştan büyük olamaz', 'OFFICIAL_EXCEEDS_SALARY');
+};
 const AdvanceDto = z.object({ date: isoDate, amount, accountId: uuid, idempotencyKey: z.string().min(8).max(80), memo: z.string().trim().max(200).optional() });
 
 /**
@@ -61,6 +82,7 @@ export class EmployeesController {
             ORDER BY j."employeeId", j.date DESC`
         : [];
       const adv = payroll ? await this.advanceBalances(tx, all.map((e) => e.id)) : new Map<string, core.Decimal>();
+      const split = payroll && all.length ? await this.paidSplit(tx, all.map((e) => e.id), m) : new Map<string, { official: string; cash: string; other: string }>();
       const items = all.map((e) => {
         const p = paid.filter((x) => x.employeeId === e.id);
         const l = last.find((x) => x.employeeId === e.id);
@@ -70,6 +92,10 @@ export class EmployeesController {
           ...(payroll
             ? {
                 monthlySalary: e.monthlySalary.toFixed(2),
+                officialSalary: e.officialSalary?.toFixed(2) ?? null,
+                cashSalary: e.officialSalary ? core.money(e.monthlySalary.toFixed(2)).minus(e.officialSalary.toFixed(2)).toFixed(2) : null,
+                sgkMonthly: e.sgkMonthly?.toFixed(2) ?? null,
+                paidSplit: split.get(e.id) ?? null,
                 paidThisMonth: p.length ? p.reduce((s, x) => s.plus(x.amount.toString()), core.money(0)).toFixed(2) : null,
                 lastPayment: l ? { date: fmtDate(l.date), amount: core.money(l.amount.toString()).toFixed(2) } : null,
                 advanceBalance: (adv.get(e.id) ?? core.money(0)).toFixed(2),
@@ -78,11 +104,53 @@ export class EmployeesController {
         };
       });
       const active = all.filter((e) => e.active);
+      const sumOf = (es: typeof active, f: (e: (typeof active)[number]) => string | null | undefined) => es.reduce((acc, e) => acc.plus(f(e) ?? 0), core.money(0)).toFixed(2);
       const byBusiness = Array.from(new Set(active.map((e) => e.businessId))).map((b) => {
         const es = active.filter((e) => e.businessId === b);
-        return { businessId: b, headcount: es.length, ...(payroll ? { monthlyPayroll: es.reduce((s, e) => s.plus(e.monthlySalary.toString()), core.money(0)).toFixed(2), unpaid: es.filter((e) => !paid.some((p) => p.employeeId === e.id)).length } : {}) };
+        return { businessId: b, headcount: es.length, ...(payroll ? { monthlyPayroll: sumOf(es, (e) => e.monthlySalary.toFixed(2)), unpaid: es.filter((e) => !paid.some((p) => p.employeeId === e.id)).length } : {}) };
       });
-      return { month: m, canSeePayroll: payroll, items, byBusiness, totals: { headcount: active.length, ...(payroll ? { monthlyPayroll: byBusiness.reduce((s, b) => s.plus(b.monthlyPayroll ?? 0), core.money(0)).toFixed(2), unpaid: byBusiness.reduce((s, b) => s + (b.unpaid ?? 0), 0) } : {}) } };
+      // Şube bazında: kaç kişi, net maaş (resmi/elden), SGK maliyeti, toplam maliyet, bu ay ödenen. Maaş rakamları bordro izni ister.
+      const unitKey = (e: (typeof active)[number]) => `${e.businessId}|${e.branchId ?? ''}`;
+      const byBranch = Array.from(new Set(active.map(unitKey))).map((k) => {
+        const es = active.filter((e) => unitKey(e) === k);
+        const [businessId, branchId] = k.split('|');
+        const base = { businessId, branchId: branchId || null, headcount: es.length };
+        if (!payroll) return base;
+        const net = core.money(sumOf(es, (e) => e.monthlySalary.toFixed(2)));
+        const withSplit = es.filter((e) => e.officialSalary !== null);
+        const official = core.money(sumOf(withSplit, (e) => e.officialSalary!.toFixed(2)));
+        const cashPart = core.money(sumOf(withSplit, (e) => e.monthlySalary.toFixed(2))).minus(official);
+        const sgk = core.money(sumOf(es, (e) => e.sgkMonthly?.toFixed(2)));
+        const paidHere = es.reduce((acc, e) => acc.plus(paid.filter((p) => p.employeeId === e.id).reduce((x, p) => x.plus(p.amount.toString()), core.money(0))), core.money(0));
+        return {
+          ...base,
+          monthlyPayroll: net.toFixed(2),
+          official: official.toFixed(2),
+          cash: cashPart.toFixed(2),
+          /** Resmi/elden ayrımı girilmemiş personelin maaş toplamı (uydurulmaz, ayrı gösterilir) */
+          unsplit: net.minus(official).minus(cashPart).toFixed(2),
+          splitMissing: es.length - withSplit.length,
+          sgk: sgk.toFixed(2),
+          sgkMissing: es.filter((e) => !e.sgkMonthly).length,
+          totalCost: net.plus(sgk).toFixed(2),
+          paidThisMonth: paidHere.toFixed(2),
+          unpaid: es.filter((e) => !paid.some((p) => p.employeeId === e.id)).length,
+        };
+      });
+      const t = (k: 'monthlyPayroll' | 'official' | 'cash' | 'unsplit' | 'sgk' | 'totalCost' | 'paidThisMonth') => byBranch.reduce((acc, b) => acc.plus((b as Record<string, unknown>)[k] as string ?? 0), core.money(0)).toFixed(2);
+      return {
+        month: m,
+        canSeePayroll: payroll,
+        items,
+        byBusiness,
+        byBranch,
+        totals: {
+          headcount: active.length,
+          ...(payroll
+            ? { monthlyPayroll: t('monthlyPayroll'), official: t('official'), cash: t('cash'), unsplit: t('unsplit'), splitMissing: active.filter((e) => e.officialSalary === null).length, sgk: t('sgk'), sgkMissing: active.filter((e) => !e.sgkMonthly).length, totalCost: t('totalCost'), paidThisMonth: t('paidThisMonth'), unpaid: byBusiness.reduce((acc, b) => acc + (b.unpaid ?? 0), 0) }
+            : {}),
+        },
+      };
     });
   }
 
@@ -94,7 +162,8 @@ export class EmployeesController {
     return this.db.tx(ctx, async (tx) => {
       if (!inScope(ctx.scope, dto.businessId, dto.branchId ?? null)) throw new DomainError('Kapsam dışı işletme/şube', 'OUT_OF_SCOPE', 403);
       if (dto.branchId) await this.branchOf(tx, dto.branchId, dto.businessId, dto.startDate ?? core.todayInTz());
-      const e = await tx.employee.create({ data: { tenantId: ctx.tenantId, businessId: dto.businessId, branchId: dto.branchId ?? null, fullName: dto.fullName, title: dto.title, monthlySalary: dto.monthlySalary, startDate: dto.startDate ? dateOf(dto.startDate) : null, note: dto.note || null } });
+      officialOk(dto.monthlySalary, dto.officialSalary);
+      const e = await tx.employee.create({ data: { tenantId: ctx.tenantId, businessId: dto.businessId, branchId: dto.branchId ?? null, fullName: dto.fullName, title: dto.title, monthlySalary: dto.monthlySalary, officialSalary: dto.officialSalary ?? null, sgkMonthly: dto.sgkMonthly ?? null, startDate: dto.startDate ? dateOf(dto.startDate) : null, note: dto.note || null } });
       await tx.auditLog.create({ data: { tenantId: ctx.tenantId, userId: ctx.userId, action: 'employee.create', entity: 'employee', entityId: e.id, data: { businessId: dto.businessId } } });
       return { id: e.id };
     });
@@ -112,6 +181,7 @@ export class EmployeesController {
       const start = dto.startDate === undefined ? fmtDate(e.startDate) : dto.startDate;
       const end = dto.endDate === undefined ? fmtDate(e.endDate) : dto.endDate;
       if (start && end && end < start) throw new DomainError('Çıkış tarihi giriş tarihinden önce olamaz', 'DATES');
+      officialOk(dto.monthlySalary ?? e.monthlySalary.toFixed(2), dto.officialSalary === undefined ? e.officialSalary?.toFixed(2) : dto.officialSalary);
       if (dto.branchId) {
         if (!inScope(ctx.scope, e.businessId, dto.branchId)) throw new DomainError('Kapsam dışı şube', 'OUT_OF_SCOPE', 403);
         await this.branchOf(tx, dto.branchId, e.businessId, core.todayInTz());
@@ -120,6 +190,7 @@ export class EmployeesController {
         where: { id },
         data: {
           branchId: dto.branchId === undefined ? undefined : dto.branchId, fullName: dto.fullName, title: dto.title, monthlySalary: dto.monthlySalary,
+          officialSalary: dto.officialSalary, sgkMonthly: dto.sgkMonthly,
           startDate: dto.startDate === undefined ? undefined : dto.startDate ? dateOf(dto.startDate) : null,
           endDate: dto.endDate === undefined ? undefined : dto.endDate ? dateOf(dto.endDate) : null,
           // Çıkış tarihi girilen personel pasife alınır
@@ -160,8 +231,17 @@ export class EmployeesController {
         if (deduction.gt(open)) throw new DomainError(`Kesinti açık avanstan (${open.toFixed(2)} TL) fazla olamaz`, 'DEDUCTION_EXCEEDS_ADVANCE');
         if (deduction.gt(gross)) throw new DomainError('Kesinti maaştan fazla olamaz', 'DEDUCTION_EXCEEDS_SALARY');
       }
-      const draft = core.salaryPaid({ businessId: e.businessId, branchId: e.branchId, date: dto.date, moneyAccount: { key: acc.id, kind: acc.kind }, gross: gross.toFixed(2), deduction: deduction.toFixed(2), category: PAYROLL_CATEGORY });
-      const memo = [`${dto.period} maaşı`, deduction.gt(0) ? `avans kesintisi ${deduction.toFixed(2)}` : null, dto.memo].filter(Boolean).join(' · ').slice(0, 300);
+      const cashPart = core.money(dto.cashAmount ?? 0);
+      let cash: { moneyAccount: { key: string; kind: 'CASH' | 'BANK' }; amount: string } | null = null;
+      if (cashPart.gt(0)) {
+        const cacc = await tx.moneyAccount.findUnique({ where: { id: dto.cashAccountId! } });
+        if (!cacc || (cacc.kind !== 'BANK' && cacc.kind !== 'CASH')) throw new DomainError('Elden ödeme için kasa veya banka hesabı seçin', 'ACCOUNT_KIND');
+        if (cacc.businessId !== e.businessId) throw new DomainError('Maaş, personelin bağlı olduğu işletmenin hesabından ödenir (pilot kuralı)', 'PAYROLL_CROSS_BUSINESS');
+        if (cashPart.gt(gross.minus(deduction))) throw new DomainError('Elden ödenen kısım net ödenecek tutardan büyük olamaz', 'CASH_EXCEEDS_NET');
+        cash = { moneyAccount: { key: cacc.id, kind: cacc.kind }, amount: cashPart.toFixed(2) };
+      }
+      const draft = core.salaryPaid({ businessId: e.businessId, branchId: e.branchId, date: dto.date, moneyAccount: { key: acc.id, kind: acc.kind }, gross: gross.toFixed(2), deduction: deduction.toFixed(2), category: PAYROLL_CATEGORY, cash });
+      const memo = [`${dto.period} maaşı`, cash ? `elden ${cashPart.toFixed(2)}` : null, deduction.gt(0) ? `avans kesintisi ${deduction.toFixed(2)}` : null, dto.memo].filter(Boolean).join(' · ').slice(0, 300);
       return this.ledger.post(tx, ctx, draft, { idempotencyKey: key, employeeId: e.id, salaryPeriod: dto.period, memo, allocation: 'CENTER' });
     });
   }
@@ -246,6 +326,26 @@ export class EmployeesController {
       WHERE j."employeeId" = ANY(${ids}::uuid[]) AND j."reversedById" IS NULL AND j."reversalOfId" IS NULL
         AND (j."salaryPeriod" = ${m} OR (j."salaryPeriod" IS NULL AND j.date BETWEEN ${`${m}-01`}::date AND ${end}::date))
       GROUP BY j."employeeId", j.id, j."idempotencyKey"`;
+  }
+
+  /** Bu ay ödenen maaşın resmi / elden kısmı (para satırı etiketlerinden; etiketsiz eski kayıtlar "ayrımsız") */
+  private async paidSplit(tx: Tx, ids: string[], m: string) {
+    const [y, mm] = m.split('-').map(Number);
+    const end = new Date(Date.UTC(y, mm, 0)).toISOString().slice(0, 10);
+    const rows = await tx.$queryRaw<{ employeeId: string; category: string | null; amount: core.Decimal }[]>`
+      SELECT j."employeeId", l.category, -SUM(l.amount) AS amount
+      FROM journal j JOIN journal_line l ON l."journalId" = j.id AND l."tenantId" = j."tenantId" AND l.kind IN ('CASH','BANK')
+      WHERE j."employeeId" = ANY(${ids}::uuid[]) AND j."reversedById" IS NULL AND j."reversalOfId" IS NULL AND j.type = 'EXPENSE'
+        AND (j."salaryPeriod" = ${m} OR (j."salaryPeriod" IS NULL AND j.date BETWEEN ${`${m}-01`}::date AND ${end}::date))
+      GROUP BY 1, 2`;
+    const out = new Map<string, { official: string; cash: string; other: string }>();
+    for (const r of rows) {
+      const cur = out.get(r.employeeId) ?? { official: '0.00', cash: '0.00', other: '0.00' };
+      const k = r.category === core.SALARY_CASH_LABEL ? 'cash' : r.category === core.SALARY_OFFICIAL_LABEL ? 'official' : 'other';
+      cur[k] = core.money(cur[k]).plus(r.amount.toString()).toFixed(2);
+      out.set(r.employeeId, cur);
+    }
+    return out;
   }
 
   private async branchOf(tx: Tx, branchId: string, businessId: string, date: string) {

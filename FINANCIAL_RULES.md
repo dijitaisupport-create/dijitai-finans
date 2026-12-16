@@ -206,3 +206,22 @@ Bakiye göstergelerinde faaliyet filtresi uygulanmaz (nakit faaliyete bölünmez
 - **Günlük kasa girişi:** gelirler (gelir kaynağıyla), masraflar (gider kalemi veya bu ayın masraf kartı), elden nakit çıkışı / girişi ve sayım tek veritabanı işleminde yazılır; biri hata verirse hiçbiri yazılmaz. Aynı form anahtarıyla tekrar gönderim yeni hareket ve ikinci sayım üretmez. Maaş bu formdan girilmez (bordro izni ve personel seçimi gerekir). Gelecek tarih reddedilir.
 - **Cari / ekstre (satır satır kalan):** hareket listesinde her satırın "Kalan" değeri = devreden (listelenen ilk günden önceki bakiye, açılış dahil) + o satıra kadar giren − çıkan; eskiden yeniye birikir, en yeni üstte listelenir. Birden çok kasa birlikte seçildiyse kalan, seçili kasaların toplamıdır. 1.000 satırı aşan listede devreden satırı gösterilmez.
 - **Firmasız nakit birimi** (ör. lunapark): firmaya bağlı olmayan, yalnız nakit giriş-çıkışı izlenen yer. `business.standalone = true` yönetim birimi olarak açılır; hukuki kişi eşlemesi beklenmez ve bu birimden resmî çıktı üretilmez. Açılırken kendi belgesiz kasası ("<ad> Kasası", şubesiz), gelir kaynağı ("<ad> hasılatı") ve faaliyeti (aynı adlı faaliyet varsa o) tek işlemde oluşturulur. Gelen parası gelir kaynağıyla **nakit gelir** (satış) olarak, masrafları gider kalemiyle girilir; birimin carisi kendi kasa defteridir. Grup toplamlarına (gelir, gider, kullanılabilir nakit) diğer işletmeler gibi girer. Açmak merkez yöneticisi + tüm grup kapsamı + "Belgesiz kasalar" izni ister.
+
+## 4q. Gider başlıkları (`GET /api/gider-basliklari`, ekran `/gider-basliklari`)
+- Ölçü: gerçekleşen gider, **dönem toplamı**, KDV hariç. Kaynak: `journal_line` OPEX + COGS satırları; tarih alanı kaydın (fatura/ödeme) tarihi, ödeme tarihi değil.
+- Başlık = kalemin `expense_category.cashGroup` değeri: BILL faturalar, RENT ödenen kira, PAYROLL maaş, SGK SGK primleri, TAX vergi/harç/aidat (gider niteliğindekiler; ödenen KDV gider değildir), MAINT tadilat/bakım/temizlik, FEES POS ve banka komisyonları, SUPPLY malzeme ve maliyet, OTHER diğer. Listede olmayan kalem: COGS → SUPPLY, OPEX → OTHER.
+- Karşılaştırma: içinde bulunulan ay için önceki ayın aynı gün aralığı, ayrıca geçen ayın tamamı; geçmiş ay için tam ay. Önceki değer sıfırsa yüzde üretilmez.
+- Kırılım: işletme × şube; şubesiz tutar "merkez" ve "dağıtılmamış" ayrı satır. Dağıtılmış ve dağıtılmamış görünümler üst üste toplanmaz. Masraf kartı tahminleri girmez. Patron rolüne kapalı.
+
+## 4r. Ödenecekler ve uyarılar (`GET /api/odenecekler`, ekran `/odenecekler`)
+- Açık borç: kapsamdaki PAYABLE satırları işletme + cari başına FIFO ile kapatılır (`core.openQueue`, kısmi ödeme en eski borçtan düşer). Vade yoksa kayıt tarihi vade sayılır.
+- Durum: vade < bugün → **Gecikmiş** (gecikme günü), vade ≤ bugün + 7 → **7 gün içinde**, sonrası **İleride**. Saat dilimi Europe/Istanbul.
+- Girilmemiş masraf kartları: bu ayın kayıtsız kartları ve önceki iki ayın vadesi geçmiş kayıtsız kartları. Beklenen tutar tahmindir ve öyle gösterilir; tutarı bilinmeyen kart sayılır ama toplama eklenmez.
+- Fiyat farkı uyarısı (e-Fatura, gelen): aynı tedarikçinin (VKN, yoksa normalize ad) önceki, yok sayılmamış faturasıyla karşılaştırılır. Kalem eşleşmesi normalize ad + birim; birim fiyat değişimi ≥ %15 veya fatura toplamı (KDV hariç) değişimi ≥ %30 ise uyarı. Son 60 günün faturaları listelenir. Masraf kartında kaydedilen tutar beklenenden ≥ %20 saparsa kart uyarısı.
+- Hatırlatma uygulama içidir (Ödenecekler ekranı ve Günlük özet). E-posta/SMS gönderilmez. Patron rolüne kapalı.
+
+## 4s. Personel maliyeti, resmi ve elden maaş (`GET /api/personel`)
+- Aylık maaş = karttaki net maaş (anlık değer, dönem toplamı değil). Resmi kısım kartta girilir; elden = net − resmi. Ayrım girilmeyen kartlar "ayrım yok" olarak ayrı sayılır, resmi/elden sütununa yazılmaz.
+- SGK: karttaki aylık işveren SGK tutarı elle girilir; sistem SGK hesaplamaz (doğrulanmamış mevzuat kuralı etkinleştirilmez). Girilmeyen kart sayısı gösterilir. Toplam maliyet = net maaş + girilen SGK (tahmini).
+- Maaş ödemesi: gider (OPEX "Personel maaşı") brüt tutarın tamamıdır ve tek satırdır; para çıkışı resmi kısım için seçilen hesaptan ("Resmi maaş ödemesi"), elden kısım için seçilen kasadan ("Elden maaş ödemesi") ayrı satırlarla çıkar. Elden tutar net ödenecekten büyük olamaz; iki hesap da personelin işletmesine ait olmalıdır. Gerçek SGK ödemesi "SGK işveren primi" kalemiyle gider olarak girilir.
+- Maaş, SGK ve resmi/elden tutarları yalnız bordro izni olan kullanıcıya döner; patron özetinde kişi bazında bilgi yoktur.

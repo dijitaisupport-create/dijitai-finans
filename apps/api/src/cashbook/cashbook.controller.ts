@@ -128,8 +128,8 @@ export class CashBookController {
       const groupMap = new Map(cats.map((c) => [c.name, c.cashGroup as core.CashGroup]));
       const groupOf = (c: string) => groupMap.get(c);
       const nameOf = new Map(names.map((a) => [a.id, a.name]));
-      const empty = { opening: '0.00', inflow: '0.00', outflow: '0.00', net: '0.00', closing: '0.00', groups: [] } as core.CashBookSummary;
-      if (!ids.length) return { month: m, today, isCurrentMonth: isCurrent, periods, accounts: [], current: empty, previous: empty, previousFull: empty, comparison: [], lines: [], counts: [], pending: null };
+      const empty = { opening: '0.00', inflow: '0.00', outflow: '0.00', net: '0.00', closing: '0.00', expense: '0.00', groups: [] } as core.CashBookSummary;
+      if (!ids.length) return { month: m, today, isCurrentMonth: isCurrent, periods, accounts: [], current: empty, previous: empty, previousFull: empty, todaySummary: null, comparison: [], lines: [], counts: [], pending: null };
 
       const rows = await tx.$queryRaw<Row[]>`
         SELECT l.id AS "lineId", l."journalId", l."moneyAccountId" AS "accountId", l.date, l.amount, j.type, j.memo, j.invoiceless,
@@ -151,6 +151,8 @@ export class CashBookController {
           classified.filter((x) => x.date >= range.from && x.date <= range.to).map((x) => ({ cls: x.cls, amount: x.r.amount.toString() })),
         );
       const [current, previous, previousFull] = [await summarize(periods.current), await summarize(periods.previous), await summarize(prevFull)];
+      // Üst bilgi şeridi: bugün ne geldi, ne çıktı, ne kadar masraf yapıldı (yalnız içinde bulunulan ay)
+      const todaySummary = isCurrent ? await summarize({ from: today, to: today }) : null;
 
       // Kalem karşılaştırması: aynı gruplar, aynı ölçü (dönem toplamı)
       const keys = core.CASH_FLOW_GROUPS.filter((g) => [current, previous, previousFull].some((s) => s.groups.some((x) => x.key === g.key)));
@@ -227,6 +229,7 @@ export class CashBookController {
         current,
         previous,
         previousFull,
+        todaySummary,
         comparison,
         lines,
         listOpening: core.money(listOpening).toFixed(2),

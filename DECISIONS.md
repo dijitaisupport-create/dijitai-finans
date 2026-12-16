@@ -105,3 +105,12 @@ Kaynak: kullanıcının yüklediği `docs/DIJITAI-KURUMSAL-TASARIM-STANDARDI-V1.
 - "Cari" = birimin kasa defteri: hareket listesine satır satır "Kalan" ve devreden satırı eklendi. Ayrı cari hesap (counterparty) açılmadı; birim bir karşı taraf değil, kendi kasası olan bir yer.
 - Kullanıcı "patrona teslim" ifadesini istemedi. `OWNER` hareketlerinin adı "Elden nakit çıkışı / Elden nakit girişi" oldu (yorumum: "nakit gelir" ifadesi satış hasılatı için kullanılır; elden alınan para gelir değil). Kod anahtarları (`OWNER_DRAW`, `OWNER_IN/OUT`) değişmedi; yayında bu türde kayıt yok.
 - Ekranlar: İşletme ve şubeler sayfasına Firma ekle / Şube ekle / Firmasız nakit birimi ekle düğmeleri ve "Firmasız nakit birimleri" listesi (Carisini aç, Günlük giriş).
+
+## 2026-12-16 — Faturalar ve masraflar, gider başlıkları, resmi/elden maaş (kullanıcı isteği)
+- Menüde "Ödemeler ve faturalar" altında tek giriş "Faturalar ve masraflar": sekmeler Ödenecekler, Masraf kartları, Gider başlıkları, e-Fatura. Masraf kartı (düzenli gider) ile tek seferlik faturalar ayrı kaldı; sonuçlar Gider başlıkları ve Ödenecekler ekranında ortak değerlendirilir.
+- Başlıklar yeni bir tablo değil, mevcut kalem grubunun (`cashGroup`) genişletilmesi: SGK, TAX (vergi/harç/aidat), MAINT (tadilat/bakım/temizlik), FEES (POS ve banka komisyonları) eklendi. Migration mevcut kalemleri ada göre yeniden gruplar ve "SGK işveren primi", "Tadilat" kalemlerini ekler. Kasa defteri de aynı başlıkları kullanır (Temizlik artık "Tadilat, bakım ve temizlik"te).
+- Hatırlatma uygulama içi (Ödenecekler + Günlük özet). E-posta/SMS/push gönderimi dışarı veri gönderimi olduğundan eklenmedi; istenirse ayrı kararla.
+- Fiyat farkı eşikleri: birim fiyat %15, fatura toplamı %30, masraf kartı sapması %20. Sabit kodlu; gerekirse ayara taşınır.
+- İrsaliye: e-Faturadan okunur (DespatchDocumentReference), onayda düzeltilebilir. Stok girişi oluşturulmaz; depo modülüyle bağ Depo Operasyon sınır kararı verilene kadar açık. Borç ve ödeme takibi cari üzerinden yürür.
+- Resmi/elden maaş: kartta resmi kısım, ödemede elden tutar ve kasa. Gider tek satır kalır (aynı maliyet iki kez düşülmez); yalnız para çıkışı iki hesaba bölünür. SGK elle girilir, hesaplanmaz.
+- Cari ayrıntı: bu ay/geçen ay alınan-ödenen, güncel borç, sıradaki vade (FIFO), bağlı e-Fatura listesi. Ayrı "fatura" tablosu açılmadı; elle girilen vadeli giderler cari ekstresinde görünür.

@@ -6,8 +6,11 @@ import { Decimal, money, MoneyInput } from './money';
  * Ters kayıt, ilk kaydın grubunda eksi tutar olarak görünür; böylece açılış + giren − çıkan = kapanış her zaman tutar.
  */
 
-/** Gider kaleminin kasa defterindeki grubu (gider kalemleri ekranında ayarlanır) */
-export const CASH_GROUPS = ['BILL', 'RENT', 'PAYROLL', 'SUPPLY', 'OTHER'] as const;
+/**
+ * Gider kaleminin başlığı (kasa defteri ve gider özetindeki grup; gider kalemleri ekranında ayarlanır).
+ * SGK, vergi, tadilat/temizlik ve komisyonlar ayrı başlıktır: "ödenen SGK'lar", "ödenen POS komisyonları" gibi toplamlar buradan gelir.
+ */
+export const CASH_GROUPS = ['BILL', 'RENT', 'PAYROLL', 'SGK', 'TAX', 'MAINT', 'FEES', 'SUPPLY', 'OTHER'] as const;
 export type CashGroup = (typeof CASH_GROUPS)[number];
 
 export const CASH_FLOW_GROUPS = [
@@ -23,6 +26,10 @@ export const CASH_FLOW_GROUPS = [
   { key: 'BILL', dir: 'OUT', label: 'Faturalar (elektrik, su, doğalgaz, iletişim)' },
   { key: 'RENT', dir: 'OUT', label: 'Ödenen kira' },
   { key: 'PAYROLL', dir: 'OUT', label: 'Maaş' },
+  { key: 'SGK', dir: 'OUT', label: 'SGK primleri' },
+  { key: 'TAX', dir: 'OUT', label: 'Vergi, harç ve aidat' },
+  { key: 'MAINT', dir: 'OUT', label: 'Tadilat, bakım ve temizlik' },
+  { key: 'FEES', dir: 'OUT', label: 'POS ve banka komisyonları' },
   { key: 'SUPPLY', dir: 'OUT', label: 'Malzeme ve maliyet' },
   { key: 'EXPENSE', dir: 'OUT', label: 'Diğer masraflar' },
   { key: 'PAYABLE', dir: 'OUT', label: 'Borç ve fatura ödemesi (vadeli)' },
@@ -38,7 +45,23 @@ export type CashFlowGroup = (typeof CASH_FLOW_GROUPS)[number]['key'];
 export type CashDir = 'IN' | 'OUT';
 
 const GROUP_DIR = new Map<string, CashDir>(CASH_FLOW_GROUPS.map((g) => [g.key, g.dir]));
-const EXPENSE_GROUP: Record<CashGroup, CashFlowGroup> = { BILL: 'BILL', RENT: 'RENT', PAYROLL: 'PAYROLL', SUPPLY: 'SUPPLY', OTHER: 'EXPENSE' };
+const EXPENSE_GROUP: Record<CashGroup, CashFlowGroup> = { BILL: 'BILL', RENT: 'RENT', PAYROLL: 'PAYROLL', SGK: 'SGK', TAX: 'TAX', MAINT: 'MAINT', FEES: 'FEES', SUPPLY: 'SUPPLY', OTHER: 'EXPENSE' };
+
+/** Başlık adları (gider kalemleri, masraf kartları ve gider özeti ekranlarında aynı) */
+export const CASH_GROUP_LABEL: Record<CashGroup, string> = {
+  BILL: 'Faturalar (elektrik, su, doğalgaz, iletişim)',
+  RENT: 'Ödenen kira',
+  PAYROLL: 'Maaş',
+  SGK: 'SGK primleri',
+  TAX: 'Vergi, harç ve aidat',
+  MAINT: 'Tadilat, bakım ve temizlik',
+  FEES: 'POS ve banka komisyonları',
+  SUPPLY: 'Malzeme ve maliyet',
+  OTHER: 'Diğer masraflar',
+};
+
+/** Kasadan çıkan paranın "masraf" sayılan grupları (transfer, elden nakit, avans, kredi ve iade hariç) */
+export const CASH_EXPENSE_FLOW_GROUPS: readonly CashFlowGroup[] = ['BILL', 'RENT', 'PAYROLL', 'SGK', 'TAX', 'MAINT', 'FEES', 'SUPPLY', 'EXPENSE', 'PAYABLE'];
 
 export interface CashBookOther {
   kind: string;
@@ -121,6 +144,8 @@ export interface CashBookSummary {
   outflow: string;
   net: string;
   closing: string;
+  /** Çıkanın masraf kısmı: fatura, kira, maaş, SGK, vergi, tadilat, komisyon, malzeme, diğer masraf ve vadeli borç ödemeleri */
+  expense: string;
   groups: CashBookGroupTotal[];
 }
 
@@ -145,12 +170,14 @@ export function summarizeCashBook(opening: MoneyInput, lines: { cls: CashBookCla
     groups.set(cls.group, g);
   }
   const open = money(opening);
+  const expense = CASH_EXPENSE_FLOW_GROUPS.reduce((s, k) => s.plus(groups.get(k)?.total ?? 0), new Decimal(0));
   return {
     opening: open.toFixed(2),
     inflow: inflow.toFixed(2),
     outflow: outflow.toFixed(2),
     net: net.toFixed(2),
     closing: open.plus(net).toFixed(2),
+    expense: expense.toFixed(2),
     groups: CASH_FLOW_GROUPS.filter((g) => groups.has(g.key)).map((g) => {
       const v = groups.get(g.key)!;
       return {
@@ -169,8 +196,12 @@ export function summarizeCashBook(opening: MoneyInput, lines: { cls: CashBookCla
 export function suggestCashGroup(name: string, kind: 'OPEX' | 'COGS'): CashGroup {
   if (kind === 'COGS') return 'SUPPLY';
   const n = name.toLocaleLowerCase('tr-TR');
-  if (/maaş|bordro|sgk|ücret/.test(n)) return 'PAYROLL';
+  if (/sgk|sigorta primi|prim borcu/.test(n)) return 'SGK';
+  if (/maaş|bordro|ücret/.test(n)) return 'PAYROLL';
   if (/kira/.test(n)) return 'RENT';
+  if (/komisyon|banka masraf/.test(n)) return 'FEES';
+  if (/vergi|harç|harc|aidat|stopaj|damga/.test(n)) return 'TAX';
+  if (/tadilat|bakım|bakim|onarım|onarim|temizlik|tamir/.test(n)) return 'MAINT';
   if (/elektrik|doğalgaz|dogalgaz|\bsu\b|^su$|internet|telefon|iletişim|fatura/.test(n)) return 'BILL';
   return 'OTHER';
 }

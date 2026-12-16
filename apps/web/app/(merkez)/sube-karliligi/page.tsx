@@ -52,7 +52,7 @@ export default function BranchProfitPage() {
         <Field label="Ay">{(id) => (
           <div className="row" style={{ gap: 6 }}>
             <Button size="sm" type="button" aria-label="Önceki ay" onClick={() => m && setMonth(shiftMonth(m, -1))}>‹</Button>
-            <input id={id} type="month" value={m} onChange={(e) => setMonth(e.target.value)} style={{ maxWidth: 180 }} />
+            <input id={id} type="month" value={m} onChange={(e) => setMonth(e.target.value)} />
             <Button size="sm" type="button" aria-label="Sonraki ay" onClick={() => m && setMonth(shiftMonth(m, 1))}>›</Button>
           </div>
         )}</Field>

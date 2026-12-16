@@ -1,6 +1,8 @@
 'use client';
+import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
-import { FormEvent, useMemo, useState } from 'react';
+import { FormEvent, Fragment, Suspense, useMemo, useState } from 'react';
+import { Heading, headingOf, HEADING_LABEL, HEADING_SHORT, HEADINGS } from '@/lib/headings';
 import { api, newKey } from '@/lib/api';
 import { useApi, useSubmit } from '@/lib/hooks';
 import { date, monthName, tl } from '@/lib/format';
@@ -8,7 +10,7 @@ import { Alert, Button, Card, Dialog, EmptyState, ErrorState, Field, Loading, Mo
 import { bizName, branchName, useMeta } from '@/components/shell/meta';
 
 interface CardView {
-  id: string; name: string; businessId: string; branchId: string | null; allocation: string | null; activityId: string | null; categoryId: string; category: string; kind: 'OPEX' | 'COGS';
+  id: string; name: string; businessId: string; branchId: string | null; allocation: string | null; activityId: string | null; categoryId: string; category: string; kind: 'OPEX' | 'COGS'; heading?: string;
   counterpartyId: string | null; counterparty: string | null; intervalMonths: number; dueDay: number; amountMode: 'FIXED' | 'ESTIMATED'; amount: string | null; startMonth: string; endMonth: string | null; note: string | null; active: boolean;
 }
 interface Expected { value: string | null; basis: 'FIXED' | 'ESTIMATE' | 'AVERAGE' | 'NONE' }
@@ -30,9 +32,25 @@ const shiftMonth = (m: string, d: number) => {
   return `${Math.floor(i / 12)}-${String((i % 12) + 1).padStart(2, '0')}`;
 };
 
+/** Satırları başlığa göre gruplar (başlık sırası sabit) */
+function byHeading<T>(rows: T[], get: (r: T) => string | undefined): [Heading, T[]][] {
+  return HEADINGS.map((h) => [h, rows.filter((r) => headingOf(get(r)) === h)] as [Heading, T[]]).filter(([, xs]) => xs.length > 0);
+}
+
 export default function RecurringExpensesPage() {
+  return (
+    <Suspense fallback={<Loading />}>
+      <RecurringExpenses />
+    </Suspense>
+  );
+}
+
+function RecurringExpenses() {
+  const params = useSearchParams();
   const meta = useMeta();
-  const [month, setMonth] = useState('');
+  // Ödenecekler ekranından gelen ay: /masraf-kartlari?ay=YYYY-AA
+  const ay = params.get('ay');
+  const [month, setMonth] = useState(ay && /^\d{4}-\d{2}$/.test(ay) ? ay : '');
   const [businessId, setBusiness] = useState('');
   const qs = new URLSearchParams();
   if (month) qs.set('month', month);
@@ -51,7 +69,7 @@ export default function RecurringExpensesPage() {
   const visibleCards = (cards.data ?? []).filter((c) => !businessId || c.businessId === businessId);
   return (
     <>
-      <PageHeader title="Masraf kartları" description="Elektrik, su, ödenen kira gibi düzenli giderler. Her ay hangi faturanın beklendiğini, hangisinin girildiğini ve tahminle farkını gösterir." actions={<div className="row"><Link className="dj-btn" href="/gider-kalemleri">Gider kalemleri</Link><Button variant="primary" onClick={() => setEditing('new')}>Masraf kartı ekle</Button></div>} />
+      <PageHeader title="Masraf kartları" description="Elektrik, su, kira, SGK, vergi, temizlik gibi düzenli giderler başlık başlık. Her ay hangi faturanın beklendiğini, hangisinin girildiğini ve tahminle farkını gösterir." actions={<div className="row" style={{ flexWrap: 'wrap' }}><Link className="dj-btn" href="/gider-basliklari">Başlıklara göre giderler</Link><Button variant="primary" onClick={() => setEditing('new')}>Masraf kartı ekle</Button></div>} />
       <ProcedureNote>
         <ul>
           <li>Kart yalnız bir hatırlatma ve tahmindir. Tahmini tutar hiçbir rakama gider olarak girmez; gider, faturayı gerçek tutarıyla kaydettiğinizde oluşur.</li>
@@ -63,7 +81,7 @@ export default function RecurringExpensesPage() {
         <Field label="Ay">{(id) => (
           <div className="row" style={{ gap: 6 }}>
             <Button size="sm" type="button" aria-label="Önceki ay" onClick={() => m && setMonth(shiftMonth(m, -1))}>‹</Button>
-            <input id={id} type="month" value={m} onChange={(e) => setMonth(e.target.value)} style={{ maxWidth: 180 }} />
+            <input id={id} type="month" value={m} onChange={(e) => setMonth(e.target.value)} />
             <Button size="sm" type="button" aria-label="Sonraki ay" onClick={() => m && setMonth(shiftMonth(m, 1))}>›</Button>
           </div>
         )}</Field>
@@ -87,7 +105,15 @@ export default function RecurringExpensesPage() {
                 <table className="dj-table">
                   <thead><tr><th>Kart</th><th>Vade</th><th>Durum</th><th className="num">Beklenen</th><th className="num">Gerçekleşen</th><th className="num">Fark</th><th><span className="sr-only">İşlem</span></th></tr></thead>
                   <tbody>
-                    {cal.data.items.map((i) => (
+                    {byHeading(cal.data.items, (i) => i.card.heading).map(([h, items]) => (
+                      <Fragment key={h}>
+                        <tr className="dj-row-section">
+                          <th colSpan={3} scope="colgroup">{HEADING_LABEL[h]}</th>
+                          <th className="num">{items.some((i) => i.expected.value) ? <Money value={items.reduce((a, i) => a + Number(i.expected.value ?? 0), 0).toFixed(2)} /> : null}</th>
+                          <th className="num">{items.some((i) => i.recorded) ? <Money value={items.reduce((a, i) => a + Number(i.recorded?.amount ?? 0), 0).toFixed(2)} /> : null}</th>
+                          <th colSpan={2} />
+                        </tr>
+                    {items.map((i) => (
                       <tr key={i.card.id}>
                         <td><strong>{i.card.name}</strong><div className="muted" style={{ fontSize: 12 }}>{i.card.category} · {bizName(meta, i.card.businessId)}{i.card.branchId ? ` · ${branchName(meta, i.card.branchId)}` : ''}{i.card.counterparty ? ` · ${i.card.counterparty}` : ''}</div></td>
                         <td>{date(i.dueDate)}</td>
@@ -97,6 +123,8 @@ export default function RecurringExpensesPage() {
                         <td className="num">{i.variance ? <><Money value={i.variance} sign />{i.variancePct ? <div className="muted" style={{ fontSize: 12 }}>{Number(i.variancePct) < 0 ? '−' : '+'}%{Math.abs(Number(i.variancePct)).toLocaleString('tr-TR')}</div> : null}{i.variancePct && Math.abs(Number(i.variancePct)) >= 20 ? <StatusBadge tone="warning">Tahminden %20+ farklı</StatusBadge> : null}</> : '—'}</td>
                         <td>{!i.recorded ? <Button size="sm" variant={i.status === 'OVERDUE' ? 'primary' : 'secondary'} onClick={() => setRecording(i)}>Faturayı kaydet</Button> : null}</td>
                       </tr>
+                    ))}
+                      </Fragment>
                     ))}
                   </tbody>
                 </table>
@@ -113,7 +141,10 @@ export default function RecurringExpensesPage() {
             <table className="dj-table">
               <thead><tr><th>Kart</th><th>Sıklık</th><th className="num">Tutar</th><th>Son kayıt</th><th><span className="sr-only">İşlem</span></th></tr></thead>
               <tbody>
-                {visibleCards.map((c) => (
+                {byHeading(visibleCards, (c) => c.heading).map(([h, list]) => (
+                  <Fragment key={h}>
+                    <tr className="dj-row-section"><th colSpan={5} scope="colgroup">{HEADING_LABEL[h]} <span className="muted">({list.length} kart)</span></th></tr>
+                {list.map((c) => (
                   <tr key={c.id}>
                     <td><strong>{c.name}</strong> {!c.active ? <StatusBadge tone="neutral">Pasif</StatusBadge> : null}<div className="muted" style={{ fontSize: 12 }}>{c.category} · {bizName(meta, c.businessId)}{c.branchId ? ` · ${branchName(meta, c.branchId)}` : c.allocation === 'UNALLOCATED' ? ' · dağıtılmamış' : ' · merkez'}</div></td>
                     <td>{INTERVAL[c.intervalMonths]}, ayın {c.dueDay}&apos;i<div className="muted" style={{ fontSize: 12 }}>{c.startMonth}{c.endMonth ? ` – ${c.endMonth}` : ' başlangıç'}</div></td>
@@ -126,6 +157,8 @@ export default function RecurringExpensesPage() {
                       }}>{c.active ? 'Pasife al' : 'Kartı etkinleştir'}</Button>
                     </div></td>
                   </tr>
+                ))}
+                  </Fragment>
                 ))}
               </tbody>
             </table>
@@ -183,7 +216,7 @@ function RecordForm({ item, today, onDone }: { item: Item; today: string; onDone
 
 function CardForm({ card, onDone }: { card: CardView | null; onDone: () => Promise<void> }) {
   const meta = useMeta();
-  const cats = useApi<{ items: { id: string; name: string; kind: string; active: boolean }[] }>('/gider-kalemleri');
+  const cats = useApi<{ items: { id: string; name: string; kind: string; cashGroup?: string; active: boolean }[] }>('/gider-kalemleri');
   const cps = useApi<{ items: { id: string; name: string; kind: string }[] }>('/cariler');
   const thisMonth = new Date().toISOString().slice(0, 7);
   const [f, setF] = useState({
@@ -192,7 +225,7 @@ function CardForm({ card, onDone }: { card: CardView | null; onDone: () => Promi
     amountMode: card?.amountMode ?? 'ESTIMATED', amount: card?.amount ? card.amount.replace('.', ',') : '', startMonth: card?.startMonth ?? thisMonth, endMonth: card?.endMonth ?? '', note: card?.note ?? '',
   });
   const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => setF((x) => ({ ...x, [k]: v }));
-  const catOptions = useMemo(() => (cats.data?.items ?? []).filter((c) => (c.active || c.id === f.categoryId) && c.name !== 'Personel maaşı').map((c) => ({ id: c.id, name: c.kind === 'COGS' ? `${c.name} (maliyet)` : c.name })), [cats.data, f.categoryId]);
+  const catOptions = useMemo(() => (cats.data?.items ?? []).filter((c) => (c.active || c.id === f.categoryId) && c.name !== 'Personel maaşı').map((c) => ({ id: c.id, name: `${c.name} · ${HEADING_SHORT[headingOf(c.cashGroup)]}${c.kind === 'COGS' ? ' (maliyet)' : ''}` })), [cats.data, f.categoryId]);
   const save = useSubmit(async () => {
     const json = {
       name: f.name, businessId: f.businessId, branchId: f.branchId || null, allocation: f.branchId ? undefined : f.allocation, categoryId: f.categoryId, counterpartyId: f.counterpartyId || null,

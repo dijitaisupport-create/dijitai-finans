@@ -41,8 +41,12 @@ const NAV: { group: string; collapsible?: boolean; items: NavItem[] }[] = [
     { href: '/krediler', label: 'Krediler' },
   ] },
   { group: 'Ödemeler ve faturalar', items: [
-    { href: '/e-fatura', label: 'e-Fatura' },
-    { href: '/masraf-kartlari', label: 'Masraf kartları' },
+    { href: '/odenecekler', label: 'Faturalar ve masraflar', tabs: [
+      { href: '/odenecekler', label: 'Ödenecekler' },
+      { href: '/masraf-kartlari', label: 'Masraf kartları' },
+      { href: '/gider-basliklari', label: 'Gider başlıkları' },
+      { href: '/e-fatura', label: 'e-Fatura' },
+    ] },
     { href: '/kiralar', label: 'Kiralar' },
     { href: '/personel', label: 'Personel ve maaş' },
   ] },

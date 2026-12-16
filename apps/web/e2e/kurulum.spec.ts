@@ -7,7 +7,7 @@ const PW = 'Kurulum-Deneme-2026';
 /** Her çalıştırmada yeni, boş bir sentetik müşteri (yalnız yerel *_dev veritabanı) */
 function emptyTenant(): string {
   const api = path.resolve(__dirname, '../../api');
-  return execFileSync('npx', ['tsx', '--env-file=.env', 'src/scripts/e2e-empty-tenant.ts'], { cwd: api, env: { ...process.env, E2E_PASSWORD: PW } }).toString().trim();
+  return execFileSync('npx', ['tsx', '--env-file=.env', 'src/scripts/e2e-empty-tenant.ts'], { cwd: api, env: { ...process.env, E2E_PASSWORD: PW }, shell: process.platform === 'win32' }).toString().trim();
 }
 
 test('kurulum rehberi: boş müşteri adımları sırayla tamamlar, panel gerçek veriyi gösterir', async ({ page }) => {

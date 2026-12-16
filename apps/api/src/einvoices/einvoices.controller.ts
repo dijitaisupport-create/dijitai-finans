@@ -3,7 +3,7 @@ import { FilesInterceptor } from '@nestjs/platform-express';
 import { z } from 'zod';
 import JSZip from 'jszip';
 import * as core from '@dijitai-finans/core';
-import { parseUblInvoice, UblError, UblInvoice } from '@dijitai-finans/core/ubl';
+import { parseUblInvoice, PriceChange, priceChanges, UblError, UblInvoice, UblLine } from '@dijitai-finans/core/ubl';
 import { fileDigest, normalizeName } from '@dijitai-finans/core/import';
 import { PrismaService, Tx } from '../common/prisma.service';
 import { DomainError } from '../common/errors';
@@ -39,6 +39,9 @@ const ApproveDto = z
     dueDate: isoDate.nullable().optional(),
     /** Giden faturada: bu satış başka kaynaktan (POS, kasa, Luca) gelir olarak kaydedilmedi */
     confirmNoOtherSale: z.boolean().optional(),
+    /** Malzeme alımında irsaliye (faturada yoksa elle) */
+    waybillNo: z.string().trim().min(1).max(60).nullable().optional(),
+    waybillDate: isoDate.nullable().optional(),
   })
   .refine((d) => !(d.counterpartyId && d.createCounterparty), { message: 'Ya mevcut cariyi seçin ya da yeni cari açın', path: ['counterpartyId'] });
 
@@ -101,6 +104,55 @@ async function extractXml(files: Express.Multer.File[]): Promise<{ items: Extrac
 
 const dec = (v: { toString(): string } | null | undefined) => (v == null ? null : core.money(v.toString()).toFixed(2));
 const monthOf = (d: string) => d.slice(0, 7);
+
+/** Birim fiyatı bu oranda değişen kalem uyarı üretir */
+export const PRICE_ALERT_PCT = 15;
+/** Aynı tedarikçinin faturası toplamda bu oranda artarsa/azalırsa uyarı */
+export const TOTAL_ALERT_PCT = 30;
+const supplierKey = (r: { partyTaxId: string | null; partyName: string }) => (r.partyTaxId ? `v:${r.partyTaxId}` : `n:${normalizeName(r.partyName)}`);
+
+export interface PriceInfo {
+  previous: { id: string; number: string; issueDate: string; taxExclusive: string } | null;
+  /** KDV hariç toplamın önceki faturaya göre değişimi (%) */
+  totalChangePct: string | null;
+  changes: PriceChange[];
+  alert: boolean;
+}
+
+/**
+ * Aynı tedarikçinin (VKN, yoksa ad) bir önceki gelen faturasıyla karşılaştırma: kalem birim fiyatı %15+ veya
+ * toplam %30+ değiştiyse uyarı. Yok sayılan faturalar karşılaştırmaya girmez.
+ */
+export async function priceInfoFor(tx: Tx, rows: { id: string; direction: string; partyTaxId: string | null; partyName: string; issueDate: Date; number: string; taxExclusive: { toString(): string }; lines: unknown }[]): Promise<Map<string, PriceInfo>> {
+  const out = new Map<string, PriceInfo>();
+  const ins = rows.filter((r) => r.direction === 'IN');
+  if (!ins.length) return out;
+  const taxIds = [...new Set(ins.map((r) => r.partyTaxId).filter(Boolean) as string[])];
+  const names = [...new Set(ins.filter((r) => !r.partyTaxId).map((r) => r.partyName))];
+  const pool = await tx.eInvoice.findMany({
+    where: { direction: 'IN', status: { not: 'IGNORED' }, OR: [...(taxIds.length ? [{ partyTaxId: { in: taxIds } }] : []), ...(names.length ? [{ partyName: { in: names } }] : [])] },
+    select: { id: true, partyTaxId: true, partyName: true, issueDate: true, number: true, taxExclusive: true, lines: true, createdAt: true },
+    orderBy: [{ issueDate: 'asc' }, { createdAt: 'asc' }],
+  });
+  for (const r of ins) {
+    const key = supplierKey(r);
+    const prev = pool.filter((p) => p.id !== r.id && supplierKey(p) === key && (p.issueDate < r.issueDate || (p.issueDate.getTime() === r.issueDate.getTime() && p.number < r.number))).pop();
+    if (!prev) {
+      out.set(r.id, { previous: null, totalChangePct: null, changes: [], alert: false });
+      continue;
+    }
+    const changes = priceChanges((r.lines as UblLine[]) ?? [], (prev.lines as unknown as UblLine[]) ?? [], PRICE_ALERT_PCT);
+    const pv = core.money(prev.taxExclusive.toString());
+    const totalChangePct = pv.isZero() ? null : core.money(r.taxExclusive.toString()).minus(pv).div(pv).times(100).toDecimalPlaces(1).toFixed(1);
+    out.set(r.id, {
+      previous: { id: prev.id, number: prev.number, issueDate: fmtDate(prev.issueDate)!, taxExclusive: pv.toFixed(2) },
+      totalChangePct,
+      changes,
+      alert: changes.length > 0 || (totalChangePct !== null && Math.abs(Number(totalChangePct)) >= TOTAL_ALERT_PCT),
+    });
+  }
+  return out;
+}
 
 /**
  * e-Fatura dosya aktarımı (UBL-TR XML/ZIP). Entegratörden (NetteFatura vb.) indirilen resmî
@@ -180,6 +232,8 @@ export class EInvoicesController {
               source: dto.source,
               fileName: item.name,
               fileSha256: item.sha,
+              waybillNo: inv.waybill?.number ?? null,
+              waybillDate: inv.waybill?.date ? dateOf(inv.waybill.date) : null,
               createdById: ctx.userId,
             },
           });
@@ -205,6 +259,7 @@ export class EInvoicesController {
         take: 500,
       });
       const visible = rows.filter((r) => inScope(ctx.scope, r.businessId));
+      const prices = await priceInfoFor(tx, visible);
       const counts = await tx.eInvoice.groupBy({ by: ['status', 'businessId'], _count: { _all: true } });
       const tally = { PENDING: 0, POSTED: 0, IGNORED: 0 } as Record<string, number>;
       for (const c of counts) if (inScope(ctx.scope, c.businessId)) tally[c.status] += c._count._all;
@@ -215,6 +270,8 @@ export class EInvoicesController {
           typeCode: r.typeCode, profile: r.profile, partyName: r.partyName, partyTaxId: r.partyTaxId, counterpartyId: r.counterpartyId,
           taxExclusive: dec(r.taxExclusive), taxAmount: dec(r.taxAmount), withholding: dec(r.withholding), payable: dec(r.payable),
           status: r.status, journalId: r.journalId, ignoreReason: r.ignoreReason, source: r.source,
+          waybillNo: r.waybillNo, waybillDate: fmtDate(r.waybillDate),
+          priceAlert: prices.get(r.id)?.alert ?? false,
         })),
       };
     });
@@ -268,12 +325,16 @@ export class EInvoicesController {
         suggestionReason = `"${cards[0].name}" masraf kartının kalemi`;
       }
       const journal = r.journalId ? await tx.journal.findUnique({ where: { id: r.journalId }, select: { id: true, date: true, reversedById: true } }) : null;
+      const price = (await priceInfoFor(tx, [r])).get(r.id) ?? null;
+      if (price?.changes.length) warnings.push(`${price.changes.length} kalemin birim fiyatı aynı tedarikçinin önceki faturasına (${price.previous!.number}) göre %${PRICE_ALERT_PCT} veya daha fazla değişti. Fiyat farkını tedarikçiyle kontrol edin.`);
+      else if (price?.alert && price.totalChangePct) warnings.push(`Fatura toplamı aynı tedarikçinin önceki faturasına (${price.previous!.number}) göre %${Math.abs(Number(price.totalChangePct)).toLocaleString('tr-TR')} ${Number(price.totalChangePct) > 0 ? 'yüksek' : 'düşük'}.`);
       return {
         id: r.id, businessId: r.businessId, direction: r.direction, ettn: r.ettn, number: r.number, issueDate: issue, dueDate: fmtDate(r.dueDate),
         profile: r.profile, typeCode: r.typeCode, currency: r.currency, partyName: r.partyName, partyTaxId: r.partyTaxId, partyIsPerson: r.partyIsPerson,
         ownCheck, taxExclusive: dec(r.taxExclusive), taxAmount: dec(r.taxAmount), withholding: dec(r.withholding), payable: dec(r.payable),
         vatEffect: core.money(r.payable.toString()).minus(r.taxExclusive.toString()).toFixed(2),
         lines: r.lines, notes: r.notes, source: r.source, fileName: r.fileName, status: r.status, ignoreReason: r.ignoreReason,
+        waybillNo: r.waybillNo, waybillDate: fmtDate(r.waybillDate), price,
         journal: journal ? { id: journal.id, date: fmtDate(journal.date) } : null,
         postable: !r.typeCode || POSTABLE_TYPES.has(r.typeCode),
         warnings,
@@ -375,7 +436,9 @@ export class EInvoicesController {
         recurringExpenseId: recurring?.id ?? null,
         recurringPeriod: recurring?.period ?? null,
       });
-      const upd = await tx.eInvoice.updateMany({ where: { id, status: 'PENDING' }, data: { status: 'POSTED', journalId: j.id, counterpartyId, categoryId, decidedById: ctx.userId, decidedAt: new Date() } });
+      if (dto.waybillDate && dto.waybillDate > core.todayInTz()) throw new DomainError('İrsaliye tarihi ileri bir tarih olamaz', 'WAYBILL_DATE');
+      const waybill = dto.waybillNo === undefined ? {} : { waybillNo: dto.waybillNo, waybillDate: dto.waybillNo && dto.waybillDate ? dateOf(dto.waybillDate) : null };
+      const upd = await tx.eInvoice.updateMany({ where: { id, status: 'PENDING' }, data: { status: 'POSTED', journalId: j.id, counterpartyId, categoryId, decidedById: ctx.userId, decidedAt: new Date(), ...waybill } });
       if (upd.count !== 1) throw new DomainError('Fatura başka bir işlemle değiştirildi; sayfayı yenileyin', 'CONFLICT', 409);
       await tx.auditLog.create({ data: { tenantId: ctx.tenantId, userId: ctx.userId, action: 'einvoice.post', entity: 'e_invoice', entityId: id, data: { journalId: j.id, recurringExpenseId: recurring?.id ?? null } } });
       return j;

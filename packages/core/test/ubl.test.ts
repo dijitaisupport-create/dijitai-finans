@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { parseUblInvoice, UblError } from '../src/ubl';
+import { parseUblInvoice, priceChanges, UblError } from '../src/ubl';
 import { assertBalanced, purchaseInvoice, salesInvoice } from '../src';
 
 const dir = join(__dirname, '../../../docs/ornek-dosyalar/e-fatura');
@@ -46,5 +46,23 @@ describe('Fatura kayıtları (KDV ayrı satırda)', () => {
     assertBalanced(s);
     expect(s.lines.map((l) => [l.kind, l.amount])).toEqual([['RECEIVABLE', '1200.00'], ['REVENUE', '-1000.00'], ['VAT', '-200.00']]);
     expect(purchaseInvoice({ businessId: 'b', date: '2026-11-15', kind: 'OPEX', category: 'X', net: '500', payable: '500' }).lines).toHaveLength(2);
+  });
+
+  it('irsaliye ve birim fiyat okunur; aynı tedarikçinin önceki faturasına göre %15+ fiyat farkı uyarısı', () => {
+    const xml = read('gelen-elektrik-sentetik.xml');
+    const plain = parseUblInvoice(xml);
+    expect(plain.waybill).toBeNull();
+    expect(plain.lines[0].unitPrice).toBe('2.5000');
+    const withWaybill = xml.replace('<cbc:LineCountNumeric>2</cbc:LineCountNumeric>', '<cbc:LineCountNumeric>2</cbc:LineCountNumeric><cac:DespatchDocumentReference><cbc:ID>IRS2026000045</cbc:ID><cbc:IssueDate>2026-11-11</cbc:IssueDate></cac:DespatchDocumentReference>');
+    expect(parseUblInvoice(withWaybill).waybill).toEqual({ number: 'IRS2026000045', date: '2026-11-11' });
+    const dearer = parseUblInvoice(xml.replace('<cbc:PriceAmount currencyID="TRY">2.50</cbc:PriceAmount>', '<cbc:PriceAmount currencyID="TRY">3.10</cbc:PriceAmount>'));
+    const ch = priceChanges(dearer.lines, plain.lines);
+    expect(ch).toEqual([{ name: 'Aktif enerji bedeli', unit: 'KWH', previousPrice: '2.50', currentPrice: '3.10', changePct: '24.0' }]);
+    // %15 altı fark ve eşleşmeyen kalem uyarı üretmez
+    expect(priceChanges([{ name: 'Aktif enerji bedeli', unit: 'KWH', unitPrice: '2.70' }], plain.lines)).toEqual([]);
+    expect(priceChanges([{ name: 'Başka kalem', unit: 'KWH', unitPrice: '9' }], plain.lines)).toEqual([]);
+    // Ad yazımı farkı (büyük harf, boşluk) aynı kalem sayılır; birim farklıysa karşılaştırılmaz
+    expect(priceChanges([{ name: 'AKTİF  enerji bedeli', unit: 'KWH', unitPrice: '2.00' }], plain.lines)[0]?.changePct).toBe('-20.0');
+    expect(priceChanges([{ name: 'Aktif enerji bedeli', unit: 'C62', unitPrice: '9' }], plain.lines)).toEqual([]);
   });
 });

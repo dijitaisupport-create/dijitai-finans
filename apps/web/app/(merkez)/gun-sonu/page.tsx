@@ -76,7 +76,7 @@ export default function DayEndPage() {
         <Field label="Gün">{(id) => (
           <div className="row" style={{ gap: 6 }}>
             <Button size="sm" type="button" aria-label="Önceki gün" onClick={() => d && setDay(shiftDay(d, -1))}>‹</Button>
-            <input id={id} type="date" value={d} max={data?.today} onChange={(e) => setDay(e.target.value)} style={{ maxWidth: 180 }} />
+            <input id={id} type="date" value={d} max={data?.today} onChange={(e) => setDay(e.target.value)} />
             <Button size="sm" type="button" aria-label="Sonraki gün" disabled={!data || d >= data.today} onClick={() => d && setDay(shiftDay(d, 1))}>›</Button>
           </div>
         )}</Field>

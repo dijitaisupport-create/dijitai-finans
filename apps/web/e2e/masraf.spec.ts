@@ -30,7 +30,7 @@ test('masraf kartları: takvim gerçek kayıtları gösterir, yeni kart eklenir 
   await page.getByRole('button', { name: 'Masraf kartı ekle' }).first().click();
   const dlg = page.getByRole('dialog');
   await dlg.getByLabel('Kart adı').fill(name);
-  await dlg.getByLabel('Gider kalemi').selectOption({ label: 'İnternet ve telefon' });
+  await dlg.getByLabel('Gider kalemi').selectOption({ label: 'İnternet ve telefon · Faturalar' });
   await dlg.getByLabel('Vade günü').fill('28');
   await dlg.getByLabel('Tahmini tutar').fill('850');
   await dlg.getByRole('button', { name: 'Kartı kaydet' }).click();

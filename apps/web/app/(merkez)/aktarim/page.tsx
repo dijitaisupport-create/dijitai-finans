@@ -73,7 +73,7 @@ export default function ImportsPage() {
               <Field label="Aktarım şablonu" optional hint="Boş bırakırsanız başlıkları aynı olan kayıtlı şablon kendiliğinden uygulanır">
                 {(id) => <select id={id} value={templateId} onChange={(e) => setTemplate(e.target.value)}><option value="">Otomatik (başlıklara göre)</option>{(templates.data ?? []).map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select>}
               </Field>
-              <Field label="Dosya">{(id) => <input id={id} ref={fileRef} type="file" accept=".csv,.xlsx,text/csv" required style={{ paddingTop: 10 }} />}</Field>
+              <Field label="Dosya">{(id) => <input id={id} ref={fileRef} type="file" accept=".csv,.xlsx,text/csv" required />}</Field>
               <details className="dj-advanced" style={{ gridColumn: '1 / -1' }}>
                 <summary>Gelişmiş: Excel sayfası ve başlık satırı</summary>
                 <div className="dj-form" style={{ marginTop: 12 }}>

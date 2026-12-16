@@ -197,10 +197,10 @@ export class ExpensesController {
     return { value: avg.toFixed(2), basis: 'AVERAGE' };
   }
 
-  private view(c: Card, cats: Map<string, { name: string; kind: string }>, cps: Map<string, string>) {
+  private view(c: Card, cats: Map<string, { name: string; kind: string; cashGroup: string }>, cps: Map<string, string>) {
     return {
       id: c.id, name: c.name, businessId: c.businessId, branchId: c.branchId, allocation: c.allocation, activityId: c.activityId,
-      categoryId: c.categoryId, category: cats.get(c.categoryId)?.name ?? '—', kind: cats.get(c.categoryId)?.kind ?? 'OPEX',
+      categoryId: c.categoryId, category: cats.get(c.categoryId)?.name ?? '—', kind: cats.get(c.categoryId)?.kind ?? 'OPEX', heading: cats.get(c.categoryId)?.cashGroup ?? 'OTHER',
       counterpartyId: c.counterpartyId, counterparty: c.counterpartyId ? (cps.get(c.counterpartyId) ?? null) : null,
       intervalMonths: c.intervalMonths, dueDay: c.dueDay, amountMode: c.amountMode, amount: c.amount?.toFixed(2) ?? null,
       startMonth: c.startMonth, endMonth: c.endMonth, note: c.note, active: c.active,
@@ -209,7 +209,7 @@ export class ExpensesController {
 
   private async lookups(tx: Tx) {
     const [cats, cps] = await Promise.all([tx.expenseCategory.findMany(), tx.counterparty.findMany({ select: { id: true, name: true } })]);
-    return { cats: new Map(cats.map((c) => [c.id, { name: c.name, kind: c.kind }])), cps: new Map(cps.map((c) => [c.id, c.name])) };
+    return { cats: new Map(cats.map((c) => [c.id, { name: c.name, kind: c.kind, cashGroup: c.cashGroup }])), cps: new Map(cps.map((c) => [c.id, c.name])) };
   }
 
   @CenterStaff()
