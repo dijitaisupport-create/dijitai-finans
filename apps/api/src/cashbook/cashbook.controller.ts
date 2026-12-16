@@ -27,8 +27,17 @@ const BookQuery = z
     /** Hareket listesini tek güne daraltır (özet ay için kalır) */
     day: isoDate.optional(),
     today: isoDate.optional(),
+    /** Serbest tarih aralığı (ay yerine). İkisi birlikte verilir. */
+    from: isoDate.optional(),
+    to: isoDate.optional(),
+    /** Karşılaştırma: önceki eşit dönem (varsayılan) veya geçen yılın aynı tarihleri */
+    compare: z.enum(['onceki', 'gecen-yil']).optional(),
+    /** Rakamdan detaya geçiş: hareket listesini kasa grubuna (ve alt kaleme) daraltır */
+    group: z.string().regex(/^[A-Z_]{2,20}$/).optional(),
+    item: z.string().trim().min(1).max(200).optional(),
   })
-  .strict();
+  .strict()
+  .refine((q) => !!q.from === !!q.to, { message: 'Tarih aralığı için başlangıç ve bitiş birlikte girilmelidir' });
 
 const DailyDto = z
   .object({
@@ -116,10 +125,22 @@ export class CashBookController {
     const m = q.month ?? core.monthOf(today);
     if (m > core.monthOf(today)) throw new DomainError('Gelecek ay seçilemez', 'FUTURE_PERIOD', 422);
     if (q.day && core.monthOf(q.day) !== m) throw new DomainError('Gün seçilen ayın içinde olmalı', 'DAY_OUT_OF_MONTH', 422);
-    const isCurrent = m === core.monthOf(today);
-    const cmp = isCurrent ? core.monthToDateComparison(today) : core.fullMonthComparison(m);
-    const prevFull = core.monthRange(core.addMonths(m, -1));
-    const periods = { current: cmp.current, previous: cmp.previous, previousFull: prevFull, label: cmp.label };
+    const custom = !!(q.from && q.to);
+    if (custom) {
+      if (q.from! > q.to!) throw new DomainError('Bitiş tarihi başlangıçtan önce olamaz', 'RANGE_INVALID', 422);
+      if (q.to! > today) throw new DomainError('Gelecek tarih seçilemez', 'FUTURE_PERIOD', 422);
+      if (core.daysBetween(q.from!, q.to!) > 366) throw new DomainError('Tarih aralığı en fazla bir yıl olabilir', 'RANGE_TOO_LONG', 422);
+      if (q.month || q.day) throw new DomainError('Tarih aralığı ile ay veya gün birlikte seçilemez', 'RANGE_CONFLICT', 422);
+    }
+    const isCurrent = !custom && m === core.monthOf(today);
+    const cmp = custom
+      ? core.rangeComparison({ from: q.from!, to: q.to! }, q.compare === 'gecen-yil' ? 'lastYear' : 'previous')
+      : q.compare === 'gecen-yil'
+        ? core.rangeComparison(isCurrent ? core.monthToDateComparison(today).current : core.monthRange(m), 'lastYear')
+        : isCurrent ? core.monthToDateComparison(today) : core.fullMonthComparison(m);
+    // Özel aralık veya geçen yıl karşılaştırmasında "önceki tam ay" sütunu anlamsızdır; karşılaştırma dönemiyle aynı tutulur
+    const prevFull = custom || q.compare === 'gecen-yil' ? cmp.previous : core.monthRange(core.addMonths(m, -1));
+    const periods = { current: cmp.current, previous: cmp.previous, previousFull: prevFull, label: cmp.label, kind: cmp.kind, custom };
 
     return this.db.tx(ctx, async (tx) => {
       const accs = await this.accounts(tx, ctx, q);
@@ -129,7 +150,10 @@ export class CashBookController {
       const groupOf = (c: string) => groupMap.get(c);
       const nameOf = new Map(names.map((a) => [a.id, a.name]));
       const empty = { opening: '0.00', inflow: '0.00', outflow: '0.00', net: '0.00', closing: '0.00', expense: '0.00', groups: [] } as core.CashBookSummary;
-      if (!ids.length) return { month: m, today, isCurrentMonth: isCurrent, periods, accounts: [], current: empty, previous: empty, previousFull: empty, todaySummary: null, comparison: [], lines: [], counts: [], pending: null };
+      if (!ids.length) return { month: m, today, isCurrentMonth: isCurrent, periods, accounts: [], current: empty, previous: empty, previousFull: empty, todaySummary: null, comparison: [], expenseByCategory: [], lines: [], counts: [], countsInPeriod: [], pending: null, filter: null };
+      // Yalnız gereken dönemler okunur (geçen yıl karşılaştırmasında aradaki bir yıl taranmaz)
+      const windows = [periods.current, periods.previous, prevFull].filter((w, i, a) => a.findIndex((x) => x.from === w.from && x.to === w.to) === i);
+      const dateFilter = Prisma.join(windows.map((w) => Prisma.sql`l.date BETWEEN ${w.from}::date AND ${w.to}::date`), ' OR ');
 
       const rows = await tx.$queryRaw<Row[]>`
         SELECT l.id AS "lineId", l."journalId", l."moneyAccountId" AS "accountId", l.date, l.amount, j.type, j.memo, j.invoiceless,
@@ -137,7 +161,7 @@ export class CashBookController {
           (SELECT json_agg(json_build_object('kind', o.kind, 'category', o.category, 'moneyAccountId', o."moneyAccountId", 'counterpartyBusinessId', o."counterpartyBusinessId"))
              FROM journal_line o WHERE o."journalId" = l."journalId" AND o."tenantId" = l."tenantId" AND o.id <> l.id) AS others
         FROM journal_line l JOIN journal j ON j.id = l."journalId" AND j."tenantId" = l."tenantId"
-        WHERE l."moneyAccountId" = ANY(${ids}::uuid[]) AND l.date BETWEEN ${prevFull.from}::date AND ${periods.current.to}::date
+        WHERE l."moneyAccountId" = ANY(${ids}::uuid[]) AND (${dateFilter})
         ORDER BY l.date, j."createdAt", l.id`;
       const openingAt = async (from: string) => (await tx.$queryRaw<{ s: string }[]>`SELECT COALESCE(SUM(amount),0)::text s FROM journal_line WHERE "moneyAccountId" = ANY(${ids}::uuid[]) AND date < ${from}::date`)[0].s;
 
@@ -163,15 +187,38 @@ export class CashBookController {
         return { key: g.key, dir: g.dir, label: g.label, current: c, previous: p, previousFull: val(previousFull, g.key), difference: core.money(c).minus(p).toFixed(2), percent: core.money(p).isZero() ? null : core.percentChange(c, p) };
       });
 
+      // Kategori bazlı masraf dağılımı: masraf gruplarının alt kalemleri, pay ve karşılaştırma dönemiyle fark
+      const expenseItems = (s: core.CashBookSummary) => s.groups.filter((g) => core.CASH_EXPENSE_FLOW_GROUPS.includes(g.key as core.CashFlowGroup)).flatMap((g) => g.items.map((i) => ({ group: g.key, label: i.label, total: i.total, count: i.count })));
+      const curItems = expenseItems(current);
+      const prevItems = expenseItems(previous);
+      const expTotal = core.money(current.expense);
+      const expenseByCategory = curItems
+        .map((i) => {
+          const p = prevItems.find((x) => x.group === i.group && x.label === i.label)?.total ?? '0.00';
+          return { ...i, share: expTotal.isZero() ? null : core.money(i.total).div(expTotal).times(100).toFixed(1), previous: p, difference: core.money(i.total).minus(p).toFixed(2) };
+        })
+        .concat(prevItems.filter((p) => !curItems.some((c) => c.group === p.group && c.label === p.label)).map((p) => ({ ...p, total: '0.00', count: 0, share: expTotal.isZero() ? null : '0.0', previous: p.total, difference: core.money(p.total).neg().toFixed(2) })))
+        .sort((a, b) => Number(b.total) - Number(a.total) || Number(b.previous) - Number(a.previous));
+
+      // Dönemdeki sayımlar ve fark kayıtları: kasa farkı satırı sayımın kendisine bağlanır
+      const periodCounts = await tx.$queryRaw<{ id: string; moneyAccountId: string; date: Date; expected: Prisma.Decimal; counted: Prisma.Decimal; difference: Prisma.Decimal; journalId: string | null }[]>`
+        SELECT id, "moneyAccountId", date, expected, counted, difference, "journalId" FROM cash_count
+        WHERE "moneyAccountId" = ANY(${ids}::uuid[]) AND date BETWEEN ${periods.current.from}::date AND ${periods.current.to}::date ORDER BY date DESC, "moneyAccountId" LIMIT 400`;
+      const countsInPeriod = periodCounts.map((c) => ({ id: c.id, accountId: c.moneyAccountId, account: nameOf.get(c.moneyAccountId) ?? '—', date: fmtDate(c.date), expected: c.expected.toFixed(2), counted: c.counted.toFixed(2), difference: c.difference.toFixed(2), journalId: c.journalId }));
+      const countJournal = new Map(periodCounts.filter((c) => c.journalId).map((c) => [c.journalId!, c.id]));
+
       const canPayroll = hasPermission(ctx, 'payroll');
       const listFrom = q.day ?? periods.current.from;
       const listTo = q.day ?? periods.current.to;
+      const matches = (x: { cls: core.CashBookClass }) => (!q.group || x.cls.group === q.group) && (!q.item || x.cls.label === q.item);
       // Cari / ekstre: devreden bakiye + satır satır kalan (eskiden yeniye birikir, yeniden eskiye listelenir)
       const listOpening = await openingAt(listFrom);
       let running = core.money(listOpening);
       const listed = classified
         .filter((x) => x.date >= listFrom && x.date <= listTo)
-        .map((x) => ({ ...x, balance: (running = running.plus(x.r.amount.toString())).toFixed(2) }));
+        .map((x) => ({ ...x, balance: (running = running.plus(x.r.amount.toString())).toFixed(2) }))
+        // Filtre kalan sütununu bozmaz: kalan tüm hareketlerle hesaplanır, sonra liste daraltılır
+        .filter(matches);
       const lines = listed
         .reverse()
         .slice(0, 1000)
@@ -191,6 +238,7 @@ export class CashBookController {
           isReversal: !!r.reversalOfId,
           reversed: !!r.reversedById,
           balance,
+          cashCountId: countJournal.get(r.journalId) ?? null,
         }));
 
       const [balances, countRows] = await Promise.all([
@@ -231,6 +279,10 @@ export class CashBookController {
         previousFull,
         todaySummary,
         comparison,
+        expenseByCategory,
+        countsInPeriod,
+        countDifferenceTotal: core.sum(countsInPeriod.map((c) => c.difference)).toFixed(2),
+        filter: q.group ? { group: q.group, label: core.CASH_FLOW_GROUPS.find((g) => g.key === q.group)?.label ?? q.group, item: q.item ?? null } : null,
         lines,
         listOpening: core.money(listOpening).toFixed(2),
         counts: countRows.map((c) => ({ accountId: c.moneyAccountId, account: nameOf.get(c.moneyAccountId) ?? '—', date: fmtDate(c.date), expected: c.expected.toFixed(2), counted: c.counted.toFixed(2), difference: c.difference.toFixed(2) })),

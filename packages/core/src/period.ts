@@ -63,7 +63,7 @@ export function lastNMonths(endMonth: string, n: number): string[] {
 }
 
 export interface PeriodComparison {
-  kind: 'mtd' | 'full_month';
+  kind: 'mtd' | 'full_month' | 'custom' | 'last_year';
   current: DateRange;
   previous: DateRange;
   label: string;
@@ -90,4 +90,27 @@ export function monthToDateComparison(today: string): PeriodComparison {
 export function fullMonthComparison(month: string): PeriodComparison {
   const prev = addMonths(month, -1);
   return { kind: 'full_month', current: monthRange(month), previous: monthRange(prev), label: 'Tam ay, önceki tam ayla' };
+}
+
+const dayIndex = (d: string) => { const [y, m, dd] = parts(d); return Date.UTC(y, m - 1, dd) / 86400000; };
+const fromIndex = (n: number) => new Date(n * 86400000).toISOString().slice(0, 10);
+/** Tarihi bir yıl geri alır; 29 Şubat 28 Şubat olur */
+export function minusYear(d: string): string {
+  const [y, m, dd] = parts(d);
+  return fmt(y - 1, m, Math.min(dd, daysInMonth(y - 1, m)));
+}
+
+/**
+ * Serbest tarih aralığı karşılaştırması. `previous`: hemen önceki eşit uzunlukta dönem
+ * (ör. 10–16 Aralık → 3–9 Aralık). `lastYear`: geçen yılın aynı tarihleri.
+ */
+export function rangeComparison(range: DateRange, mode: 'previous' | 'lastYear'): PeriodComparison {
+  const a = dayIndex(range.from);
+  const b = dayIndex(range.to);
+  if (b < a) throw new Error('Bitiş tarihi başlangıçtan önce olamaz');
+  const days = b - a + 1;
+  if (mode === 'lastYear') {
+    return { kind: 'last_year', current: range, previous: { from: minusYear(range.from), to: minusYear(range.to) }, label: 'Geçen yılın aynı tarihleriyle' };
+  }
+  return { kind: 'custom', current: range, previous: { from: fromIndex(a - days), to: fromIndex(a - 1) }, label: `${days} gün, hemen önceki ${days} günle` };
 }

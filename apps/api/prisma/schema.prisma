@@ -387,6 +387,7 @@ model JournalLine {
   @@index([tenantId, businessId, date])
   @@index([tenantId, moneyAccountId, date])
   @@index([tenantId, counterpartyId])
+  @@index([tenantId, journalId])
   @@map("journal_line")
 }
 

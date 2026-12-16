@@ -9,6 +9,7 @@ import { Button, ErrorState, Loading } from '@/components/ui';
 import { Meta, MetaContext, MetaReloadContext } from '@/components/shell/meta';
 import { Brandmark, ThemeSelect } from '@/components/brand';
 import { NotificationBell } from '@/components/shell/notifications';
+import { QuickActions } from '@/components/shell/quick-actions';
 
 /**
  * Yan menü işe göre gruplanır. Aynı işin parçaları tek menü bağlantısında toplanır ve sayfanın üstünde sekme olarak
@@ -108,8 +109,8 @@ export default function CenterLayout({ children }: { children: React.ReactNode }
       <MetaReloadContext.Provider value={() => void meta.reload()}>
       <div className="topbar">
         <Brandmark width={88} />
-        <span className="topbar-actions"><NotificationBell variant="top" />
-        <Button size="sm" onClick={() => setOpen((o) => !o)} aria-expanded={open} aria-controls="ana-menu">{open ? 'Menüyü kapat' : 'Menü'}</Button></span>
+        <span className="topbar-actions"><QuickActions permissions={meta.data!.permissions} /><NotificationBell variant="top" />
+        <Button size="sm" onClick={() => setOpen((o) => !o)} aria-expanded={open} aria-controls="ana-menu" aria-label={open ? 'Menüyü kapat' : 'Menü'}><span aria-hidden className="topbar-menu-icon">{open ? '✕' : '☰'}</span><span className="topbar-menu-text" aria-hidden>{open ? 'Kapat' : 'Menü'}</span></Button></span>
       </div>
       <div className="shell">
         <nav className="nav" id="ana-menu" data-open={open} aria-label="Ana menü">

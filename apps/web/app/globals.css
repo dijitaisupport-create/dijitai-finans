@@ -129,3 +129,18 @@ h1, h2, h3 { font-family: var(--dj-font-heading); line-height: 1.25; margin: 0; 
 .dj-notif-toggle { display: inline-flex; align-items: center; gap: var(--dj-space-2); min-height: 44px; }
 .dj-notif-toggle input { width: 20px; height: 20px; accent-color: var(--dj-brand); }
 .dj-notif-list { margin-top: 0; }
+/* Mobil + İşlem menüsü */
+.topbar .dj-btn[data-variant='primary'] { background: var(--dj-brand); border-color: var(--dj-brand); color: #fff; }
+.dj-quick-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--dj-space-2); }
+.dj-quick-list a { display: flex; flex-direction: column; gap: 2px; padding: var(--dj-space-3) var(--dj-space-4); border: 1px solid var(--dj-border); border-radius: var(--dj-radius-md); color: var(--dj-text); text-decoration: none; min-height: 48px; }
+.dj-quick-list a:hover, .dj-quick-list a:focus-visible { border-color: var(--dj-brand); background: var(--dj-brand-soft); }
+.dj-quick-list a span { font-size: var(--dj-text-sm); color: var(--dj-text-secondary); }
+.topbar-menu-icon { display: none; font-size: 18px; line-height: 1; }
+@media (max-width: 420px) {
+  .topbar { gap: var(--dj-space-2); padding-inline: var(--dj-space-3); }
+  .topbar-actions { gap: 6px; }
+  .topbar .dj-btn[data-size='sm'] { padding: 0 10px; }
+  .topbar-menu-icon { display: inline; }
+  .topbar-menu-text { display: none; }
+}
+@media (max-width: 420px) { .topbar { padding-inline: 10px; gap: 6px; } .topbar-actions { gap: 4px; } .topbar .dj-btn[data-size='sm'] { padding: 0 8px; } }

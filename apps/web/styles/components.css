@@ -275,3 +275,14 @@ html[data-saving] button[type='submit'], html[data-saving] .dj-btn[data-variant=
 /* Alan içindeki onay kutuları metin kutusu boyutunu almasın */
 .dj-field input[type='checkbox'], .dj-field input[type='radio'] { width: 20px; height: 20px; min-height: 0; padding: 0; flex: none; accent-color: var(--dj-brand); }
 .dj-card > .dj-form + .dj-form, .dj-card > .dj-form + .dj-field, .dj-card > .dj-field + .dj-form { margin-top: var(--dj-space-3); }
+/* Kasa defteri: rakamdan detaya geçiş, kalem payı, filtre etiketi */
+button.dj-info-drill { background: none; border: 0; padding: 0; margin: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; border-radius: var(--dj-radius-sm); }
+button.dj-info-drill:hover .dj-info-label { color: var(--dj-link); }
+button.dj-info-drill:focus-visible { outline: 2px solid var(--dj-focus, var(--dj-brand)); outline-offset: 3px; }
+.dj-share { display: inline-flex; align-items: center; gap: var(--dj-space-2); min-width: 120px; }
+.dj-share-bar { display: inline-block; width: 72px; height: 8px; border-radius: 999px; background: var(--dj-surface-2); overflow: hidden; }
+.dj-share-bar > span { display: block; height: 100%; background: var(--dj-brand); border-radius: 999px; }
+.dj-filter-chip { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--dj-space-2); font-size: var(--dj-text-sm); background: var(--dj-brand-soft); border-radius: 999px; padding: 4px 12px; }
+.dj-linklike { text-align: left; }
+.dj-info[data-blocks='2'] { grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); }
+@media (max-width: 1100px) { .dj-info[data-blocks='2'] { grid-template-columns: minmax(0, 1fr); } }

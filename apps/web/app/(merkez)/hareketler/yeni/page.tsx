@@ -39,9 +39,15 @@ interface Lease { id: string; businessId: string; property: string; lesseeName: 
 export default function NewEntry() {
   return (
     <Suspense fallback={<Loading />}>
-      <NewEntryForm />
+      <KeyedForm />
     </Suspense>
   );
+}
+
+/** + İşlem menüsünden aynı sayfada başka tür seçilirse form o türle yeniden açılır */
+function KeyedForm() {
+  const params = useSearchParams();
+  return <NewEntryForm key={params.toString()} />;
 }
 
 function NewEntryForm() {
