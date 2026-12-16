@@ -142,6 +142,29 @@ Ayrı PostgreSQL 16 kümesinde (port 5433) ve gerçek servis kullanıcılarıyla
 2. **Migration hatası:** migration'lar genişlet-sonra-daralt düzeninde yazılır (önce yeni sütun/tablo, kod geçişi, sonraki sürümde eski alanın kaldırılması), böylece önceki kod yeni şemayla çalışır. Kalıcı bozulmada servisler durdurulur, yayın öncesi yedek `restore.sh` ile **yeni** bir veritabanına açılır, doğrulanır, `DATABASE_URL` yeni veritabanına çevrilir. Üretim veritabanının üzerine yazma yalnız `CONFIRM_OVERWRITE` ile ve ikinci kişi onayıyla yapılır.
 3. **Veri hatası:** kesinleşmiş kayıt silinmez; ters kayıt + gerekçeli düzeltme uygulanır. Dönem kilitliyse yetkili kilidi açar, düzeltme yapılır, kilit yeniden kapatılır (denetim kaydı tutulur).
 
+### 9.1 Yayın öncesi kontrol betiği (`deploy/scripts/preflight.sh`)
+
+Migration içeren her sürümden önce sunucuda root ile çalıştırılır; canlı veritabanına yazmaz:
+
+1. Canlı sağlık ve yayındaki sürüm, uygulanmış migration sayısı.
+2. Canlı veri özeti (`snapshot.sql`, salt okunur): tablo satır sayıları, hesap/cari/tür bazında tutar toplamları, yevmiye/satır/cari/personel/hesap karmaları, dengesiz kayıt sayısı.
+3. Yeni şifreli yedek (yedek servisi) ve sunucu dışı kopyanın doğrulanması.
+4. Yedeğin `restore-test.key` ile geçici veritabanına açılması (sahip rolüyle, canlıdaki gibi).
+5. Geri yüklenen kopyanın canlı özetle karşılaştırılması (geri yüklenebilirlik kanıtı).
+6. Yeni sürümün migration'larının geçici kopyada uygulanması (prova).
+7. `compare-snapshot.sh`: tutar ve karma satırları birebir aynı, var olan tabloların satır sayısı azalmamış, ana finans tablolarında sayı değişmemiş olmalı.
+8. Geçici veritabanı silinir. Sonuçlar `/root/dijitai-finans-preflight/<zaman>/sonuc.txt` dosyasında kalır (tutarlar ekrana yazılmaz).
+
+"ÖN KONTROL GEÇTİ" yazmadan `release.sh` çalıştırılmaz.
+
+### 9.2 Sürüm 2bd07df (Paket 03) geri dönüş planı
+
+- 11 migration'ın tamamı ekleyicidir (yeni tablo, sütun, dizin; iki CHECK kısıtının gevşetilmesi). Var olan satır silinmez veya değiştirilmez; yalnız `expense_category` yeni varsayılan başlıklar ve `employee_pay_history` geçmiş doldurma ile artar.
+- Önceki sürüm (0e8750f) yeni şemayla çalışır: yerelde 0e8750f API'si migration sonrası veritabanında giriş, panel, kasa defteri, cari, e-Fatura, personel ve yeni gider kaydı (idempotent) ile denendi, hata yok.
+- **Kod sorunu:** `sudo /opt/dijitai-finans/current/deploy/scripts/release.sh 0e8750f` (veya §9 madde 1'deki elle bağlantı çevirme). Veritabanına dokunulmaz.
+- **Veri sorunu (beklenmiyor):** servisler durdurulur, yayın öncesi yedek `restore.sh` ile yeni bir veritabanına açılır, doğrulanır, sonra karar verilir. Üretim veritabanının üzerine yazma yalnız `CONFIRM_OVERWRITE` ve sahibin yazılı onayıyla.
+- Yayın sonrası `snapshot.sql` tekrar alınır; yevmiye sayısı yalnız yeni girişler kadar artabilir, `unbalanced` 0 kalmalıdır.
+
 ## 10. Yayın kapısı (her sürüm)
 
 - Birim, gerçek PostgreSQL entegrasyon, Playwright (masaüstü + mobil), tip kontrolü, lint ve derleme geçti.
