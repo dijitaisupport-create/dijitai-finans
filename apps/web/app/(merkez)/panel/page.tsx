@@ -1,4 +1,5 @@
 'use client';
+import { PlanStatusCard } from '@/components/plan/status';
 import Link from 'next/link';
 import { useMemo, useState } from 'react';
 import { useApi } from '@/lib/hooks';
@@ -142,6 +143,8 @@ export default function PanelPage() {
           {data.kpis.intercoNet.current && data.kpis.intercoNet.current !== '0.00' ? (
             <Alert tone="info" title={`Grup içi transfer etkisi: ${tl(data.kpis.intercoNet.current)}`}>Karşı taraf seçili kapsamın dışında olduğu için net nakit hareketinde görünür. İki taraf da kapsamdaysa birbirini götürür.</Alert>
           ) : null}
+
+          {scope.branchId ? null : <PlanStatusCard businessId={scope.businessId || undefined} />}
 
           <DataHealthCard query={q.replace('/panel?', '/panel/veri-sagligi?')} />
 

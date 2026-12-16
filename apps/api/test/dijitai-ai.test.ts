@@ -174,7 +174,7 @@ describe('Dijitai AI — kurala dayalı denetçiler (yapay zekâ kapalı)', () =
 describe('Dijitai AI — soru-cevap ve günlük özet', () => {
   it('örnek sorular kaynak, dönem, kapsam ve güncellikle yanıtlanır; talimat içeren cari adı niyeti değiştirmez', async () => {
     const ex = (await admin.get('/api/ai/sor')).body.examples as string[];
-    expect(ex).toHaveLength(10);
+    expect(ex.length).toBeGreaterThanOrEqual(20); // Paket 07: 10 → 20 örnek, hepsi tanınır
     for (const q of ex) {
       const a = (await admin.post('/api/ai/sor').send({ soru: q })).body;
       expect(a.intent).not.toBe('UNKNOWN');

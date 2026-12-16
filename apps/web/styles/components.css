@@ -421,3 +421,15 @@ button.dj-info-drill:focus-visible { outline: 2px solid var(--dj-focus, var(--dj
 /* Dijitai AI kontrol merkezi: kullanım kırılımları */
 .dj-ai-usage { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: var(--dj-space-4); margin-top: var(--dj-space-4); }
 .dj-ai-usage .dj-doc-list li { padding: 4px 0; }
+
+/* Finansal planlama (Paket 07) */
+.dj-plan-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(190px, 100%), 1fr)); gap: var(--dj-space-3); margin-bottom: var(--dj-space-3); }
+.dj-plan-cell { display: flex; flex-direction: column; gap: 2px; padding: var(--dj-space-3); border: 1px solid var(--dj-border); border-radius: var(--dj-radius-sm); background: var(--dj-surface-2); min-width: 0; }
+.dj-plan-cell[data-status='critical'] { border-color: var(--dj-critical-line, var(--dj-critical)); }
+.dj-plan-label { font-size: var(--dj-text-sm); color: var(--dj-text-secondary); }
+.dj-plan-value { font-size: 1.25rem; font-weight: var(--dj-weight-bold); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.dj-plan-meta { font-size: var(--dj-text-xs); color: var(--dj-text-muted); overflow-wrap: anywhere; }
+.dj-cal-gap td { background: var(--dj-critical-soft, transparent); }
+.dj-cal-gap td:first-child { box-shadow: inset 3px 0 0 var(--dj-critical); }
+.dj-scenario-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr)); gap: var(--dj-space-3); }
+.dj-chip-row { display: flex; flex-wrap: wrap; gap: var(--dj-space-2); }

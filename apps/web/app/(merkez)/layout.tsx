@@ -15,7 +15,7 @@ import { QuickActions } from '@/components/shell/quick-actions';
  * Yan menü işe göre gruplanır. Aynı işin parçaları tek menü bağlantısında toplanır ve sayfanın üstünde sekme olarak
  * görünür (adresler değişmez, eski bağlantılar çalışır). Ayarlar grubu katlanır; açık bırakılması tarayıcıda hatırlanır.
  */
-type Tab = { href: string; label: string; adminOnly?: boolean };
+type Tab = { href: string; label: string; adminOnly?: boolean; perm?: string };
 type NavItem = Tab & { tabs?: Tab[] };
 const NAV: { group: string; collapsible?: boolean; items: NavItem[] }[] = [
   { group: 'Özet', items: [
@@ -29,11 +29,17 @@ const NAV: { group: string; collapsible?: boolean; items: NavItem[] }[] = [
       { href: '/ai/kontrol', label: 'AI kontrol merkezi', adminOnly: true },
     ] },
     { href: '/panel', label: 'Grup Finans Paneli' },
+    { href: '/finansal-takvim', label: 'Finansal planlama', tabs: [
+      { href: '/finansal-takvim', label: 'Finansal takvim' },
+      { href: '/nakit-tahmini', label: 'Nakit tahmini' },
+      { href: '/butce', label: 'Bütçe' },
+      { href: '/basabas', label: 'Başa baş' },
+      { href: '/senaryolar', label: 'Senaryolar' },
+    ] },
     { href: '/karsilastirma', label: 'Raporlar', tabs: [
       { href: '/karsilastirma', label: 'Aylık karşılaştırma' },
-      { href: '/butce', label: 'Bütçe' },
+      { href: '/karsilastirma/gelismis', label: 'Gelişmiş karşılaştırma' },
       { href: '/sube-karliligi', label: 'Şube kârlılığı' },
-      { href: '/nakit-tahmini', label: 'Nakit tahmini' },
       { href: '/ozet', label: 'Patron Özeti önizleme', adminOnly: true },
     ] },
   ] },
@@ -49,7 +55,10 @@ const NAV: { group: string; collapsible?: boolean; items: NavItem[] }[] = [
     { href: '/hareketler', label: 'Gelir ve gider' },
     { href: '/cariler', label: 'Cari hesaplar' },
     { href: '/borc-alacak', label: 'Borç ve alacak' },
-    { href: '/krediler', label: 'Krediler' },
+    { href: '/krediler', label: 'Krediler ve sermaye', tabs: [
+      { href: '/krediler', label: 'Krediler' },
+      { href: '/ortaklar', label: 'Ortaklar ve sermaye', perm: 'partners' },
+    ] },
   ] },
   { group: 'Ödemeler ve faturalar', items: [
     { href: '/odenecekler', label: 'Faturalar ve masraflar', tabs: [
@@ -186,7 +195,7 @@ export default function CenterLayout({ children }: { children: React.ReactNode }
         <main className="main" id="icerik">
           {section ? (
             <nav className="dj-tabs" aria-label={`${section.label} bölümleri`}>
-              {section.tabs!.filter((t) => !t.adminOnly || isAdmin).map((t) => (
+              {section.tabs!.filter((t) => (!t.adminOnly || isAdmin) && (!t.perm || meta.data!.permissions.includes(t.perm))).map((t) => (
                 <Link key={t.href} href={t.href} aria-current={tabActive(path, t.href, section.tabs!) ? 'page' : undefined}>{t.label}</Link>
               ))}
             </nav>
