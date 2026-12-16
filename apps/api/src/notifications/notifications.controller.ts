@@ -72,9 +72,9 @@ export class NotificationsController {
   @CenterStaff()
   @Get('kanallar')
   async channels(@Auth() ctx: AuthContext) {
-    const ch = this.svc.channelsAvailable();
+    const ch = await this.svc.channelsAvailable(ctx.tenantId);
     const mine = await this.db.tx(ctx, (tx) => tx.pushSubscription.count({ where: { userId: ctx.userId } }));
-    return { email: ch.email, push: ch.push, transport: ch.transport, vapidPublicKey: ch.vapidPublicKey, pushSubscribed: mine > 0 };
+    return { email: ch.email, push: ch.push, transport: ch.transport, vapidPublicKey: ch.vapidPublicKey, reasons: ch.reasons, pushSubscribed: mine > 0 };
   }
 
   @CenterStaff()
@@ -119,7 +119,7 @@ export class NotificationsController {
       const users = new Map((await tx.user.findMany({ select: { id: true, name: true } })).map((u) => [u.id, u.name]));
       const runs = await tx.notificationRun.findMany({ orderBy: [{ runDate: 'desc' }], take: 6 });
       return {
-        channels: this.svc.channelsAvailable(),
+        channels: await this.svc.channelsAvailable(ctx.tenantId, tx),
         runs: runs.map((r) => ({ job: r.job, runDate: r.runDate.toISOString().slice(0, 10), finishedAt: r.finishedAt?.toISOString() ?? null, created: r.created, error: r.error })),
         items: rows.map((r) => ({ id: r.id, channel: r.channel, status: r.status, attempts: r.attempts, lastError: r.lastError, sentAt: r.sentAt?.toISOString() ?? null, nextAttemptAt: r.nextAttemptAt.toISOString(), createdAt: r.createdAt.toISOString(), kind: r.notification.kind, title: r.notification.title, user: users.get(r.notification.userId) ?? '—' })),
       };

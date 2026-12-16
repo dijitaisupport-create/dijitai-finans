@@ -43,6 +43,8 @@ import { CorrectionsController } from './corrections/corrections.controller';
 import { BriefController } from './brief/brief.controller';
 import { CashBookController } from './cashbook/cashbook.controller';
 import { BillsController } from './bills/bills.controller';
+import { IntegrationService } from './settings/integration.service';
+import { IntegrationSettingsController } from './settings/integration-settings.controller';
 
 @Module({})
 export class AppModule {
@@ -50,7 +52,7 @@ export class AppModule {
     return {
       module: AppModule,
       controllers: [HealthController, AuthController, OrgController, AccountsController, TransactionsController, TransfersController, ReconciliationController, PeriodsController, StockController, UsersController, ReportsController, SummaryController, ImportsController, SetupController,
-    GoLiveController, CounterpartiesController, ExpensesController, EInvoicesController, LeasesController, EmployeesController, DocumentsController, ForecastController, LoansController, BudgetController, ProfitabilityController, DayEndController, IntercoController, CorrectionsController, BriefController, CashBookController, BillsController, ControlSettingsController, NotificationsController, PayrollController, ReceiptsController],
+    GoLiveController, CounterpartiesController, ExpensesController, EInvoicesController, LeasesController, EmployeesController, DocumentsController, ForecastController, LoansController, BudgetController, ProfitabilityController, DayEndController, IntercoController, CorrectionsController, BriefController, CashBookController, BillsController, ControlSettingsController, NotificationsController, PayrollController, ReceiptsController, IntegrationSettingsController],
       providers: [
         { provide: CONFIG, useValue: config },
         PrismaService,
@@ -58,6 +60,7 @@ export class AppModule {
         LedgerService,
         ReportService,
         NotificationsService,
+        IntegrationService,
         { provide: APP_GUARD, useClass: AuthGuard },
         { provide: APP_FILTER, useClass: AllExceptionsFilter },
       ],

@@ -26,6 +26,8 @@ const schema = z.object({
   VAPID_PUBLIC_KEY: z.string().optional(),
   VAPID_PRIVATE_KEY: z.string().optional(),
   VAPID_SUBJECT: z.string().optional(),
+  /** Bağlantı ayarlarındaki gizli değerlerin şifreleme anahtarı (32 bayt, base64). Boşsa JWT_SECRET'tan türetilir. */
+  SECRETS_KEY: z.string().optional(),
   /** Bildirim bağlantılarında kullanılacak adres (ör. https://finans.dijitai.tr) */
   PUBLIC_URL: z.string().optional(),
 });
@@ -42,6 +44,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     if (c.ALLOW_TEST_LOGIN === 'true') throw new Error('Üretimde test girişi açılamaz (ALLOW_TEST_LOGIN=true reddedildi)');
     if (c.COOKIE_SECURE !== 'true') throw new Error('Üretimde COOKIE_SECURE=true zorunlu');
     if (c.NOTIFY_TRANSPORT === 'live' && c.VAPID_PUBLIC_KEY && !c.VAPID_PRIVATE_KEY) throw new Error('VAPID_PRIVATE_KEY eksik');
+    if (c.SECRETS_KEY && Buffer.from(c.SECRETS_KEY, 'base64').length !== 32) throw new Error('SECRETS_KEY 32 baytlık base64 olmalı (openssl rand -base64 32)');
     if (/finans_owner|postgres:/.test(c.DATABASE_URL)) throw new Error('Uygulama sahip/süper kullanıcı rolüyle bağlanamaz; finans_app kullanın');
   }
   // Test ve geliştirmede gerçek gönderim yapılmaz

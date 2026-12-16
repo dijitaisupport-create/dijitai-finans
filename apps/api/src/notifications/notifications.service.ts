@@ -7,6 +7,7 @@ import { AuthContext, inScope, Permission, ROLE_DEFAULT_PERMISSIONS, Scope } fro
 import { LedgerService } from '../ledger/ledger.service';
 import { BillsController } from '../bills/bills.controller';
 import { controlSettings, ControlSettings } from '../settings/control-settings.controller';
+import { ChannelConfig, IntegrationService } from '../settings/integration.service';
 
 export type NotificationKind = 'DUE_REMINDER' | 'OVERDUE' | 'ESCALATION' | 'EXPECTED_INVOICE' | 'DIGEST' | 'TEST';
 type Channel = 'EMAIL' | 'PUSH';
@@ -80,6 +81,7 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
     private readonly db: PrismaService,
     ledger: LedgerService,
     @Inject(CONFIG) private readonly config: AppConfig,
+    private readonly integrations: IntegrationService,
   ) {
     this.bills = new BillsController(db, ledger);
   }
@@ -107,16 +109,10 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  channelsAvailable() {
-    const live = this.config.NOTIFY_TRANSPORT === 'live' && this.config.NODE_ENV === 'production';
-    // Geliştirme/testte kanallar "açık" görünür ama mesajlar yalnız bellekte tutulur; üretimde capture ise kanallar kapalıdır
-    const capture = this.config.NOTIFY_TRANSPORT === 'capture' && this.config.NODE_ENV !== 'production';
-    return {
-      transport: live ? 'live' : capture ? 'capture' : 'off',
-      email: capture || (live && !!this.config.SMTP_URL && !!this.config.MAIL_FROM),
-      push: capture || (live && !!this.config.VAPID_PUBLIC_KEY && !!this.config.VAPID_PRIVATE_KEY),
-      vapidPublicKey: this.config.VAPID_PUBLIC_KEY ?? null,
-    };
+  /** Kanalların durumu (gizli değerler dönmez) */
+  async channelsAvailable(tenantId: string, tx?: Tx) {
+    const ch = await this.integrations.channels(tenantId, tx);
+    return { transport: ch.transport, email: ch.email, push: ch.push, vapidPublicKey: ch.vapidPublicKey, reasons: ch.reasons };
   }
 
   /** Bir müşteri için: üret, kapananları sonlandır, gerekirse özet hazırla, kuyruğu gönder */
@@ -268,7 +264,7 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
   /** Taslakları kaydeder; aynı tekil anahtar varsa yeni bildirim oluşmaz. Kanal teslim kayıtlarını açar. */
   private async save(tenantId: string, drafts: Draft[], s: ControlSettings): Promise<number> {
     if (!drafts.length) return 0;
-    const ch = this.channelsAvailable();
+    const ch = await this.channelsAvailable(tenantId);
     return this.db.tx({ tenantId }, async (tx) => {
       const subs = new Set((await tx.pushSubscription.findMany({ select: { userId: true } })).map((x) => x.userId));
       let n = 0;
@@ -285,7 +281,7 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
     });
   }
 
-  private async openDeliveries(tx: Tx, tenantId: string, id: string, kind: NotificationKind, userId: string, s: Pick<ControlSettings, 'emailEnabled' | 'pushEnabled'>, ch: ReturnType<NotificationsService['channelsAvailable']>, subs: Set<string>) {
+  private async openDeliveries(tx: Tx, tenantId: string, id: string, kind: NotificationKind, userId: string, s: Pick<ControlSettings, 'emailEnabled' | 'pushEnabled'>, ch: { email: boolean; push: boolean }, subs: Set<string>) {
     const rows: Prisma.NotificationDeliveryCreateManyInput[] = [{ tenantId, notificationId: id, channel: 'IN_APP', status: 'SENT', sentAt: new Date() }];
     if (s.emailEnabled && EXTERNAL.EMAIL.includes(kind)) rows.push(ch.email ? { tenantId, notificationId: id, channel: 'EMAIL' } : { tenantId, notificationId: id, channel: 'EMAIL', status: 'SKIPPED', lastError: 'E-posta gönderim hizmeti tanımlı değil' });
     if (s.pushEnabled && EXTERNAL.PUSH.includes(kind)) {
@@ -313,6 +309,7 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
   /** Kuyruk: bekleyen dış teslimleri kilitleyerek (SKIP LOCKED) alır; başarısızlıkta artan aralıkla en çok 5 kez dener */
   async dispatch(tenantId: string, now = new Date()) {
     const res = { sent: 0, failed: 0, skipped: 0, retry: 0 };
+    const cfg = await this.integrations.channels(tenantId);
     await this.db.tx(
       { tenantId },
       async (tx) => {
@@ -329,7 +326,7 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
           }
           try {
             const url = `${this.config.PUBLIC_URL ?? ''}${d.href ?? '/'}`;
-            if (d.channel === 'EMAIL') await this.send({ channel: 'EMAIL', to: d.email, subject: `Dijitai Finans: ${GENERIC[d.kind]}`, text: `${GENERIC[d.kind]}. Ayrıntıyı uygulamada görün: ${url}`, url });
+            if (d.channel === 'EMAIL') await this.send(cfg, { channel: 'EMAIL', to: d.email, subject: `Dijitai Finans: ${GENERIC[d.kind]}`, text: `${GENERIC[d.kind]}. Ayrıntıyı uygulamada görün: ${url}`, url });
             else {
               const subs = await tx.pushSubscription.findMany({ where: { userId: d.userId } });
               if (!subs.length) {
@@ -337,7 +334,7 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
                 res.skipped++;
                 continue;
               }
-              for (const sub of subs) await this.send({ channel: 'PUSH', to: sub.endpoint, subject: 'Dijitai Finans', text: GENERIC[d.kind], url: d.href ?? '/' }, sub, tx);
+              for (const sub of subs) await this.send(cfg, { channel: 'PUSH', to: sub.endpoint, subject: 'Dijitai Finans', text: GENERIC[d.kind], url: d.href ?? '/' }, sub, tx);
             }
             await tx.notificationDelivery.update({ where: { id: d.id }, data: { status: 'SENT', sentAt: new Date(), attempts: d.attempts + 1, lastError: null } });
             res.sent++;
@@ -357,22 +354,26 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
   }
 
   /** Tek gönderim noktası. capture modunda dışarı hiçbir şey çıkmaz. */
-  private async send(m: OutboundMessage, sub?: { endpoint: string; p256dh: string; auth: string; id: string }, tx?: Tx) {
-    if (this.config.NOTIFY_TRANSPORT !== 'live' || this.config.NODE_ENV !== 'production') {
+  async send(cfg: ChannelConfig, m: OutboundMessage, sub?: { endpoint: string; p256dh: string; auth: string; id: string }, tx?: Tx) {
+    if (cfg.transport !== 'live') {
       if (m.to.startsWith('https://fail.')) throw new Error('Deneme: alıcı geçici olarak ulaşılamaz');
+      if (cfg.transport === 'off') throw new Error('Dışarı gönderim kapalı');
       this.captured.push(m);
       return;
     }
     if (m.channel === 'EMAIL') {
-      if (!this.config.SMTP_URL || !this.config.MAIL_FROM) throw new Error('E-posta gönderim hizmeti tanımlı değil');
+      if (!cfg.smtp) throw new Error('E-posta gönderim hizmeti tanımlı değil');
       const nodemailer = await import('nodemailer');
-      const t = nodemailer.createTransport(this.config.SMTP_URL);
-      await t.sendMail({ from: this.config.MAIL_FROM, to: m.to, subject: m.subject, text: m.text });
+      const s = cfg.smtp;
+      const t = s.url
+        ? nodemailer.createTransport(s.url)
+        : nodemailer.createTransport({ host: s.host, port: s.port, secure: s.secure, auth: s.user ? { user: s.user, pass: s.pass ?? '' } : undefined, connectionTimeout: 15_000 });
+      await t.sendMail({ from: s.from, to: m.to, subject: m.subject, text: m.text });
       return;
     }
-    if (!this.config.VAPID_PUBLIC_KEY || !this.config.VAPID_PRIVATE_KEY || !sub) throw new Error('Telefon bildirimi hizmeti tanımlı değil');
+    if (!cfg.vapid || !sub) throw new Error('Telefon bildirimi hizmeti tanımlı değil');
     const webpush = (await import('web-push')).default;
-    webpush.setVapidDetails(this.config.VAPID_SUBJECT ?? 'mailto:destek@dijitai.tr', this.config.VAPID_PUBLIC_KEY, this.config.VAPID_PRIVATE_KEY);
+    webpush.setVapidDetails(cfg.vapid.subject, cfg.vapid.publicKey, cfg.vapid.privateKey);
     try {
       await webpush.sendNotification({ endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } }, JSON.stringify({ title: m.subject, body: m.text, url: m.url }), { TTL: 3600 });
     } catch (e) {

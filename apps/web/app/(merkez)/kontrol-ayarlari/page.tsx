@@ -4,6 +4,7 @@ import { api } from '@/lib/api';
 import { useApi, useSubmit } from '@/lib/hooks';
 import { Alert, Button, Card, ErrorState, Field, Loading, PageHeader, ProcedureNote, StatusBadge } from '@/components/ui';
 import { dateTime } from '@/lib/format';
+import { IntegrationSettingsCard } from '@/components/integrations';
 
 interface Settings {
   unitPricePct: number;
@@ -116,7 +117,7 @@ export default function ControlSettingsPage() {
               )}
             </Field>
           </div>
-            <Field label="Bildirim kanalları" hint="E-posta ve telefon bildirimi için sunucuda gönderim hizmeti tanımlanmalı. Tanımlı değilse bildirim yalnız uygulama içinde görünür.">
+            <Field label="Bildirim kanalları" hint="E-posta ve telefon bildirimi için aşağıdaki Bağlantılar bölümünde gönderim hizmeti tanımlanmalı. Tanımlı değilse bildirim yalnız uygulama içinde görünür.">
               {(id) => (
                 <fieldset id={id} className="dj-checks" aria-label="Bildirim kanalları" disabled={ro}>
                   <label><input type="checkbox" checked disabled /> Uygulama içi (her zaman açık)</label>
@@ -130,6 +131,7 @@ export default function ControlSettingsPage() {
       </form>
       <div className="stack" style={{ marginTop: 'var(--dj-space-4)' }}>
         <DeviceNotifications />
+        {d.data.canEdit ? <IntegrationSettingsCard /> : null}
         {d.data.canEdit ? <DeliveryLog /> : null}
       </div>
     </>

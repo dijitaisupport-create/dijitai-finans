@@ -312,3 +312,12 @@ button.dj-info-drill:focus-visible { outline: 2px solid var(--dj-focus, var(--dj
 /* Dar ekranda uzun rakam satırı (ör. fiyat değişimi) alt satıra iner, taşmaz */
 .dj-dayend-figs dt { min-width: 0; }
 @media (max-width: 420px) { .dj-dayend-figs > div { flex-wrap: wrap; } .dj-dayend-figs dd { margin-left: auto; } }
+
+/* Paket 04: gruplu ayar bölümleri (bağlantılar, şube ayarları) */
+.dj-fieldset { border: 1px solid var(--dj-border); border-radius: var(--dj-radius-md, var(--dj-radius-sm)); padding: var(--dj-space-3) var(--dj-space-4) var(--dj-space-4); margin: 0; min-width: 0; display: flex; flex-direction: column; gap: var(--dj-space-3); }
+.dj-fieldset > legend { font-weight: var(--dj-weight-bold); padding: 0 var(--dj-space-2); margin-left: calc(-1 * var(--dj-space-2)); }
+.dj-channel-state { display: flex; align-items: center; gap: var(--dj-space-2); flex-wrap: wrap; margin: 0; font-size: var(--dj-text-sm); }
+.dj-check-inline { display: inline-flex; align-items: center; gap: var(--dj-space-2); min-height: var(--dj-touch); cursor: pointer; }
+.dj-check-inline input { width: 18px; height: 18px; accent-color: var(--dj-brand); }
+.dj-small { font-size: var(--dj-text-sm); margin: 0; }
+.dj-fieldset .dj-form-actions { display: flex; gap: var(--dj-space-3); flex-wrap: wrap; }

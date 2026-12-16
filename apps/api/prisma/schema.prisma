@@ -1053,3 +1053,50 @@ model GoodsReceiptInvoice {
   @@unique([tenantId, eInvoiceId, lineId])
   @@map("goods_receipt_invoice")
 }
+
+/// E-posta, telefon bildirimi ve belge okuma bağlantıları. Gizli alanlar (…Enc) şifreli: "v1:iv:etiket:veri".
+model IntegrationSetting {
+  tenantId           String   @id @db.Uuid
+  smtpHost           String?
+  smtpPort           Int?
+  smtpSecure         Boolean  @default(true)
+  smtpUser           String?
+  smtpPasswordEnc    String?
+  mailFrom           String?
+  vapidPublicKey     String?
+  vapidPrivateKeyEnc String?
+  vapidSubject       String?
+  /// Dışarı gönderim anahtarı (sunucuda NOTIFY_TRANSPORT=live olsa bile kapalıysa gönderilmez)
+  deliveryEnabled    Boolean  @default(false)
+  /// none: belge okuma kapalı; local: sunucuda yerel okuma (dışarı veri gönderilmez)
+  ocrProvider        String   @default("none")
+  ocrUnitCost        Decimal  @default(0) @db.Decimal(12, 4)
+  ocrMonthlyLimit    Int?
+  updatedById        String?  @db.Uuid
+  updatedAt          DateTime @default(now())
+
+  @@map("integration_setting")
+}
+
+/// Belge okuma işi (kuyruk + kullanım/maliyet kaydı). Belge başına tek iş.
+model OcrJob {
+  id            String    @id @default(uuid()) @db.Uuid
+  tenantId      String    @db.Uuid
+  documentId    String    @db.Uuid
+  status        String    @default("QUEUED")
+  provider      String
+  attempts      Int       @default(0)
+  pages         Int       @default(0)
+  durationMs    Int?
+  cost          Decimal   @default(0) @db.Decimal(12, 4)
+  text          String?
+  error         String?
+  nextAttemptAt DateTime  @default(now())
+  createdAt     DateTime  @default(now())
+  startedAt     DateTime?
+  finishedAt    DateTime?
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, documentId])
+  @@map("ocr_job")
+}
