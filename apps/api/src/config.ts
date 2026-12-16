@@ -16,6 +16,8 @@ const schema = z.object({
   APP_TIMEZONE: z.string().default('Europe/Istanbul'),
   /** Bildirim zamanlayıcısı (günlük kontrol, yönetici özeti, teslim kuyruğu). Testte kapalı. */
   NOTIFY_SCHEDULER: z.enum(['on', 'off']).default('off'),
+  /** Belge okuma (OCR) özellik bayrağı. Kapalıyken okuma kuyruğa alınmaz, ekrandan da açılamaz. Sunucu belleği ölçülmeden açılmaz. */
+  OCR_ENABLED: z.enum(['on', 'off']).default('off'),
   NOTIFY_INTERVAL_MIN: z.coerce.number().int().min(1).max(120).default(15),
   /** capture: hiçbir şey dışarı gönderilmez (geliştirme/test). live: yalnız üretimde, tanımlı kanallar gönderilir. */
   NOTIFY_TRANSPORT: z.enum(['capture', 'live']).default('capture'),

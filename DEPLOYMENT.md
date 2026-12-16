@@ -165,6 +165,14 @@ Migration içeren her sürümden önce sunucuda root ile çalıştırılır; can
 - **Veri sorunu (beklenmiyor):** servisler durdurulur, yayın öncesi yedek `restore.sh` ile yeni bir veritabanına açılır, doğrulanır, sonra karar verilir. Üretim veritabanının üzerine yazma yalnız `CONFIRM_OVERWRITE` ve sahibin yazılı onayıyla.
 - Yayın sonrası `snapshot.sql` tekrar alınır; yevmiye sayısı yalnız yeni girişler kadar artabilir, `unbalanced` 0 kalmalıdır.
 
+### 9.3 Paket 04 (şube paneli) yayını ve geri dönüş
+
+- Migration'lar (sırayla, hepsi ekleyici): `20261218010000_integration_setting`, `20261218030000_branch_staff_role` (yalnız `UserRole` enum'a `BRANCH_STAFF` ekler), `20261218050000_branch_ops` (yeni tablolar; `document` yeni sütunlar ve `doc_one_target` kısıtının gevşetilmesi). Var olan satır değişmez.
+- Yayından önce `sudo deploy/scripts/secrets-key.sh` (dalın kitinden): `SECRETS_KEY` sunucuda üretilir, ekrana yazılmaz; `OCR_ENABLED=off` eklenir.
+- **SECRETS_KEY kurtarma:** şifreli kopya R2'de `…/anahtar/anahtar-secrets_key-<zaman>.age` (yedek temizliğinin dışında, değiştirilemez) ve sunucuda `BACKUP_DIR` altında. Sunucu kaybında sahibin bilgisayarındaki age özel anahtarıyla açılır: `age -d -i <sahip-anahtarı> anahtar-secrets_key-….age` → çıkan tek satır yeni sunucunun `api.env` dosyasına eklenir. Anahtar kaybolursa yalnız ekrandan girilen SMTP parolası ve VAPID anahtarı yeniden girilir; finansal veri bu anahtara bağlı değildir.
+- **Belge okuma (OCR):** `OCR_ENABLED=off` iken kuyruk çalışmaz ve ekrandan açılamaz. Yerel ölçüm: tek fiş okumasında API süreci yaklaşık 220 → 270 MB, okuma ~0,85 sn. Sunucuda boş bellek ve swap ölçülmeden `on` yapılmaz. Açıkken de sonuç yalnız öneridir; belge türü, Şube belgeleri ekranında yetkili kullanıcı onaylayınca uygulanır.
+- **Geri dönüş:** `release.sh 2bd07df` (kod). Şema geri alınmaz. Yerelde 2bd07df yeni şemayla denendi: giriş, panel, kasa defteri, hareketler, ödenecekler çalışır. **Sınır:** veritabanında şube personeli hesabı varsa eski sürümde Kullanıcılar listesi ve o hesapların girişi hata verir (500, kapalı başarısızlık; veri sızıntısı yok). Şube personeli açılmadan önceki geri dönüş temizdir.
+
 ## 10. Yayın kapısı (her sürüm)
 
 - Birim, gerçek PostgreSQL entegrasyon, Playwright (masaüstü + mobil), tip kontrolü, lint ve derleme geçti.

@@ -234,7 +234,7 @@ export class BranchPanelController {
       const e = await tx.branchExpense.findUnique({ where: { id } });
       if (!e || e.branchId !== b.branchId || e.createdById !== ctx.userId) throw new NotFoundException({ message: 'Masraf bulunamadı', code: 'NOT_FOUND' });
       if (e.status === 'REJECTED' || e.status === 'CANCELLED') throw new DomainError('Reddedilen veya iptal edilen masrafa belge eklenmez', 'EXPENSE_CLOSED');
-      const doc = await storeBranchDocument(tx, { tenantId: ctx.tenantId, userId: ctx.userId, businessId: e.businessId, branchId: e.branchId, branchExpenseId: e.id, userType: d.docType ?? null, note: d.note ?? null }, file);
+      const doc = await storeBranchDocument(tx, { tenantId: ctx.tenantId, userId: ctx.userId, businessId: e.businessId, branchId: e.branchId, branchExpenseId: e.id, userType: d.docType ?? null, note: d.note ?? null, ocrEnabled: this.config.OCR_ENABLED === 'on' }, file);
       if (e.status === 'APPROVED' && e.journalId) await tx.document.update({ where: { id: doc.id }, data: { journalId: e.journalId } });
       return doc;
     });
@@ -266,7 +266,7 @@ export class BranchPanelController {
       const b = await this.bctx(tx, ctx);
       const cash = this.needCash(b);
       const s = await this.myOpenShift(tx, ctx, cash.id);
-      return storeBranchDocument(tx, { tenantId: ctx.tenantId, userId: ctx.userId, businessId: s.businessId, branchId: s.branchId, shiftId: s.id, userType: d.docType ?? null, note: d.note ?? null }, file);
+      return storeBranchDocument(tx, { tenantId: ctx.tenantId, userId: ctx.userId, businessId: s.businessId, branchId: s.branchId, shiftId: s.id, userType: d.docType ?? null, note: d.note ?? null, ocrEnabled: this.config.OCR_ENABLED === 'on' }, file);
     });
   }
 

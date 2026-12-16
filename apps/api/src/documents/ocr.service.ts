@@ -6,6 +6,8 @@ import { AppConfig, CONFIG } from '../config';
 import { asJson, findSimilar } from './doc-store';
 
 const MAX_ATTEMPTS = 3;
+/** Okuma önerisi: kullanıcı onayı olmadan uygulanmaz */
+export interface OcrSuggestion { suggestedType: core.DocType; suggestedConfidence: number; source: 'OCR'; reviewed: boolean; rejected?: boolean; reviewedById?: string; reviewedAt?: string }
 type Recognizer = (image: Buffer) => Promise<string>;
 
 /**
@@ -27,7 +29,7 @@ export class OcrService implements OnModuleInit, OnModuleDestroy {
   ) {}
 
   onModuleInit() {
-    if (this.config.NOTIFY_SCHEDULER !== 'on') return;
+    if (this.config.NOTIFY_SCHEDULER !== 'on' || this.config.OCR_ENABLED !== 'on') return;
     this.timer = setInterval(() => void this.tick(), 20_000);
     this.timer.unref();
   }
@@ -76,7 +78,7 @@ export class OcrService implements OnModuleInit, OnModuleDestroy {
         const content = await tx.documentContent.findUnique({ where: { documentId: j.documentId } });
         return { set, used: Number(used[0]?.pages ?? 0), content };
       });
-      if (!s.set || s.set.ocrProvider === 'none' || !s.content) {
+      if (this.config.OCR_ENABLED !== 'on' || !s.set || s.set.ocrProvider === 'none' || !s.content) {
         await this.finish(tenantId, j.id, { status: 'SKIPPED', error: 'Belge okuma kapalı' });
         res.skipped++;
         continue;
@@ -93,18 +95,17 @@ export class OcrService implements OnModuleInit, OnModuleDestroy {
         await this.db.tx({ tenantId }, async (tx) => {
           await tx.ocrJob.update({ where: { id: j.id }, data: { status: 'DONE', pages: 1, durationMs: ms, cost: s.set!.ocrUnitCost, text, finishedAt: new Date(), attempts: j.attempts + 1, error: null } });
           const doc = await tx.document.findUniqueOrThrow({ where: { id: j.documentId } });
-          const extracted = core.extractFields(text);
+          const fields = core.extractFields(text);
           const c = core.classifyDocument({ fileName: doc.fileName, text });
-          // Kullanıcının seçtiği tür korunur; yalnız otomatik türde öneri güncellenir
-          const keepUser = doc.docTypeSource === 'USER';
-          const docType = keepUser ? doc.docType : c.type;
-          const similar = await findSimilar(tx, { id: doc.id, docType, extracted });
-          await tx.document.update({
-            where: { id: doc.id },
-            data: { extracted: asJson(extracted), ...(keepUser ? {} : { docType: c.type, docTypeSource: 'AUTO', docTypeConfidence: c.confidence }), duplicateOfId: similar?.id ?? null },
-          });
+          // Okuma sonucu yalnız ÖNERİDİR: belge türü değiştirilmez. Gerçek belge doğruluk testi tamamlanana kadar
+          // öneri, belge yetkisi olan bir merkez kullanıcısı onaylayınca uygulanır (POST /sube-belgeleri/:id/oneri).
+          const extracted: core.Extracted & OcrSuggestion = { ...fields, suggestedType: c.type, suggestedConfidence: c.confidence, source: 'OCR', reviewed: false };
+          // Benzer belge yalnız işaretlenir (inceleme kuyruğu); hiçbir kayıt otomatik birleştirilmez veya silinmez
+          const simType = doc.docTypeSource === 'USER' ? doc.docType : c.type;
+          const similar = await findSimilar(tx, { id: doc.id, docType: simType, extracted: fields });
+          await tx.document.update({ where: { id: doc.id }, data: { extracted: asJson(extracted), duplicateOfId: similar?.id ?? null } });
           if (similar) {
-            await tx.reviewItem.create({ data: { tenantId, businessId: doc.businessId, branchId: doc.branchId, kind: 'DUPLICATE_DOCUMENT', title: `Benzer belge: ${core.DOC_TYPE_LABEL[(docType ?? 'DIGER') as core.DocType]} ${extracted.documentNo ?? ''}`.trim(), amount: extracted.total, refType: 'document', refId: doc.id } });
+            await tx.reviewItem.create({ data: { tenantId, businessId: doc.businessId, branchId: doc.branchId, kind: 'DUPLICATE_DOCUMENT', title: `Benzer belge: ${core.DOC_TYPE_LABEL[(simType ?? 'DIGER') as core.DocType]} ${extracted.documentNo ?? ''}`.trim(), amount: extracted.total, refType: 'document', refId: doc.id } });
           }
         });
         res.done++;

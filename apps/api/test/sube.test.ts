@@ -10,7 +10,7 @@ import { OcrService } from '../src/documents/ocr.service';
 
 let app: NestExpressApplication;
 beforeAll(async () => {
-  app = await makeApp();
+  app = await makeApp({ OCR_ENABLED: 'on' });
 });
 afterAll(async () => {
   await app?.close();
@@ -274,13 +274,26 @@ describe('Belge okuma, sınıflandırma, eksik ve mükerrer belge, performans', 
     const r1 = await ocr.processTenant(t.tenantId);
     expect(r1.done).toBe(1);
     const d1 = await t.db.document.findFirstOrThrow({ where: { branchExpenseId: e1.body.id } });
-    expect(d1.docType).toBe('FIS');
-    expect(d1.extracted).toMatchObject({ date: '2026-12-14', total: '195.50', documentNo: '0042', taxId: '1234567890' });
+    // Okuma yalnız öneri üretir: tür kullanıcı onayı olmadan değişmez
+    expect(d1.docType).toBe('DIGER');
+    expect(d1.extracted).toMatchObject({ date: '2026-12-14', total: '195.50', documentNo: '0042', taxId: '1234567890', suggestedType: 'FIS', source: 'OCR', reviewed: false });
+    // Şube personeli ve onay izni olmayan merkez kullanıcısı öneriyi uygulayamaz; belge yetkili kullanıcı uygular
+    expect((await a.post(`/api/sube-belgeleri/${d1.id}/oneri`).send({ action: 'accept' })).status).toBe(403);
+    const f2 = await login(app, `finans2@${t.slug}.test`);
+    expect((await f2.post(`/api/sube-belgeleri/${d1.id}/oneri`).send({ action: 'accept' })).status).toBe(403);
+    const acc = await y.post(`/api/sube-belgeleri/${d1.id}/oneri`).send({ action: 'accept' });
+    expect(acc.status).toBe(200);
+    expect(acc.body.docType).toBe('FIS');
+    expect((await y.post(`/api/sube-belgeleri/${d1.id}/oneri`).send({ action: 'reject' })).status).toBe(409);
+    expect(await t.db.document.findUniqueOrThrow({ where: { id: d1.id } })).toMatchObject({ docType: 'FIS', docTypeSource: 'USER' });
     // Farklı fotoğraf, aynı fiş: benzer belge olarak işaretlenir ve incelemeye düşer
     const e2 = await send('o2', '195.50');
     await ocr.processTenant(t.tenantId);
     const d2 = await t.db.document.findFirstOrThrow({ where: { branchExpenseId: e2.body.id } });
     expect(d2.duplicateOfId).toBe(d1.id);
+    // Öneri reddedilebilir; tür değişmez
+    expect((await y.post(`/api/sube-belgeleri/${d2.id}/oneri`).send({ action: 'reject' })).status).toBe(200);
+    expect(await t.db.document.findUniqueOrThrow({ where: { id: d2.id } })).toMatchObject({ docType: 'DIGER' });
     expect(await t.db.reviewItem.count({ where: { tenantId: t.tenantId, kind: 'DUPLICATE_DOCUMENT' } })).toBe(1);
     const jobs = await t.db.ocrJob.findMany({ where: { tenantId: t.tenantId } });
     expect(jobs.map((j) => [j.status, j.pages, j.cost.toFixed(4)])).toEqual([['DONE', 1, '0.0500'], ['DONE', 1, '0.0500']]);

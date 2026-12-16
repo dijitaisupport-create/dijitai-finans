@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Inject, Injectable, NotFoundException } from '@nestjs/common';
 import * as core from '@dijitai-finans/core';
 import { PrismaService, Tx } from '../common/prisma.service';
 import { DomainError } from '../common/errors';
@@ -7,6 +7,7 @@ import { AuthContext, inScope } from '../auth/context';
 import { LedgerService } from '../ledger/ledger.service';
 import { TransactionsController } from '../transactions/transactions.controller';
 import { storeBranchDocument } from '../documents/doc-store';
+import { AppConfig, CONFIG } from '../config';
 import { BranchCtx, branchCash, branchPostingCtx, branchSetting } from './common';
 
 export const EXPENSE_STATUS_LABEL: Record<string, string> = { PENDING: 'Onay bekliyor', APPROVED: 'Onaylandı', REJECTED: 'Reddedildi', CANCELLED: 'İptal edildi' };
@@ -36,6 +37,7 @@ export class BranchExpenseService {
   constructor(
     private readonly db: PrismaService,
     ledger: LedgerService,
+    @Inject(CONFIG) private readonly config: AppConfig,
   ) {
     this.entries = new TransactionsController(db, ledger);
   }
@@ -60,7 +62,7 @@ export class BranchExpenseService {
     const e = await tx.branchExpense.create({
       data: { tenantId: ctx.tenantId, businessId: b.businessId, branchId: b.branchId, shiftId: shift?.id ?? null, createdById: ctx.userId, date: dateOf(d.date), amount: core.money(d.amount).toFixed(2), categoryId: cat.id, description: d.description, paidFrom: d.paidFrom, employeeId: d.paidFrom === 'EMPLOYEE' ? d.employeeId! : null, idempotencyKey: d.idempotencyKey },
     });
-    const doc = file ? await storeBranchDocument(tx, { tenantId: ctx.tenantId, userId: ctx.userId, businessId: b.businessId, branchId: b.branchId, branchExpenseId: e.id, userType: d.docType ?? null }, file) : null;
+    const doc = file ? await storeBranchDocument(tx, { tenantId: ctx.tenantId, userId: ctx.userId, businessId: b.businessId, branchId: b.branchId, branchExpenseId: e.id, userType: d.docType ?? null, ocrEnabled: this.config.OCR_ENABLED === 'on' }, file) : null;
     const today = await tx.$queryRaw<{ s: string | null }[]>`
       SELECT sum(amount)::text s FROM branch_expense WHERE "branchId" = ${b.branchId}::uuid AND date = ${d.date}::date AND status = 'APPROVED' AND "autoApproved" AND id <> ${e.id}::uuid`;
     const decision = core.approvalDecision({

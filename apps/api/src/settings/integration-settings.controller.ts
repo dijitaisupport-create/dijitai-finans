@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, Post, Put } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Inject, Post, Put } from '@nestjs/common';
 import { z } from 'zod';
 import { PrismaService } from '../common/prisma.service';
 import { DomainError } from '../common/errors';
@@ -6,6 +6,7 @@ import { Auth, RequirePermission, Roles } from '../auth/decorators';
 import { AuthContext } from '../auth/context';
 import { IntegrationService } from './integration.service';
 import { NotificationsService } from '../notifications/notifications.service';
+import { AppConfig, CONFIG } from '../config';
 
 const text = (max: number) => z.string().trim().max(max);
 /** Gizli alan: verilmezse değişmez, boş metin silinir, dolu metin şifrelenip kaydedilir */
@@ -41,6 +42,7 @@ export class IntegrationSettingsController {
     private readonly db: PrismaService,
     private readonly svc: IntegrationService,
     private readonly notifications: NotificationsService,
+    @Inject(CONFIG) private readonly config: AppConfig,
   ) {}
 
   @Roles('CENTER_ADMIN')
@@ -57,7 +59,7 @@ export class IntegrationSettingsController {
         email: { host: r?.smtpHost ?? null, port: r?.smtpPort ?? null, secure: r?.smtpSecure ?? true, user: r?.smtpUser ?? null, hasPassword: !!r?.smtpPasswordEnc, mailFrom: r?.mailFrom ?? null, source: ch.source.email, ready: ch.email, reason: ch.reasons.email },
         push: { publicKey: r?.vapidPublicKey ?? null, hasPrivateKey: !!r?.vapidPrivateKeyEnc, subject: r?.vapidSubject ?? null, source: ch.source.push, ready: ch.push, reason: ch.reasons.push },
         delivery: { enabled: !!r?.deliveryEnabled, transport: ch.transport },
-        ocr: { provider: r?.ocrProvider ?? 'none', unitCost: r ? r.ocrUnitCost.toString() : '0', monthlyLimit: r?.ocrMonthlyLimit ?? null, monthJobs: Number(usage[0]?.jobs ?? 0), monthPages: Number(usage[0]?.pages ?? 0), monthCost: usage[0]?.cost ?? '0' },
+        ocr: { serverEnabled: this.config.OCR_ENABLED === 'on', provider: r?.ocrProvider ?? 'none', unitCost: r ? r.ocrUnitCost.toString() : '0', monthlyLimit: r?.ocrMonthlyLimit ?? null, monthJobs: Number(usage[0]?.jobs ?? 0), monthPages: Number(usage[0]?.pages ?? 0), monthCost: usage[0]?.cost ?? '0' },
         keyDerived: this.svc.box.derived,
         updatedAt: r?.updatedAt.toISOString() ?? null,
       };
@@ -69,6 +71,9 @@ export class IntegrationSettingsController {
   @Put()
   put(@Auth() ctx: AuthContext, @Body() body: unknown) {
     const d = SettingsDto.parse(body);
+    if (d.ocrProvider === 'local' && this.config.OCR_ENABLED !== 'on') {
+      throw new DomainError('Belge okuma sunucuda kapalı (özellik bayrağı). Sunucu belleği ölçülüp bayrak açılmadan etkinleştirilemez.', 'OCR_DISABLED', 409);
+    }
     return this.db.tx(ctx, async (tx) => {
       const data: Record<string, unknown> = { updatedById: ctx.userId, updatedAt: new Date() };
       const changed: string[] = [];

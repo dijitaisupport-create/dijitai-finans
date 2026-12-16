@@ -9,7 +9,7 @@ interface Integration {
   email: { host: string | null; port: number | null; secure: boolean; user: string | null; hasPassword: boolean; mailFrom: string | null; source: 'env' | 'settings' | null; ready: boolean; reason: string | null };
   push: { publicKey: string | null; hasPrivateKey: boolean; subject: string | null; source: 'env' | 'settings' | null; ready: boolean; reason: string | null };
   delivery: { enabled: boolean; transport: 'live' | 'capture' | 'off' };
-  ocr: { provider: 'none' | 'local'; unitCost: string; monthlyLimit: number | null; monthJobs: number; monthPages: number; monthCost: string };
+  ocr: { serverEnabled: boolean; provider: 'none' | 'local'; unitCost: string; monthlyLimit: number | null; monthJobs: number; monthPages: number; monthCost: string };
   keyDerived: boolean;
   updatedAt: string | null;
 }
@@ -189,7 +189,7 @@ export function IntegrationSettingsCard() {
               {(id) => (
                 <select id={id} value={f.ocrProvider} onChange={(e) => set('ocrProvider', e.target.value as Form['ocrProvider'])}>
                   <option value="none">Kapalı</option>
-                  <option value="local">Sunucuda oku</option>
+                  <option value="local" disabled={!x.ocr.serverEnabled}>Sunucuda oku{x.ocr.serverEnabled ? '' : ' (sunucuda kapalı)'}</option>
                 </select>
               )}
             </Field>
@@ -200,6 +200,7 @@ export function IntegrationSettingsCard() {
               {(id) => <input id={id} type="number" min={0} value={f.ocrMonthlyLimit} onChange={(e) => set('ocrMonthlyLimit', e.target.value)} />}
             </Field>
           </div>
+          {!x.ocr.serverEnabled ? <p className="dj-small"><StatusBadge tone="warning">Sunucuda kapalı</StatusBadge> Belge okuma özellik bayrağıyla kapalı. Sunucu belleği ölçüldükten sonra sistem yöneticisi açar.</p> : <p className="dj-small">Okunan tür ve tutarlar yalnız öneridir; Şube belgeleri ekranında kontrol edilip onaylanmadan uygulanmaz.</p>}
           <p className="muted dj-small">Bu ay: {x.ocr.monthJobs} belge, {x.ocr.monthPages} sayfa, maliyet <Money value={x.ocr.monthCost} />.</p>
         </fieldset>
         <div className="dj-form-actions">
@@ -211,3 +212,4 @@ export function IntegrationSettingsCard() {
     </Card>
   );
 }
+

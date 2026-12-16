@@ -9,8 +9,8 @@ import { seedPilot, seedSecondTenant, DEMO_PASSWORD } from '../src/seed/seed';
 export const OWNER_URL = process.env.TEST_DATABASE_OWNER_URL ?? 'postgresql://finans_owner:dev_owner_pw@localhost:5432/finans_test';
 export const APP_URL = process.env.TEST_DATABASE_URL ?? 'postgresql://finans_app:dev_app_pw@localhost:5432/finans_test';
 
-export async function makeApp(): Promise<NestExpressApplication> {
-  const config = loadConfig({ NODE_ENV: 'test', DATABASE_URL: APP_URL, JWT_SECRET: 'test-secret-test-secret-test-secret-123', DB_POOL_MAX: '4' } as NodeJS.ProcessEnv);
+export async function makeApp(extra: Record<string, string> = {}): Promise<NestExpressApplication> {
+  const config = loadConfig({ NODE_ENV: 'test', DATABASE_URL: APP_URL, JWT_SECRET: 'test-secret-test-secret-test-secret-123', DB_POOL_MAX: '4', ...extra } as NodeJS.ProcessEnv);
   const app = await createApp(config);
   await app.init();
   return app;

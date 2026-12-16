@@ -37,6 +37,7 @@ const HoursDto = z
 const LinkDto = z.object({ label: z.string().trim().min(2).max(60), expiresInDays: z.number().int().min(1).max(730).nullable().optional() }).strict();
 const DecideDto = z.object({ note: z.string().trim().max(300).optional(), categoryId: uuid.optional() }).strict();
 const RejectDto = z.object({ note: z.string().trim().min(5, 'Red gerekçesi en az 5 karakter').max(300) }).strict();
+const SuggestionDto = z.object({ action: z.enum(['accept', 'reject']), docType: z.enum(['FIS', 'FATURA', 'IRSALIYE', 'Z_RAPORU', 'POS_SLIP', 'DEKONT', 'DIGER']).optional() }).strict();
 const PayDto = z.object({ accountId: uuid, amount: money, date: isoDate, idempotencyKey: z.string().min(8).max(100) }).strict();
 
 /**
@@ -241,6 +242,32 @@ export class BranchCenterController {
         missing,
         ocr: ocrMonth.map((o) => ({ status: o.status, count: Number(o.n), pages: Number(o.pages), cost: o.cost ?? '0', avgMs: o.ms })),
       };
+    });
+  }
+
+  /**
+   * Okuma önerisinin kullanıcı kontrolü: öneri (tür) ancak belge yetkili bir merkez kullanıcısı onaylayınca uygulanır.
+   * "Yok say" öneriyi reddeder; okunan alanlar ekranda "reddedildi" olarak kalır, hiçbir kayıt değişmez.
+   */
+  @CenterStaff()
+  @RequirePermission('documents')
+  @HttpCode(200)
+  @Post('sube-belgeleri/:id/oneri')
+  reviewSuggestion(@Auth() ctx: AuthContext, @Param('id') id: string, @Body() body: unknown) {
+    uuid.parse(id);
+    const d = SuggestionDto.parse(body);
+    return this.db.tx(ctx, async (tx) => {
+      await tx.$queryRaw`SELECT id FROM document WHERE id = ${id}::uuid FOR UPDATE`;
+      const doc = await tx.document.findUnique({ where: { id } });
+      if (!doc || !doc.branchId || doc.removedAt || !inScope(ctx.scope, doc.businessId, doc.branchId)) throw new NotFoundException({ message: 'Belge bulunamadı', code: 'NOT_FOUND' });
+      const ex = (doc.extracted ?? {}) as Record<string, unknown>;
+      if (ex.source !== 'OCR' || !ex.suggestedType) throw new DomainError('Bu belge için okuma önerisi yok', 'NO_SUGGESTION');
+      if (ex.reviewed) throw new DomainError('Öneri zaten kontrol edildi', 'ALREADY_REVIEWED', 409);
+      const reviewed = { ...ex, reviewed: true, rejected: d.action === 'reject', reviewedById: ctx.userId, reviewedAt: new Date().toISOString() };
+      const type = d.action === 'accept' ? (d.docType ?? (ex.suggestedType as string)) : null;
+      await tx.document.update({ where: { id }, data: { extracted: reviewed as object, ...(type ? { docType: type, docTypeSource: 'USER', docTypeConfidence: null } : {}) } });
+      await tx.auditLog.create({ data: { tenantId: ctx.tenantId, userId: ctx.userId, action: `document.ocr_${d.action}`, entity: 'document', entityId: id, data: { suggested: ex.suggestedType as string, applied: type } } });
+      return { ok: true, docType: type ?? doc.docType };
     });
   }
 

@@ -7,7 +7,7 @@ import { date, dateTime, DOC_TYPE_LABEL } from '@/lib/format';
 import { Alert, Button, Card, Dialog, EmptyState, ErrorState, Field, Loading, Money, MoneyInput, normalizeAmount, PageHeader, ProcedureNote, SearchSelect, Segmented, SelectOptions, StatusBadge, type Tone } from '@/components/ui';
 import { useMeta } from '@/components/shell/meta';
 
-interface Doc { id: string; fileName: string; docType: string | null; source: string | null; confidence: number | null; extracted: null | { date?: string | null; total?: string | null; documentNo?: string | null; taxId?: string | null }; duplicateOfId: string | null; ocr: string | null }
+interface Doc { id: string; fileName: string; docType: string | null; source: string | null; confidence: number | null; extracted: null | { date?: string | null; total?: string | null; documentNo?: string | null; taxId?: string | null; reviewed?: boolean; rejected?: boolean }; duplicateOfId: string | null; ocr: string | null }
 interface Item {
   id: string; date: string; createdAt: string; branchId: string; businessId: string; branch: string | null; amount: string; categoryId: string; category: string | null; description: string;
   paidFrom: 'CASH' | 'EMPLOYEE'; employee: string | null; createdBy: string | null; status: 'PENDING' | 'APPROVED' | 'REJECTED' | 'CANCELLED'; statusLabel: string; autoApproved: boolean; reasons: string[];
@@ -121,7 +121,7 @@ function DocList({ docs, amount }: { docs: Doc[]; amount: string }) {
             <StatusBadge tone="info">{DOC_TYPE_LABEL[d.docType ?? 'DIGER']}{d.source === 'AUTO' ? ` · önerilen${d.confidence !== null ? ` %${d.confidence}` : ''}` : ''}</StatusBadge>
             <a className="dj-branch-file" href={`/api/belgeler/${d.id}/indir`} download>{d.fileName}</a>
             {d.ocr ? <span className="dj-small muted">{OCR_LABEL[d.ocr] ?? d.ocr}</span> : null}
-            {total ? <span className="dj-small">Belgede okunan toplam: <Money value={total} />{mismatch ? <> <StatusBadge tone="warning">Girilen tutarla farklı</StatusBadge></> : null}</span> : null}
+            {total && !d.extracted?.rejected ? <span className="dj-small">Okunan toplam{d.extracted?.reviewed ? '' : ' (öneri, kontrol edilmedi)'}: <Money value={total} />{mismatch ? <> <StatusBadge tone="warning">Girilen tutarla farklı</StatusBadge></> : null}</span> : null}
             {d.extracted?.documentNo ? <span className="dj-small muted">No: {d.extracted.documentNo}</span> : null}
             {d.duplicateOfId ? <StatusBadge tone="critical">Benzer belge daha önce yüklenmiş</StatusBadge> : null}
           </li>

@@ -37,7 +37,7 @@ export interface StoredDoc {
  */
 export async function storeBranchDocument(
   tx: Tx,
-  a: { tenantId: string; userId: string; businessId: string; branchId: string; branchExpenseId?: string | null; shiftId?: string | null; userType?: core.DocType | null; note?: string | null },
+  a: { tenantId: string; userId: string; businessId: string; branchId: string; branchExpenseId?: string | null; shiftId?: string | null; userType?: core.DocType | null; note?: string | null; ocrEnabled: boolean },
   file: { buffer: Buffer; originalname: string; size: number },
 ): Promise<StoredDoc> {
   if (file.size > MAX_DOC_BYTES) throw new DomainError('Belge en çok 10 MB olabilir', 'FILE_TOO_LARGE');
@@ -70,7 +70,7 @@ export async function storeBranchDocument(
     },
   });
   await tx.documentContent.create({ data: { documentId: d.id, tenantId: a.tenantId, data: new Uint8Array(file.buffer) } });
-  const ocrQueued = await enqueueOcr(tx, a.tenantId, d.id, sig.mime);
+  const ocrQueued = a.ocrEnabled ? await enqueueOcr(tx, a.tenantId, d.id, sig.mime) : false;
   await tx.auditLog.create({ data: { tenantId: a.tenantId, userId: a.userId, action: 'document.upload', entity: 'document', entityId: d.id, data: { docType: c.type, source: c.source, size: file.size, target: a.branchExpenseId ? 'branch_expense' : 'shift' } } });
   return { id: d.id, docType: c.type, confidence: c.confidence, source: c.source, reasons: c.reasons, duplicateOf: null, ocrQueued };
 }
@@ -87,12 +87,15 @@ export async function enqueueOcr(tx: Tx, tenantId: string, documentId: string, m
   return true;
 }
 
-/** Benzer belge araması: aynı tür + belge no + toplam (+ vergi no). Yalnız tarih ve tutar eşitliği yetmez. */
+/** Benzer belge araması: aynı tür (kullanıcının seçtiği, yoksa okuma önerisi) + belge no + toplam (+ vergi no). Yalnız tarih ve tutar eşitliği yetmez. */
 export async function findSimilar(tx: Tx, doc: { id: string; docType: string | null; extracted: core.Extracted | null }) {
   if (!doc.extracted?.documentNo || !doc.docType || doc.docType === 'DIGER') return null;
   const rows = await tx.$queryRaw<{ id: string; docType: string; extracted: core.Extracted }[]>`
-    SELECT id, "docType", extracted FROM document
-    WHERE id <> ${doc.id}::uuid AND "removedAt" IS NULL AND "docType" = ${doc.docType}
+    SELECT id, t AS "docType", extracted FROM (
+      SELECT id, extracted, "removedAt", "createdAt",
+             CASE WHEN "docTypeSource" = 'USER' THEN "docType" ELSE coalesce(extracted->>'suggestedType', "docType") END AS t
+      FROM document WHERE id <> ${doc.id}::uuid) x
+    WHERE "removedAt" IS NULL AND t = ${doc.docType}
       AND extracted->>'documentNo' = ${doc.extracted.documentNo}
     ORDER BY "createdAt" LIMIT 5`;
   return rows.find((r) => core.isLikelyDuplicate({ type: doc.docType as core.DocType, extracted: doc.extracted }, { type: r.docType as core.DocType, extracted: r.extracted })) ?? null;

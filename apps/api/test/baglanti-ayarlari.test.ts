@@ -56,11 +56,17 @@ describe('Bağlantı ayarları', () => {
     expect(bad.body.details.map((d: { field: string }) => d.field).sort()).toEqual(['mailFrom', 'smtpHost', 'vapidSubject']);
     expect((await y.put('/api/baglanti-ayarlari').send({ bilinmeyen: 1 })).status).toBe(400);
 
-    const ok = await y.put('/api/baglanti-ayarlari').send({ smtpHost: 'smtp.ornek.test', smtpPort: 465, smtpUser: 'bildirim', smtpPassword: 'Cok-Gizli-123', mailFrom: 'Dijitai Finans <bildirim@ornek.test>', ocrProvider: 'local', ocrUnitCost: 0.25, ocrMonthlyLimit: 500 });
+    // Belge okuma özellik bayrağı kapalı (varsayılan): ekrandan açılamaz
+    const off = await y.put('/api/baglanti-ayarlari').send({ ocrProvider: 'local' });
+    expect(off.status).toBe(409);
+    expect(off.body.code).toBe('OCR_DISABLED');
+    expect((await y.get('/api/baglanti-ayarlari')).body.ocr).toMatchObject({ serverEnabled: false, provider: 'none' });
+
+    const ok = await y.put('/api/baglanti-ayarlari').send({ smtpHost: 'smtp.ornek.test', smtpPort: 465, smtpUser: 'bildirim', smtpPassword: 'Cok-Gizli-123', mailFrom: 'Dijitai Finans <bildirim@ornek.test>', ocrProvider: 'none', ocrUnitCost: 0.25, ocrMonthlyLimit: 500 });
     expect(ok.status).toBe(200);
     const g = await y.get('/api/baglanti-ayarlari');
     expect(g.body.email).toMatchObject({ host: 'smtp.ornek.test', port: 465, user: 'bildirim', hasPassword: true, source: 'settings' });
-    expect(g.body.ocr).toMatchObject({ provider: 'local', unitCost: '0.25', monthlyLimit: 500 });
+    expect(g.body.ocr).toMatchObject({ provider: 'none', unitCost: '0.25', monthlyLimit: 500 });
     expect(JSON.stringify(g.body)).not.toContain('Cok-Gizli');
 
     // Veritabanında düz metin yok
