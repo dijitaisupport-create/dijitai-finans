@@ -216,3 +216,8 @@ Migration içeren her sürümden önce sunucuda root ile çalıştırılır; can
 - Migration'lar (ekleyici): `20261221010000_partner_kinds` (LedgerKind'e EQUITY, PARTNER), `20261221030000_planning` (partner, journal.partnerId + tür denetimi, şube bütçesi için ayrı `budget_branch_line` tablosu — `budget_line` şeması değişmez —, cost_behavior, plan_scenario; RLS ve yedek okuma izni).
 - `AI_PROVIDER_CLIENTS` (varsayılan kapalı): gerçek sağlayıcı istemcisini kaydeder. Canlıda açılmaz; açmak ayrı onay ister.
 - Geri dönüş: şema ekleyici; 5fbb530 yeni tabloları kullanmaz. Prova: 5fbb530 API testleri yeni şemada 145/145 geçti (ilk taslakta budget_line anahtarı değiştiği için eski sürümün bütçe kaydı 500 veriyordu; şube bütçesi ayrı tabloya alınarak giderildi). EQUITY/PARTNER türlü satırlar eski sürümde tanınmayan hesap türü olur; canlıda ortak hareketi girildiyse geri dönüş öncesi değerlendirilmeli.
+
+### 9.8 Paket 08 — şube gün sonu, POS ve OCR (yayında değil)
+- Migration'lar (ekleyici): `20261222010000_day_end_pos` (pos_terminal, day_end_report, day_end_pos_line, day_end_revision, document.posTerminalId; RLS ve yedek okuma izni), `20261222030000_expense_paid_from` (branch_expense paidFrom denetimine COMPANY_CARD ve CREDIT eklenir).
+- Yeni ortam değişkeni yok. `OCR_ENABLED` canlıda `off` kalır.
+- Geri dönüş: şema ekleyici; 9f01fe6 yeni tabloları kullanmaz. COMPANY_CARD/CREDIT kaynaklı masraf girildiyse eski sürüm bunları "kasa dışı" olarak tanımaz; geri dönüş öncesi değerlendirilmeli.

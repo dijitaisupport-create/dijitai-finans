@@ -64,7 +64,7 @@ export class DayEndService {
 
   constructor(
     private readonly db: PrismaService,
-    private readonly ledger: LedgerService,
+    ledger: LedgerService,
     private readonly cashOps: BranchCashService,
   ) {
     this.entries = new TransactionsController(db, ledger);

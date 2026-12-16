@@ -75,6 +75,9 @@ pnpm typecheck && pnpm lint && pnpm build
 CHROME_PATH=/usr/bin/google-chrome pnpm test:e2e
 # OCR performans ölçümü (yerel, sentetik görüntülerle; canlıda OCR kapalı)
 pnpm --filter @dijitai-finans/api ocr:bench
+# Sentetik fiş/Z/POS görüntüleriyle alan doğruluğu ve 3 eşzamanlı belge ölçümü
+cd apps/api && pnpm exec tsx src/scripts/ocr-bench.ts --dir test/fixtures/sentetik --runs 3 --parallel 3
+# Sentetik görüntüleri yeniden üret: node apps/api/test/fixtures/sentetik/uret.cjs
 ```
 
 Ekran görüntüleri `artifacts/ekran/` altına yazılır (depoya alınmaz).

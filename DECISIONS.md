@@ -173,3 +173,14 @@ Kaynak: kullanıcının yüklediği `docs/DIJITAI-KURUMSAL-TASARIM-STANDARDI-V1.
 - Senaryolar yalnız hesap; `plan_scenario` tablosunda parametre saklanır, defter kaydı üretilmez.
 - Anthropic bağdaştırıcısı (`@anthropic-ai/sdk`, model `claude-opus-5-5`) kodda hazır ama `AI_PROVIDER_CLIENTS=on` olmadan kayıtlı değil; açmak ayrı karar ve kullanıcı onayı ister. Sunucu tarafı yedek model (fallback) henüz eklenmedi; açmadan önce eklenmeli.
 - Menü: Özet altında "Finansal planlama" (takvim, nakit tahmini, bütçe, başa baş, senaryolar); "Krediler" → "Krediler ve sermaye". Menü bağlantı sınırı 18.
+
+## 2026-12-17 — Paket 08 kararları (şube gün sonu, POS, OCR)
+- Gün sonu raporu şube + iş günü başına tektir (DB benzersiz anahtarı). Gün raporlandıktan sonra açık kalan vardiya yalnız kör sayımla kapanır; eski "Z toplamıyla kapat" yolu rapor varsa reddedilir (DAY_END_EXISTS). Vardiya devri gün sonundan ayrıdır.
+- Gönderi idempotent: aynı istemci anahtarıyla ikinci gönderi yeni kayıt yaratmaz. Düzeltme gerekçe ister, önceki sürüm `day_end_revision`'da saklanır.
+- Sayım anında beklenen kasa, gün sonu defter bakiyesinden sayımdan sonra olan nakit hareketleri geri alınarak bulunur; sonradan girilen teslim geçmiş sayımda sahte fark yaratmaz. Beklenen tutar personele hiçbir adımda gösterilmez.
+- Kart satışı cihaz bazında Bekleyen POS'a yazılır; aynı günün satışı başka kaynakta (Genresman, merkez girişi) varsa "Satışları yaz" kapalıdır, merkez "doğrula" veya gerekçeyle "atla" seçer (çift gelir yok).
+- Masraf ödeme kaynağı dört değerlidir (CASH, COMPANY_CARD, EMPLOYEE, CREDIT). Yalnız CASH kasayı düşürür (EXPENSE_PAID); diğerleri tahakkuk (EXPENSE_ACCRUED). CREDIT onayında cari zorunlu.
+- OCR yalnız öneri üretir: terminal otomatik atanmaz, kullanıcının girdiği tutarın üstüne yazılmaz, mükerrer belge yalnız birebir aynı dosyada reddedilir; aynı tutarlı farklı fişler yalnız "olası mükerrer" önerisi alır. Çoklu KDV, iskonto, iade ve bölünmüş ödeme incelemeye düşer.
+- Tutar girişi tr biçimlerini kabul eder (1.250,00 / 1250,00 / 1.250 → 1250); hem web hem API aynı normalleştirmeyi kullanır.
+- Şube ana ekranında aynı eylem iki kez gösterilmez: "Sıradaki iş" kartı yalnız olağan dışı durumda (vardiya yok, devir, kapanış saati) görünür; kapanış saatinde "Gün sonu gir" yalnız kartta.
+- Mobilde dar tablolar `dj-table-stack` ile kart görünümüne geçer (≤640 px); yatay kaydırma yok.

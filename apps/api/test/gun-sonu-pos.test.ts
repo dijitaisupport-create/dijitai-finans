@@ -291,7 +291,7 @@ describe('Gün sonu: belge, düzeltme, başka kaynak, gece yarısı, yetki', () 
   });
 
   it('POS cihazı: aktiflik dönemi geçmiş günleri korur; hatalı hesap reddedilir; POS olmayan şubede cihaz şartı yok', async () => {
-    const { t, y, z, br, cash, term } = await setup('gs-cihaz', 1);
+    const { y, z, br, cash, term } = await setup('gs-cihaz', 1);
     expect(ok(await y.post(`/api/sube-ayarlari/${br.id}/pos-cihazlari`).send({ name: 'Yanlış', posAccountId: cash.id, activeFrom: today }), 422).code).toBe('POS_ACCOUNT_INVALID');
     // Cihaz dün kaldırıldı: bugünün formunda yok, geçmiş cihaz listesinde durur
     ok(await y.post(`/api/pos-cihazlari/${term[0]}/kaldir`).send({ activeTo: dayBefore(today) }), 200);

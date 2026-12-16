@@ -131,7 +131,8 @@ export default function BranchPanel() {
               {myShift ? <Button onClick={() => setPanel('remit')}>Nakit teslim et</Button> : null}
               {myShift ? <Button onClick={() => setPanel('handover')} disabled={!data.colleagues.length} title={!data.colleagues.length ? 'Şubede başka personel hesabı yok' : undefined}>Vardiyayı devret</Button> : null}
               {myShift ? <Button onClick={() => setPanel('doc')}>Belge ekle</Button> : null}
-              {myShift ? <Button variant={closingTime(data) ? 'primary' : 'secondary'} onClick={() => setPanel('dayend')}>Gün sonu gir</Button> : null}
+              {/* Kapanış saatinde "Gün sonu gir" üstteki Sıradaki iş kartında; burada tekrar edilmez */}
+              {myShift && !closingTime(data) ? <Button onClick={() => setPanel('dayend')}>Gün sonu gir</Button> : null}
             </section>
 
             {myShift && s.documents.length ? (
@@ -267,7 +268,8 @@ function NextAction({ d, myShift, onPanel, onCancelHandover }: { d: Durum; myShi
   if (!s) return <Card title="Sıradaki iş: vardiyayı açın" subtitle="Güne başlamadan önce kasadaki parayı sayıp vardiyayı açın."><Button variant="primary" onClick={() => onPanel('open')}>Vardiyayı aç</Button></Card>;
   if (!myShift) return <Card title="Kasa başka personelde" subtitle={`Açık vardiya ${s.openedBy} üzerinde (${time(s.openedAt)}). Kasayı devralmak için ondan kasa devri isteyin.`}><span /></Card>;
   if (closingTime(d)) return <Card title="Sıradaki iş: gün sonu" subtitle={`Nakit ve ${d.terminalCount ? `${d.terminalCount} POS cihazının` : 'kartlı'} tutarlarını girin, belgeleri ekleyin, kasayı sayın.`}><Button variant="primary" onClick={() => onPanel('dayend')}>Gün sonu gir</Button></Card>;
-  return <Card title="Vardiya sizde" subtitle="Harcama yaptığınızda fişin fotoğrafını çekin. Gün bitince “Gün sonu gir” ile kapatın."><Button variant="primary" onClick={() => onPanel('photo')}>Fiş çek</Button></Card>;
+  // Olağan vardiya: ayrı kart yok; aşağıdaki işlemlerde "Fiş çek" zaten birincil (aynı düğme iki kez gösterilmez)
+  return null;
 }
 
 function CountForm({ label, hint, submit, onSubmit }: { label: string; hint: string; submit: string; onSubmit: (v: { counted: string; note?: string }) => Promise<void> }) {

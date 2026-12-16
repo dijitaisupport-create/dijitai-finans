@@ -99,3 +99,9 @@ Ekranlar: Kontrol › Şube operasyonu (Masraf onayları, Şube belgeleri, Şube
 - E-posta (SMTP) ve telefon bildirimi (VAPID anahtarı) sunucu ayarı; tanımlanana kadar bildirim yalnız uygulama içi.
 - Depo Operasyon entegrasyonu: yalnız sözleşme; doğrudan veritabanı bağlantısı yok.
 - Gerçek banka/POS ekstresi örnekleri, Luca/Genresman örnekleri.
+
+## Paket 08 (dal `claude/paket-08-sube-pos-ocr`, 9f01fe6 üstüne) — YAYIN YOK (ayrı onay gerekir)
+- Kapsam: PROGRESS.md "Paket 08", kararlar DECISIONS.md "Paket 08", kurallar FINANCIAL_RULES §4aa, OCR durumu docs/SUBE-OCR-DURUM.md, kabul senaryosu docs/PAKET-08-KABUL-SENARYOSU.md.
+- Yayın bekleyen 2 ekleyici migration (DEPLOYMENT §9.8). Canlıda OCR kapalı kalır; otomatik masraf onayı kapalı kalır.
+- Yayından önce: merkez yöneticisi her şubenin POS cihazlarını tanımlamalı (tanım yoksa sihirbaz yalnız nakit ve "diğer tahsilatlar" ister). Pilotta önce bir şube.
+- Açık: gerçek Z/POS/fiş görüntüleriyle doğruluk ölçümü (en az 20 belge), 3–5 kişiyle gerçek kullanıcı testi, sunucuda OCR açmadan önce bellek (VMware balonu) netleşmeli.

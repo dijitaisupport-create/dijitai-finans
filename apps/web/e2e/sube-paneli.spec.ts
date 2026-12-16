@@ -132,7 +132,7 @@ test('şube paneli: QR giriş, vardiya, masraf, kasa devri, gün sonu ve merkez 
   await dialog.getByLabel('Kasada saydığınız para').fill('1.000,00');
   await dialog.getByRole('button', { name: 'Vardiyayı aç' }).click();
   await expect(page.getByText('Vardiya açıldı')).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Vardiya sizde' })).toBeVisible();
+  await expect(page.getByText('Vardiya sizde', { exact: false }).first()).toBeVisible();
 
   for (const [amount, desc] of [['120', `Deterjan ${tag}`], ['450', `Cam tamiri ${tag}`]]) {
     await page.getByRole('button', { name: 'Fişsiz masraf gir' }).click();

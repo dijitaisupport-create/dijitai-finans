@@ -83,16 +83,26 @@ test('kasa sayım farkı onay bekler; yetkili kişi Kontrol ve mutabakat ekranı
   await page.goto('/gun-sonu');
   await expect(page.getByText('Sayımı girilmemiş kasa')).toBeVisible();
   const day = page.getByLabel('Gün', { exact: true });
-  for (let i = 0; i < 30 && !(await page.getByRole('button', { name: 'Kasayı say' }).count()); i++) {
+  // Beklenen tutarı 10 TL'den büyük, sayılmamış bir kasa bul (yeni sentetik şubelerin boş kasaları fark üretemez)
+  let li: ReturnType<typeof page.locator> | null = null;
+  let expected = 0;
+  for (let i = 0; i < 30 && !li; i++) {
+    const items = page.locator('li').filter({ has: page.getByRole('button', { name: 'Kasayı say' }) });
+    for (let k = 0; k < (await items.count()); k++) {
+      const cand = items.nth(k);
+      if (!(await cand.locator('dt:text-is("Beklenen")').count())) continue;
+      const v = Number((await cand.locator('dt:text-is("Beklenen") + dd').innerText()).replace(/[^\d,-]/g, '').replace(',', '.'));
+      if (v > 10) { li = cand; expected = v; break; }
+    }
+    if (li) break;
     const before = await day.inputValue();
     await page.getByRole('button', { name: 'Önceki gün' }).click();
     await expect(day).not.toHaveValue(before);
     await expect(page.getByText('Sayımı girilmemiş kasa')).toBeVisible();
   }
-  const btn = page.getByRole('button', { name: 'Kasayı say' }).first();
-  const li = btn.locator('xpath=ancestor::li[1]');
+  if (!li) throw new Error('Sayılacak, beklenen tutarı olan kasa bulunamadı');
+  const btn = li.getByRole('button', { name: 'Kasayı say' });
   const account = (await li.locator('.dj-dayend-name').innerText()).trim();
-  const expected = Number((await li.locator('dt:text-is("Beklenen") + dd').innerText()).replace(/[^\d,-]/g, '').replace(',', '.'));
   await btn.click();
   const dlg = page.getByRole('dialog');
   await dlg.getByLabel('Sayılan nakit').fill(String(Math.max(0, expected - 10)).replace('.', ','));
