@@ -286,3 +286,43 @@ Yayın adayı f843ff5 korunuyor; yeni commit'ler aynı dalda (`claude/project-th
 - API `GET/PUT /api/kontrol-ayarlari` (değişiklik yalnız merkez yöneticisi, denetim kaydı). Ödenecekler ve günlük özet eşikleri ayardan okur.
 - Web: Ayarlar › Kontrol ve bildirim ayarları; e-Fatura ayrıntısında fiyat analizi tablosu; Ödenecekler'de fiyat ve miktar etkisi.
 - Testler: core 82/82, API 91/91 (28 dosya), API ve web lint/tsc temiz; e2e kontrol-ayarlari, efatura, faturalar, menu 16/16. Görsel kontrol 1440 ve 360 px, taşma yok.
+
+### 5 — Bildirim merkezi (98b882f)
+- Migration `20261217110000_notifications`: bildirim, teslim kaydı (kuyruk, deneme sayısı, hata), telefon aboneliği.
+- Vade 7/3/1/0 gün öncesi, gecikmede günlük, 3 gün gecikmede yöneticiye; beklenen fatura; kısmi ödemede kalan tutar; kapanınca bildirim sonlanır. `dedupKey` ile mükerrer yok. 09.00 yönetici özeti (saat ayarlı).
+- Kanallar: uygulama içi, izinli PWA push, e-posta altyapısı. Test ortamında dış gönderim yapılmaz; dış mesajda tutar ve ad yok. Üretimde `NOTIFY_SCHEDULER=on` gerekir; SMTP/VAPID ayarı kullanıcıdan beklenir.
+
+### 6 — Personel ve SGK (d39ad43)
+- Migration `20261217130000_payroll_detail`: brüt, net, prim, yemek, yol, işçi/işveren SGK ayrı; maaş değişiklik geçmişi; elden teslim incelemesi.
+- Personel ekranı bölümleri: Personel listesi, Şube maliyeti (maliyet/ciro, çalışan başına satış), SGK (tahakkuk/ödeme/kalan), Elden teslimler. Oran uydurulmaz; SGK tutarı bordrodan elle girilir. Bordro izni olmayan tutar görmez.
+
+### 7 — Kasa defteri ve hızlı işlem (7a386db)
+- Tarih aralığı, önceki eşit dönem / geçen yıl aynı dönem karşılaştırması, rakamdan filtreli hareket listesi, kategori dağılımı, sayım ve sayım farkı bağlantısı. Bugün / Bu ay bandı korundu.
+- Mobil üst çubukta tek "+ İşlem" menüsü (7 işlem, mevcut ekranlara gider; ikinci giriş ekranı yok).
+- Migration `20261217150000_journal_line_journal_idx`: 1 yıllık aralık 11,7 sn → 0,18 sn.
+
+### 8 — Banka ve POS (32ae9fd)
+- POS hesabına komisyon oranı (isteğe bağlı). Banka ekstresi aktarımında POS geçişi otomatik önerilir (en eski açık gün önce), brüt girilerek komisyon bir kez tanınır.
+- Kontrol ve mutabakat'ta POS kartı: kart satışı, geçen brüt, komisyon, beklenen ve gerçek fark, 2 günden eski gelmeyen tahsilat. Oran yoksa fark üretilmez.
+- Migration `20261217170000_pos_matching`. Aynı satır ikinci yüklemede tekrar kayıt üretmez.
+
+### 9 — İrsaliye ve mal kabulü (028e099, f5e19d0)
+- Migration `20261217190000_goods_receipt`: mal kabulü, irsaliye satırları, iade, fatura eşleştirme; temel stok hareketi.
+- Faturalar ve masraflar › Mal kabulü: faturası beklenenler, giriş formu, depo ve stok, kabul ayrıntısı (kısmi iade, gerekçeli iptal). e-Fatura (alış) ayrıntısında irsaliye eşleştirme kartı: çoklu irsaliye, kısmi faturalama, miktar ve fiyat farkı.
+- Mal kabulü para hareketi üretmez (gider faturadan). 7 günden uzun faturasız kabul bildirimi. Elle yazılan adet/kg/lt birimleri e-Fatura kodlarıyla eşleşir.
+- Depo Operasyon: `docs/DEPO_OPERASYON_SOZLESME.md` (yalnız HTTP sözleşmesi, tekrar gönderimde ikinci kayıt yok, örnek verilerle sınandı). Diğer projelerin veritabanına bağlanılmaz.
+
+### 11 — Gerçek kullanıma hazırlık (8ce55e2)
+- Migration `20261217210000_go_live`: `control_setting.startDate`.
+- Kurulum › Başlangıç kontrol listesi (işletme bazında firma, şube, kullanıcı, kasa, banka, açılış bakiyesi, cari, açık borç/alacak). Panelde yöneticiye eksik uyarısı. "(sentetik)" kayıt uyarısı.
+- Açılıştaki açık borç/alacak (`OPENING_PAYABLE/RECEIVABLE`): gider/gelir üretmez, ödenecekler ve cari bakiyesine düşer.
+- Çift sayım engeli (ledger): açılışı olan hesaba/cariye açılıştan önceki tarihli hareket girilemez (`BEFORE_OPENING`); hareketi olan hesaba sonraki tarihli açılış (`OPENING_AFTER_HISTORY`) ve ikinci açılış (`OPENING_EXISTS`) girilemez. Ters çevrilen kayıtlar sayılmaz.
+
+### 10 — Tasarım ve son kontroller
+- 360, 390, 768, 1440 px'te 14 ana ekranda yatay taşma ölçüldü; Ödenecekler fiyat satırındaki 360 px taşması düzeltildi. Tablolar kendi kutusunda kaydırılır.
+- PWA: servis çalışanı yalnız push içindir, `fetch` dinlemez, önbellek tutmaz. API yanıtları `Cache-Control: private, no-store`; oturum çerezi httpOnly, sameSite=lax, üretimde secure. Bildirim izni yalnız kullanıcı düğmeye basınca istenir.
+- Pakete ait eski e2e (faturalar.spec) personel bölümleri yeni düzene uyarlandı; kasa defteri filtre etiketi kısaltıldı (hizalama).
+
+### Son test sonuçları (2026-12-16)
+- Core 99/99, API 105/105 (34 dosya, gerçek PostgreSQL, RLS ve ikinci müşteri izolasyonu dahil), e2e 113/113 (masaüstü + mobil), API ve web lint + tsc temiz, web derlemesi başarılı.
+- Gerçek kullanıcı testi yapılmadı (otomasyon yerine geçmez).

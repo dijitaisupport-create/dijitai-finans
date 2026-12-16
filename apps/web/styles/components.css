@@ -309,3 +309,6 @@ button.dj-info-drill:focus-visible { outline: 2px solid var(--dj-focus, var(--dj
 .dj-ready li .dj-badge { justify-content: center; }
 .dj-ready li .muted { font-size: var(--dj-text-xs); overflow-wrap: anywhere; }
 .dj-ready-rest { margin: var(--dj-space-2) 0 0; font-size: var(--dj-text-xs); }
+/* Dar ekranda uzun rakam satırı (ör. fiyat değişimi) alt satıra iner, taşmaz */
+.dj-dayend-figs dt { min-width: 0; }
+@media (max-width: 420px) { .dj-dayend-figs > div { flex-wrap: wrap; } .dj-dayend-figs dd { margin-left: auto; } }
