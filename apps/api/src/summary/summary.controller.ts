@@ -7,6 +7,7 @@ import { Auth, Roles } from '../auth/decorators';
 import { AuthContext, canSeeBusiness } from '../auth/context';
 import { ReportService } from '../reports/report.service';
 import { resolvePeriod } from '../reports/reports.controller';
+import { PlanningService } from '../planning/planning.service';
 
 const Q = z
   .object({
@@ -30,7 +31,16 @@ export class SummaryController {
   constructor(
     private readonly db: PrismaService,
     private readonly reports: ReportService,
+    private readonly plan: PlanningService,
   ) {}
+
+  /** Planlama özeti: gerçekleşen/beklenen, takvim, nakit riski, hedef, şube performansı (yalnız toplamlar) */
+  @Roles('OWNER', 'CENTER_ADMIN')
+  @Get('plan')
+  planning(@Auth() ctx: AuthContext, @Query() raw: unknown) {
+    const q = z.object({ businessId: uuid.optional() }).strict().parse(raw);
+    return this.plan.ownerPlan(ctx, q);
+  }
 
   @Roles('OWNER', 'CENTER_ADMIN')
   @Get()

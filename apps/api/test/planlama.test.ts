@@ -154,4 +154,35 @@ describe('Finansal planlama', () => {
     expect((await y.delete(`/api/planlama/senaryolar/${s1.body.id}`)).status).toBe(200);
     expect((await y.get('/api/planlama/senaryolar')).body.items).toHaveLength(0);
   });
+
+  it('Patron Özeti planlama: yalnız toplamlar; isim, kalem, cari, maaş ayrıntısı yok; kapsam ve rol sınırı', async () => {
+    const t = await freshTenant('plan-patron');
+    const y = await login(app, `yonetici@${t.slug}.test`);
+    const owner = await login(app, `patron@${t.slug}.test`);
+    const f1 = await login(app, `finans1@${t.slug}.test`);
+    const biz = t.businesses.A;
+    const bank = bankOf(t, biz);
+    ok(await y.post('/api/hareketler').send({ type: 'OPENING', idempotencyKey: key(), businessId: biz, date: `${m}-01`, amount: '20000', accountId: bank }));
+    ok(await y.post('/api/hareketler').send({ type: 'CASH_SALE', idempotencyKey: key(), businessId: biz, date: `${m}-01`, amount: '5000', accountId: bank }));
+    const cp = (await y.post('/api/cariler').send({ name: 'Gizli Tedarikçi Sentetik', kind: 'SUPPLIER' })).body.id as string;
+    ok(await y.post('/api/hareketler').send({ type: 'EXPENSE_ACCRUED', idempotencyKey: key(), businessId: biz, date: today, dueDate: core.addDays(today, 2), amount: '40000', category: 'Bakım ve onarım', counterpartyId: cp, memo: 'Gizli açıklama metni' }));
+    const pid = (await y.post('/api/ortaklar').send({ businessId: biz, name: 'Gizli Ortak Adı' })).body.id;
+    ok(await y.post(`/api/ortaklar/${pid}/hareket`).send({ type: 'PARTNER_WITHDRAWAL', amount: '100', accountId: bank, date: `${m}-01`, idempotencyKey: key() }));
+
+    const r = await owner.get(`/api/ozet/plan?businessId=${biz}`);
+    expect(r.status).toBe(200);
+    expect(r.body.cashRisk.firstGapDate).not.toBeNull();
+    expect(['high', 'medium']).toContain(r.body.cashRisk.level);
+    expect(r.body.realized.inflow).toBeDefined();
+    expect(r.body.calendar.types.some((x: { type: string }) => x.type === 'SALARY' || x.type === 'SGK')).toBe(false);
+    const raw = JSON.stringify(r.body);
+    for (const secret of ['Gizli Tedarikçi', 'Gizli açıklama', 'Gizli Ortak', 'Bakım ve onarım', 'Personel maaşı', 'label', 'memo', 'counterparty', 'employee']) expect(raw).not.toContain(secret);
+    // Grup görünümü de çalışır; finans çalışanı patron planlama ucunu kullanamaz; başka müşteri kimliği reddedilir
+    expect((await owner.get('/api/ozet/plan')).status).toBe(200);
+    expect((await f1.get('/api/ozet/plan')).status).toBe(403);
+    expect((await owner.get('/api/ozet/plan?businessId=00000000-0000-4000-8000-000000000000')).status).toBe(403);
+    expect((await owner.get('/api/ozet/plan?detay=1')).status).toBe(400);
+    // Patron ham planlama, ortak ve senaryo uçlarını açamaz
+    for (const u of ['/api/planlama/takvim', '/api/planlama/karsilastirma', '/api/ortaklar', '/api/planlama/senaryo-tabani', '/api/butce/yil']) expect((await owner.get(u)).status).toBe(403);
+  });
 });

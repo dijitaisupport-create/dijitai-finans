@@ -5,6 +5,7 @@ import { DomainError } from '../common/errors';
 import { AuthContext, canSeeBusiness, hasPermission, inScope, Scope } from '../auth/context';
 import { ForecastController } from '../forecast/forecast.controller';
 import { ReportService } from '../reports/report.service';
+import { budgetCompare } from '../budget/budget.controller';
 
 /** Faaliyet dışı nakit hareketleri: finansman ve ortak hareketleri (faaliyet tahsilatı/ödemesi sayılmaz) */
 export const FINANCING_TYPES = ['LOAN_DISBURSEMENT', 'LOAN_PAYMENT', 'OWNER_CONTRIBUTION', 'OWNER_DRAW', 'EMPLOYEE_ADVANCE', 'ADVANCE_REPAYMENT', ...core.PARTNER_MOVES];
@@ -312,6 +313,61 @@ export class PlanningService {
       const total = await measure({ businessId: f.businessId, branchId: f.branchId });
       return { range, by: f.by, total, items, note: 'Tutarlar tahakkuk esaslıdır (KDV hariç defter tutarları). Önceki dönemde veri yoksa veya birim dönem içinde başladıysa yüzde verilmez.' };
     });
+  }
+
+  /**
+   * 9) Patron Özeti planlama bölümü: yalnız toplamlar. Kalem adı, cari, kişi, açıklama, tekil kayıt dönmez. Nakit beklentisi
+   * maaşları da içerir (aksi hâlde nakit riski olduğundan iyi görünür) ama maaş tutarı ayrı gösterilmez: takvimde maaş,
+   * SGK ve vergi "Personel, SGK ve vergi" olarak birleşik verilir.
+   */
+  async ownerPlan(ctx: AuthContext, f: Filter) {
+    this.assertFilter(ctx, f);
+    if (f.branchId) throw new DomainError('Planlama özeti işletme veya grup düzeyindedir', 'BRANCH_NOT_SUPPORTED');
+    const today = core.todayInTz();
+    const m = today.slice(0, 7);
+    const agg: AuthContext = { ...ctx, permissions: Array.from(new Set([...ctx.permissions, 'payroll' as const])) };
+    const [st, cal] = [await this.status(agg, f), await this.calendar(agg, { ...f, view: 'week', days: 30 })];
+    const MERGE: Record<string, string> = { SALARY: 'PEOPLE_TAX', SGK: 'PEOPLE_TAX', TAX: 'PEOPLE_TAX' };
+    const types = new Map<string, { inflow: Money; outflow: Money }>();
+    for (const t of cal.types) {
+      const k = MERGE[t.type] ?? t.type;
+      const x = types.get(k) ?? { inflow: z0(), outflow: z0() };
+      types.set(k, { inflow: x.inflow.plus(t.inflow), outflow: x.outflow.plus(t.outflow) });
+    }
+    const week = cal.periods.slice(0, 5).map((p) => ({ from: p.from, to: p.to, inflow: p.inflow, outflow: p.outflow, closing: p.closing, gapDays: p.gapDays }));
+    const extra = await this.db.tx(ctx, async (tx) => {
+      const units = await this.units(tx, ctx, f, 'business', today);
+      const ids = units.map((u) => u.businessId);
+      const b = ids.length ? await budgetCompare(tx, ids, m, null, today) : null;
+      return { budget: b };
+    });
+    const prevM = core.addMonths(m, -1);
+    const be = await this.breakEven(ctx, { ...f, month: prevM, by: 'business' });
+    const cmp = await this.compare(ctx, { ...f, preset: 'month', by: 'branch' });
+    const day = Number(today.slice(8, 10));
+    const mtdRevenue = cmp.total.netRevenue.current;
+    const beTarget = be.total.dailyTarget ? core.money(be.total.dailyTarget).times(day) : null;
+    const b = extra.budget;
+    return {
+      today, month: m,
+      realized: { inflow: st.realized.operatingIn, outflow: st.realized.operatingOut, financingIn: st.realized.financingIn, financingOut: st.realized.financingOut },
+      expected: st.expected,
+      overdue: { inflow: st.overdue.inflow, outflow: st.overdue.outflow },
+      currentCash: st.currentCash,
+      periodEndCash: st.periodEndCash,
+      cashRisk: {
+        firstGapDate: cal.firstGapDate,
+        lowest: cal.lowest,
+        level: cal.firstGapDate ? (cal.firstGapDate <= core.addDays(today, 7) ? 'high' : 'medium') : core.money(st.periodEndCash.withEstimates).lt(0) ? 'medium' : 'low',
+      },
+      calendar: { weeks: week, types: [...types].map(([type, v]) => ({ type, inflow: s2(v.inflow), outflow: s2(v.outflow) })) },
+      targets: {
+        budget: b && b.hasBudget ? { revenueBudget: b.totals.revenue.budget, revenueActual: b.totals.revenue.actual, revenueExpectedMonthEnd: b.totals.revenue.expectedMonthEnd, expenseBudget: b.totals.expenses.budget, expenseActual: b.totals.expenses.actual, expenseExpectedMonthEnd: b.totals.expenses.expectedMonthEnd } : null,
+        breakEven: be.total.status === 'not_computable' ? null : { basedOn: prevM, status: be.total.status, dailyTarget: be.total.dailyTarget, targetToDate: beTarget ? s2(beTarget) : null, actualToDate: mtdRevenue, achievedPct: beTarget && beTarget.gt(0) ? core.money(mtdRevenue).div(beTarget).times(100).toFixed(0) : null },
+      },
+      branches: cmp.items.map((i) => ({ branchId: i.branchId, businessId: i.businessId, name: i.name, netRevenue: i.netRevenue.current, previous: i.netRevenue.previous, percent: i.netRevenue.percent, comparable: i.netRevenue.comparable, result: i.result.current })),
+      notes: ['Gerçekleşen, kesin ve tahmini tutarlar ayrıdır.', 'Nakit beklentisi personel ödemelerini içerir; ayrıntı gösterilmez.'],
+    };
   }
 
   /** Senaryo karşılaştırması için gerçek kayıtlara dokunmayan hesap */

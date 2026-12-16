@@ -6,6 +6,7 @@ import { fmtDate } from '../common/validate';
 import { AuthContext, hasPermission, inScope, scopeFilter } from '../auth/context';
 import { LedgerService } from '../ledger/ledger.service';
 import { ReportService } from '../reports/report.service';
+import { PlanningService } from '../planning/planning.service';
 import { ReportsController } from '../reports/reports.controller';
 import { ForecastController } from '../forecast/forecast.controller';
 import { BudgetController } from '../budget/budget.controller';
@@ -48,6 +49,7 @@ export class AiDataService {
     private readonly db: PrismaService,
     ledger: LedgerService,
     private readonly reports: ReportService,
+    plan: PlanningService,
   ) {
     this.reportsCtl = new ReportsController(db, reports);
     this.forecastCtl = new ForecastController(db);
@@ -60,7 +62,7 @@ export class AiDataService {
     this.billsCtl = new BillsController(db, ledger);
     this.profitCtl = new ProfitabilityController(db);
     this.briefCtl = new BriefController(db, ledger, reports);
-    this.summaryCtl = new SummaryController(db, reports);
+    this.summaryCtl = new SummaryController(db, reports, plan);
   }
   /** Patron Özeti ile aynı toplu değerler (yalnız izinli toplamlar; patron günlük özeti bunu kullanır) */
   ownerSummary(ctx: AuthContext) {
