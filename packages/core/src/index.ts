@@ -8,3 +8,4 @@ export * from './forecast';
 export * from './allocation';
 export * from './cashbook';
 export * from './pos';
+export * from './branch';

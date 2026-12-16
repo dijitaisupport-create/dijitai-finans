@@ -1,6 +1,6 @@
 import { Prisma } from '../generated/prisma/client';
 
-export type Role = 'CENTER_ADMIN' | 'FINANCE_STAFF' | 'OWNER';
+export type Role = 'CENTER_ADMIN' | 'FINANCE_STAFF' | 'OWNER' | 'BRANCH_STAFF';
 export type Permission = 'approve' | 'payroll' | 'import' | 'period_close' | 'manage_users' | 'documents' | 'informal_cash';
 
 export interface Scope {
@@ -17,6 +17,8 @@ export interface AuthContext {
   name: string;
   permissions: Permission[];
   scope: Scope;
+  /** Şube personelinin oturumdaki şubesi (QR bağlantısından veya tek şubesinden) */
+  branchId?: string | null;
 }
 
 /** Rol varsayılan izinleri. Patron rolüne hiçbir işlem izni otomatik verilmez. */
@@ -24,10 +26,11 @@ export const ROLE_DEFAULT_PERMISSIONS: Record<Role, Permission[]> = {
   CENTER_ADMIN: ['approve', 'payroll', 'import', 'period_close', 'manage_users', 'documents', 'informal_cash'],
   FINANCE_STAFF: ['import'],
   OWNER: [],
+  BRANCH_STAFF: [],
 };
 
 export function hasPermission(ctx: AuthContext, p: Permission): boolean {
-  if (ctx.role === 'OWNER') return false;
+  if (ctx.role === 'OWNER' || ctx.role === 'BRANCH_STAFF') return false;
   return ctx.permissions.includes(p);
 }
 
@@ -51,7 +54,7 @@ export function inScope(scope: Scope, businessId: string, branchId?: string | nu
 
 /** Belgesiz (faturasız) kasaların defteri, hareket ayrıntısı ve kaydı ayrı izin ister. Toplam rakamlar herkes için aynıdır. */
 export function canSeeInformal(ctx: Pick<AuthContext, 'role'> & { permissions?: Permission[] }): boolean {
-  return ctx.role !== 'OWNER' && !!ctx.permissions?.includes('informal_cash');
+  return ctx.role !== 'OWNER' && ctx.role !== 'BRANCH_STAFF' && !!ctx.permissions?.includes('informal_cash');
 }
 
 /** İzin yoksa belgesiz kasaya dokunan kayıtları listeden çıkaran koşul (journal takma adı) */

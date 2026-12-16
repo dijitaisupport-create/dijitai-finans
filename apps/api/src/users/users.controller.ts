@@ -12,7 +12,7 @@ const PermissionEnum = z.enum(['approve', 'payroll', 'import', 'period_close', '
 const CreateDto = z.object({
   email: z.string().email(),
   name: z.string().trim().min(2).max(80),
-  role: z.enum(['CENTER_ADMIN', 'FINANCE_STAFF', 'OWNER']),
+  role: z.enum(['CENTER_ADMIN', 'FINANCE_STAFF', 'OWNER', 'BRANCH_STAFF']),
   password: z.string().min(10, 'Parola en az 10 karakter'),
   permissions: z.array(PermissionEnum).default([]),
   scopes: z.array(ScopeEntry).default([]),
@@ -24,6 +24,11 @@ const UpdateDto = z.object({
   scopes: z.array(ScopeEntry).optional(),
   status: z.enum(['ACTIVE', 'DISABLED']).optional(),
 });
+/** Şube personeli: yalnız şube kapsamı (en az bir şube), işlem izni verilmez */
+function branchStaffRules(permissions: string[], scopes: { businessId?: string; branchId?: string }[]) {
+  if (permissions.length) throw new DomainError('Şube personeline merkez işlem izni verilemez', 'BRANCH_NO_PERMISSIONS');
+  if (!scopes.length || scopes.some((s) => !s.branchId || s.businessId)) throw new DomainError('Şube personeli için yalnız şube seçin (en az bir şube)', 'BRANCH_SCOPE_REQUIRED');
+}
 const PasswordDto = z.object({ password: z.string().min(10, 'Parola en az 10 karakter').max(200) });
 
 /** Kullanıcı ve yetki yönetimi. Kapsam/izin değişince scopeVersion artar ve eski oturumlar düşer. */
@@ -54,6 +59,7 @@ export class UsersController {
   create(@Auth() ctx: AuthContext, @Body() body: unknown) {
     const dto = CreateDto.parse(body);
     if (dto.role === 'OWNER' && dto.permissions.length) throw new DomainError('Patron rolüne işlem izni verilemez', 'OWNER_NO_PERMISSIONS');
+    if (dto.role === 'BRANCH_STAFF') branchStaffRules(dto.permissions, dto.scopes);
     return this.db.tx(ctx, async (tx) => {
       await this.checkScopes(tx, dto.scopes);
       if (await tx.user.findUnique({ where: { email: dto.email.toLowerCase() }, select: { id: true } })) throw new DomainError('Bu e-posta ile bir hesap zaten var', 'EMAIL_TAKEN', 409);
@@ -75,6 +81,8 @@ export class UsersController {
       if (!u) throw new NotFoundException({ message: 'Kullanıcı bulunamadı', code: 'NOT_FOUND' });
       if (u.role === 'OWNER' && dto.permissions?.length) throw new DomainError('Patron rolüne işlem izni verilemez', 'OWNER_NO_PERMISSIONS');
       if (dto.role && u.role === 'OWNER') throw new DomainError('Patron hesabının rolü değiştirilemez; gerekirse yeni hesap açın', 'OWNER_ROLE_FIXED');
+      if (dto.role && u.role === 'BRANCH_STAFF') throw new DomainError('Şube personeli hesabının rolü değiştirilemez; gerekirse yeni hesap açın', 'BRANCH_ROLE_FIXED');
+      if (u.role === 'BRANCH_STAFF') branchStaffRules(dto.permissions ?? [], dto.scopes ?? [{ branchId: 'x' }]);
       if (dto.scopes) await this.checkScopes(tx, dto.scopes);
       // Kendini kilitleme ve son yöneticiyi kaybetme koruması (merkez yöneticisi rol gereği tüm izinlere sahiptir)
       const stillAdmin = (dto.role ?? u.role) === 'CENTER_ADMIN' && (dto.status ?? u.status) === 'ACTIVE';

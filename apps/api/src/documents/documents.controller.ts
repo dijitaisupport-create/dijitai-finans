@@ -162,7 +162,12 @@ export class DocumentsController {
   }
 
   /** Hedef kaydı bulur, kapsamı ve maaş gizliliğini denetler */
-  private async target(tx: Tx, ctx: AuthContext, t: { journalId?: string | null; eInvoiceId?: string | null; leaseId?: string | null }): Promise<{ businessId: string }> {
+  private async target(tx: Tx, ctx: AuthContext, t: { journalId?: string | null; eInvoiceId?: string | null; leaseId?: string | null; branchId?: string | null; businessId?: string | null; branchExpenseId?: string | null; shiftId?: string | null }): Promise<{ businessId: string }> {
+    // Şube belgesi (henüz deftere bağlanmamış masraf veya vardiya belgesi): şube kapsamı
+    if (!t.journalId && !t.eInvoiceId && !t.leaseId && t.branchId && t.businessId && (t.branchExpenseId || t.shiftId)) {
+      if (!inScope(ctx.scope, t.businessId, t.branchId)) throw new NotFoundException({ message: 'Belge bulunamadı', code: 'NOT_FOUND' });
+      return { businessId: t.businessId };
+    }
     if (t.journalId) {
       const j = await tx.journal.findUnique({ where: { id: t.journalId }, include: { lines: { select: { businessId: true, branchId: true } } } });
       if (!j || !j.lines.every((l) => inScope(ctx.scope, l.businessId, l.branchId))) throw new NotFoundException({ message: 'Kayıt bulunamadı', code: 'NOT_FOUND' });

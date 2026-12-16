@@ -16,6 +16,7 @@ enum UserRole {
   CENTER_ADMIN
   FINANCE_STAFF
   OWNER
+  BRANCH_STAFF
 }
 
 enum UserStatus {
@@ -778,6 +779,18 @@ model Document {
   removedAt    DateTime?
   removedById  String?      @db.Uuid
   removeReason String?
+  /// Paket 04: şube belgeleri
+  branchId          String?  @db.Uuid
+  branchExpenseId   String?  @db.Uuid
+  shiftId           String?  @db.Uuid
+  /// FIS, FATURA, IRSALIYE, Z_RAPORU, POS_SLIP, DEKONT, DIGER
+  docType           String?
+  /// USER (kullanıcı seçti) veya AUTO (otomatik sınıflandırma)
+  docTypeSource     String?
+  docTypeConfidence Int?
+  /// Okunan alanlar: tarih, toplam, belge no, VKN (öneri; kullanıcı onaylar)
+  extracted         Json?
+  duplicateOfId     String?  @db.Uuid
 
   @@unique([tenantId, id])
   @@index([tenantId, journalId], map: "document_tenant_journal_idx")
@@ -1099,4 +1112,155 @@ model OcrJob {
   @@unique([tenantId, id])
   @@unique([tenantId, documentId])
   @@map("ocr_job")
+}
+
+/// Şube ayarları: varsayılan kasa, masraf onay limitleri, QR zorunluluğu
+model BranchSetting {
+  tenantId              String   @db.Uuid
+  branchId              String   @db.Uuid
+  cashAccountId         String?  @db.Uuid
+  /// Bu tutara kadar (dahil) şube masrafı kendiliğinden onaylanır; 0 = her masraf merkez onayı ister
+  autoApproveLimit      Decimal  @default(0) @db.Decimal(18, 2)
+  /// Günlük kendiliğinden onay toplamı sınırı; boşsa sınır yok
+  dailyAutoLimit        Decimal? @db.Decimal(18, 2)
+  /// Bu tutarın üstündeki masrafta belge zorunlu; 0 = her masrafta
+  documentRequiredAbove Decimal  @default(0) @db.Decimal(18, 2)
+  requireQr             Boolean  @default(false)
+  updatedById           String?  @db.Uuid
+  updatedAt             DateTime @default(now())
+
+  @@id([tenantId, branchId])
+  @@map("branch_setting")
+}
+
+/// Şube çalışma saatleri (1=Pazartesi … 7=Pazar). Saatler "SS:DD" metni olarak okunur.
+model BranchHours {
+  tenantId String    @db.Uuid
+  branchId String    @db.Uuid
+  weekday  Int       @db.SmallInt
+  closed   Boolean   @default(false)
+  opensAt  DateTime? @db.Time(0)
+  closesAt DateTime? @db.Time(0)
+
+  @@id([tenantId, branchId, weekday])
+  @@map("branch_hours")
+}
+
+/// Şubeye özel QR giriş bağlantısı (belirteç yalnız sha256 özeti)
+model BranchAccessLink {
+  id          String    @id @default(uuid()) @db.Uuid
+  tenantId    String    @db.Uuid
+  branchId    String    @db.Uuid
+  tokenHash   String    @unique
+  label       String
+  createdById String?   @db.Uuid
+  createdAt   DateTime  @default(now())
+  expiresAt   DateTime?
+  revokedAt   DateTime?
+  revokedById String?   @db.Uuid
+  lastUsedAt  DateTime?
+  useCount    Int       @default(0)
+
+  @@unique([tenantId, id])
+  @@map("branch_access_link")
+}
+
+/// Vardiya: açılış ve kapanış kasa sayımı. Bir kasada tek açık vardiya.
+model Shift {
+  id              String    @id @default(uuid()) @db.Uuid
+  tenantId        String    @db.Uuid
+  businessId      String    @db.Uuid
+  branchId        String    @db.Uuid
+  moneyAccountId  String    @db.Uuid
+  businessDate    DateTime  @db.Date
+  status          String    @default("OPEN")
+  openedById      String    @db.Uuid
+  openedAt        DateTime  @default(now())
+  openingCount    Decimal   @db.Decimal(18, 2)
+  openingExpected Decimal?  @db.Decimal(18, 2)
+  lateOpen        Boolean   @default(false)
+  fromHandoverId  String?   @db.Uuid
+  closedById      String?   @db.Uuid
+  closedAt        DateTime?
+  closingCount    Decimal?  @db.Decimal(18, 2)
+  closingExpected Decimal?  @db.Decimal(18, 2)
+  /// HANDOVER (kasa devri) veya DAY_END (gün sonu)
+  closingKind     String?
+  lateClose       Boolean   @default(false)
+  zReportTotal    Decimal?  @db.Decimal(18, 2)
+  cardTotal       Decimal?  @db.Decimal(18, 2)
+  cashCountId     String?   @db.Uuid
+  note            String?
+
+  @@unique([tenantId, id])
+  @@map("shift")
+}
+
+/// Personeller arası kasa teslimi (para hareketi üretmez; fark incelemeye düşer)
+model CashHandover {
+  id             String    @id @default(uuid()) @db.Uuid
+  tenantId       String    @db.Uuid
+  branchId       String    @db.Uuid
+  moneyAccountId String    @db.Uuid
+  fromShiftId    String    @db.Uuid
+  fromUserId     String    @db.Uuid
+  toUserId       String    @db.Uuid
+  declaredAmount Decimal   @db.Decimal(18, 2)
+  receivedAmount Decimal?  @db.Decimal(18, 2)
+  difference     Decimal?  @db.Decimal(18, 2)
+  status         String    @default("PENDING")
+  toShiftId      String?   @db.Uuid
+  note           String?
+  responseNote   String?
+  createdAt      DateTime  @default(now())
+  respondedAt    DateTime?
+
+  @@unique([tenantId, id])
+  @@map("cash_handover")
+}
+
+/// Şube masrafı (merkez onay sistemi). Onaylanınca deftere yazılır (journalId).
+model BranchExpense {
+  id               String    @id @default(uuid()) @db.Uuid
+  tenantId         String    @db.Uuid
+  businessId       String    @db.Uuid
+  branchId         String    @db.Uuid
+  shiftId          String?   @db.Uuid
+  createdById      String    @db.Uuid
+  createdAt        DateTime  @default(now())
+  date             DateTime  @db.Date
+  amount           Decimal   @db.Decimal(18, 2)
+  categoryId       String    @db.Uuid
+  description      String
+  /// CASH: şube kasasından; EMPLOYEE: personel kendi cebinden (iade edilecek)
+  paidFrom         String
+  employeeId       String?   @db.Uuid
+  status           String    @default("PENDING")
+  autoApproved     Boolean   @default(false)
+  approvalReason   String?
+  decidedById      String?   @db.Uuid
+  decidedAt        DateTime?
+  decisionNote     String?
+  journalId        String?   @db.Uuid
+  reimbursedAmount Decimal   @default(0) @db.Decimal(18, 2)
+  idempotencyKey   String
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, idempotencyKey])
+  @@map("branch_expense")
+}
+
+/// Personel masraf iadesi ödemesi (kısmi olabilir)
+model ExpenseReimbursement {
+  id              String   @id @default(uuid()) @db.Uuid
+  tenantId        String   @db.Uuid
+  branchExpenseId String   @db.Uuid
+  journalId       String   @db.Uuid
+  amount          Decimal  @db.Decimal(18, 2)
+  date            DateTime @db.Date
+  createdById     String?  @db.Uuid
+  createdAt       DateTime @default(now())
+
+  @@unique([tenantId, id])
+  @@map("expense_reimbursement")
 }
