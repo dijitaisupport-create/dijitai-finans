@@ -319,10 +319,138 @@ model Employee {
   startDate     DateTime? @db.Date
   endDate       DateTime? @db.Date
   note          String?
+  /// Paket 09.8: görev (merkezden tanımlı), ek görevler, departman, bağlı yönetici, hedef saat, varsayılan vardiya,
+  /// izin günü tercihleri (1=Pzt…7=Paz), sistem erişimi (kullanıcı hesabı bağlantısı; kart hesap açmaz)
+  jobRoleId           String?  @db.Uuid
+  extraRoleIds        String[] @default([]) @db.Uuid
+  department          String?
+  managerId           String?  @db.Uuid
+  weeklyTargetMinutes Int?
+  defaultTemplateId   String?  @db.Uuid
+  offDayPrefs         Int[]    @default([])
+  userId              String?  @db.Uuid
 
   @@unique([tenantId, id])
   @@index([tenantId, businessId])
   @@map("employee")
+}
+
+/// Paket 09.8: görev tanımı (merkezden yönetilir)
+model JobRole {
+  id        String   @id @default(uuid()) @db.Uuid
+  tenantId  String   @db.Uuid
+  name      String
+  sortOrder Int      @default(100)
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+
+  @@unique([tenantId, id], map: "job_role_tenant_id")
+  @@map("job_role")
+}
+
+/// Paket 09.8: şube / görev / departman tarihçesi
+model EmployeeAssignment {
+  id            String   @id @default(uuid()) @db.Uuid
+  tenantId      String   @db.Uuid
+  employeeId    String   @db.Uuid
+  effectiveFrom DateTime @db.Date
+  businessId    String   @db.Uuid
+  branchId      String?  @db.Uuid
+  jobRoleId     String?  @db.Uuid
+  department    String?
+  reason        String?
+  changedById   String?  @db.Uuid
+  createdAt     DateTime @default(now())
+
+  @@unique([tenantId, id], map: "ea_tenant_id")
+  @@index([tenantId, employeeId, effectiveFrom], map: "ea_employee_idx")
+  @@map("employee_assignment")
+}
+
+/// Paket 09.10: vardiya şablonu (WORK, WEEKLY_OFF, ANNUAL_LEAVE, OTHER_LEAVE); branchId boşsa müşteri varsayılanı
+model ShiftTemplate {
+  id           String   @id @default(uuid()) @db.Uuid
+  tenantId     String   @db.Uuid
+  branchId     String?  @db.Uuid
+  name         String
+  kind         String
+  startTime    String?
+  endTime      String?
+  breakMinutes Int      @default(0)
+  sortOrder    Int      @default(100)
+  active       Boolean  @default(true)
+  createdAt    DateTime @default(now())
+
+  @@unique([tenantId, id], map: "st_tenant_id")
+  @@map("shift_template")
+}
+
+/// Paket 09.10: şube haftalık programı (DRAFT / PUBLISHED); weekStart pazartesi
+model ScheduleWeek {
+  id            String    @id @default(uuid()) @db.Uuid
+  tenantId      String    @db.Uuid
+  branchId      String    @db.Uuid
+  weekStart     DateTime  @db.Date
+  status        String    @default("DRAFT")
+  version       Int       @default(0)
+  publishedAt   DateTime?
+  publishedById String?   @db.Uuid
+  updatedAt     DateTime  @default(now()) @updatedAt
+  createdAt     DateTime  @default(now())
+
+  @@unique([tenantId, id], map: "sw_tenant_id")
+  @@unique([tenantId, branchId, weekStart], map: "sw_once")
+  @@map("schedule_week")
+}
+
+/// Paket 09.10: vardiya satırı (İstanbul yerel saati; gece yarısını geçebilir). Aynı kişinin çalışma saatleri çakışamaz.
+model WorkShift {
+  id           String    @id @default(uuid()) @db.Uuid
+  tenantId     String    @db.Uuid
+  weekId       String    @db.Uuid
+  branchId     String    @db.Uuid
+  employeeId   String    @db.Uuid
+  workDate     DateTime  @db.Date
+  kind         String
+  startsAt     DateTime? @db.Timestamp(0)
+  endsAt       DateTime? @db.Timestamp(0)
+  breakMinutes Int       @default(0)
+  jobRoleId    String?   @db.Uuid
+  templateId   String?   @db.Uuid
+  note         String?
+  createdById  String?   @db.Uuid
+  createdAt    DateTime  @default(now())
+
+  @@unique([tenantId, id], map: "ws_tenant_id")
+  @@index([tenantId, weekId], map: "ws_week_idx")
+  @@index([tenantId, workDate], map: "ws_date_idx")
+  @@map("work_shift")
+}
+
+/// Paket 09.12: gerçekleşen çalışma (puantaj). Planlanandan ayrı; bordro hareketi üretmez.
+model WorkRecord {
+  id                   String    @id @default(uuid()) @db.Uuid
+  tenantId             String    @db.Uuid
+  employeeId           String    @db.Uuid
+  branchId             String    @db.Uuid
+  workDate             DateTime  @db.Date
+  shiftId              String?   @db.Uuid
+  status               String
+  actualStart          DateTime? @db.Timestamp(0)
+  actualEnd            DateTime? @db.Timestamp(0)
+  breakMinutes         Int       @default(0)
+  note                 String?
+  managerConfirmedById String?   @db.Uuid
+  managerConfirmedAt   DateTime?
+  centerCheckedById    String?   @db.Uuid
+  centerCheckedAt      DateTime?
+  createdById          String?   @db.Uuid
+  updatedAt            DateTime  @default(now()) @updatedAt
+  createdAt            DateTime  @default(now())
+
+  @@unique([tenantId, id], map: "wr_tenant_id")
+  @@index([tenantId, workDate], map: "wr_date_idx")
+  @@map("work_record")
 }
 
 /// Yevmiye kaydı. Kesinleşen kayıt silinmez; düzeltme ters kayıtla yapılır.

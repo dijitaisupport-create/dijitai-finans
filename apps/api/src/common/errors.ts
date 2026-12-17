@@ -1,6 +1,7 @@
 import { ArgumentsHost, Catch, ExceptionFilter, HttpException, HttpStatus, Logger } from '@nestjs/common';
 import { Response } from 'express';
 import { z, ZodError } from 'zod';
+import { ScheduleError } from '@dijitai-finans/core';
 
 // Paket 09: doğrulama iletileri Türkçe (zod'un yerleşik tr dil paketi); alan adları kullanıcıya anlaşılır etiketle yazılır
 z.config(z.locales.tr());
@@ -63,6 +64,10 @@ export class AllExceptionsFilter implements ExceptionFilter {
       const first = e.issues[0];
       const msg = first ? `Bilgileri kontrol edin. ${first.path.length ? `${fieldLabel(first.path)}: ` : ''}${first.message}` : 'Bilgileri kontrol edin.';
       res.status(400).json({ statusCode: 400, code: 'VALIDATION', message: msg, details: e.issues.map((i) => ({ field: i.path.join('.'), label: fieldLabel(i.path), message: i.message })) });
+      return;
+    }
+    if (e instanceof ScheduleError) {
+      res.status(422).json({ statusCode: 422, code: 'SCHEDULE_INVALID', message: e.message });
       return;
     }
     const pg = findPgError(e);

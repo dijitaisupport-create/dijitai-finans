@@ -122,7 +122,9 @@ export class AuthService {
         if (businessIds.length || !branchIds.length) throw new UnauthorizedException({ message: 'Şube personeli hesabının şube kapsamı geçersiz. Merkez yöneticisine başvurun.', code: 'NO_SCOPE' });
         if (br && !branchIds.includes(br)) throw new UnauthorizedException({ message: 'Yetkileriniz değişti, tekrar giriş yapın', code: 'SCOPE_CHANGED' });
         const active = br ?? (branchIds.length === 1 ? branchIds[0] : null);
-        return { userId: u.id, tenantId, role, name: u.name, permissions: [], scope: { all: false, businessIds: [], branchIds: active ? [active] : branchIds }, branchId: active };
+        // Paket 09.9: şube personeline yalnız "şube yöneticisi" profili verilebilir (merkez işlem izni verilmez)
+        const permissions: Permission[] = (u.permissions as Permission[]).includes('branch_manager') ? ['branch_manager'] : [];
+        return { userId: u.id, tenantId, role, name: u.name, permissions, scope: { all: false, businessIds: [], branchIds: active ? [active] : branchIds }, branchId: active };
       }
       const permissions = Array.from(new Set([...ROLE_DEFAULT_PERMISSIONS[role], ...(role === 'OWNER' ? [] : (u.permissions as Permission[]))]));
       return { userId: u.id, tenantId, role, name: u.name, permissions, scope: { all, businessIds, branchIds } };

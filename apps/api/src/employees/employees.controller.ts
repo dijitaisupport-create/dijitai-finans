@@ -115,6 +115,7 @@ export class EmployeesController {
         return {
           id: e.id, businessId: e.businessId, branchId: e.branchId, fullName: e.fullName, title: e.title, active: e.active,
           startDate: fmtDate(e.startDate), endDate: fmtDate(e.endDate), note: e.note,
+          jobRoleId: e.jobRoleId, extraRoleIds: e.extraRoleIds, department: e.department, managerId: e.managerId, weeklyTargetMinutes: e.weeklyTargetMinutes, hasAccess: !!e.userId,
           ...(payroll
             ? {
                 monthlySalary: e.monthlySalary.toFixed(2),
@@ -221,6 +222,7 @@ export class EmployeesController {
       grossOk(dto.monthlySalary, dto.grossSalary);
       const e = await tx.employee.create({ data: { tenantId: ctx.tenantId, businessId: dto.businessId, branchId: dto.branchId ?? null, fullName: dto.fullName, title: dto.title, monthlySalary: dto.monthlySalary, officialSalary: dto.officialSalary ?? null, sgkMonthly: dto.sgkMonthly ?? null, grossSalary: dto.grossSalary ?? null, bonusMonthly: dto.bonusMonthly ?? null, mealAllowance: dto.mealAllowance ?? null, transportAllowance: dto.transportAllowance ?? null, sgkEmployee: dto.sgkEmployee ?? null, payChannel: dto.payChannel ?? null, startDate: dto.startDate ? dateOf(dto.startDate) : null, note: dto.note || null } });
       await tx.employeePayHistory.create({ data: { tenantId: ctx.tenantId, employeeId: e.id, effectiveFrom: dateOf(dto.startDate ?? core.todayInTz()), ...historyRow(e), reason: 'İşe giriş', changedById: ctx.userId } });
+      await tx.employeeAssignment.create({ data: { tenantId: ctx.tenantId, employeeId: e.id, effectiveFrom: dateOf(dto.startDate ?? core.todayInTz()), businessId: e.businessId, branchId: e.branchId, reason: 'İşe giriş', changedById: ctx.userId } });
       await tx.auditLog.create({ data: { tenantId: ctx.tenantId, userId: ctx.userId, action: 'employee.create', entity: 'employee', entityId: e.id, data: { businessId: dto.businessId } } });
       return { id: e.id };
     });
@@ -259,6 +261,8 @@ export class EmployeesController {
       });
       // Maaşla ilgili alan değiştiyse geçmişe yeni satır (eski değerler önceki satırda kalır)
       const after = await tx.employee.findUniqueOrThrow({ where: { id } });
+      // Paket 09.8: şube değişikliği görev/şube tarihçesine
+      if (e.branchId !== after.branchId) await tx.employeeAssignment.create({ data: { tenantId: ctx.tenantId, employeeId: id, effectiveFrom: dateOf(dto.effectiveFrom ?? core.todayInTz()), businessId: after.businessId, branchId: after.branchId, jobRoleId: after.jobRoleId, department: after.department, reason: dto.changeReason || null, changedById: ctx.userId } });
       const changed = PAY_FIELDS.filter((k) => String(e[k] ?? '') !== String(after[k] ?? ''));
       if (changed.length) await tx.employeePayHistory.create({ data: { tenantId: ctx.tenantId, employeeId: id, effectiveFrom: dateOf(dto.effectiveFrom ?? core.todayInTz()), ...historyRow(after), reason: dto.changeReason || null, changedById: ctx.userId } });
       // Denetim kaydında maaş tutarı tutulmaz; yalnız değişen alan adları

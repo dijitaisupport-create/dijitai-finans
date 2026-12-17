@@ -1,7 +1,7 @@
 import { Prisma } from '../generated/prisma/client';
 
 export type Role = 'CENTER_ADMIN' | 'FINANCE_STAFF' | 'OWNER' | 'BRANCH_STAFF';
-export type Permission = 'approve' | 'payroll' | 'import' | 'period_close' | 'manage_users' | 'documents' | 'informal_cash' | 'partners';
+export type Permission = 'approve' | 'payroll' | 'import' | 'period_close' | 'manage_users' | 'documents' | 'informal_cash' | 'partners' | 'branch_manager';
 
 export interface Scope {
   /** Tüm grup (yalnız kapsam kaydı olmayan merkez yöneticisi) */
@@ -28,6 +28,14 @@ export const ROLE_DEFAULT_PERMISSIONS: Record<Role, Permission[]> = {
   OWNER: [],
   BRANCH_STAFF: [],
 };
+
+/**
+ * Paket 09.9: Şube Yöneticisi yetki profili (şube personeli + kendi şubesinin ekibi, vardiyası, çalışma kayıtları).
+ * Maaş, başka şube, kullanıcı yetkisi, merkez onayı ve kendi masrafını kesinleştirme bu profile dahil değildir.
+ */
+export function isBranchManager(ctx: Pick<AuthContext, 'role' | 'permissions'>): boolean {
+  return ctx.role === 'BRANCH_STAFF' && ctx.permissions.includes('branch_manager');
+}
 
 export function hasPermission(ctx: AuthContext, p: Permission): boolean {
   if (ctx.role === 'OWNER' || ctx.role === 'BRANCH_STAFF') return false;

@@ -4,7 +4,7 @@ import { Prisma } from '../generated/prisma/client';
 import { PrismaService, Tx } from '../common/prisma.service';
 import { DomainError } from '../common/errors';
 import { dateOf, fmtDate } from '../common/validate';
-import { AuthContext, inScope } from '../auth/context';
+import { AuthContext, inScope, isBranchManager } from '../auth/context';
 import { LedgerService } from '../ledger/ledger.service';
 import { BranchCashService } from './branch-cash.service';
 import { TransactionsController } from '../transactions/transactions.controller';
@@ -121,6 +121,11 @@ export class BranchExpenseService {
         decision.auto = false;
         decision.reasons.push(`Aynı belge no (${e.documentNo}) ile başka şube masrafı var`);
       }
+    }
+    if (isBranchManager(ctx) && decision.auto) {
+      // Paket 09.9: şube yöneticisi kendi masrafını kesinleştiremez; şube limiti içinde olsa da merkez onaylar
+      decision.auto = false;
+      decision.reasons.push('Şube yöneticisinin masrafı merkez onayından geçer');
     }
     if (card) {
       // Masraf kartı eşleşmesi merkez kontrolünden geçer (dönem kaydı tek)

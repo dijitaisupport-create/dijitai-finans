@@ -1,0 +1,207 @@
+import { Body, Controller, Delete, ForbiddenException, Get, HttpCode, Inject, Param, Post, Put, Query } from '@nestjs/common';
+import { z } from 'zod';
+import * as core from '@dijitai-finans/core';
+import { PrismaService, Tx } from '../common/prisma.service';
+import { isoDate, uuid } from '../common/validate';
+import { Auth, Roles } from '../auth/decorators';
+import { AuthContext, isBranchManager } from '../auth/context';
+import { AppConfig, CONFIG } from '../config';
+import { branchCtx } from '../branchops/common';
+import { StaffService } from './staff.service';
+
+const hm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Saat SS:DD biçiminde olmalı');
+const brk = z.number().int().min(0, 'Mola 0 veya daha büyük olmalı').max(240, 'Mola en çok 240 dakika');
+const note = z.string().trim().max(200).nullable().optional();
+const kind = z.enum(['WORK', 'WEEKLY_OFF', 'ANNUAL_LEAVE', 'OTHER_LEAVE']);
+const week = z.object({ hafta: isoDate.optional() });
+
+const AssignDto = z
+  .object({
+    weekStart: isoDate,
+    employeeIds: z.array(uuid).min(1, 'En az bir personel seçin').max(100),
+    dates: z.array(isoDate).min(1, 'En az bir gün seçin').max(7),
+    templateId: uuid.nullable().optional(),
+    kind: kind.optional(),
+    start: hm.optional(),
+    end: hm.optional(),
+    breakMinutes: brk.optional(),
+    jobRoleId: uuid.nullable().optional(),
+    workBranchId: uuid.nullable().optional(),
+    note,
+    addSegment: z.boolean().optional(),
+    replaceLeave: z.boolean().optional(),
+  })
+  .strict()
+  .refine((d) => !!d.templateId || (d.kind && d.kind !== 'WORK') || (d.start && d.end), { message: 'Şablon seçin ya da başlangıç ve bitiş saatini girin', path: ['templateId'] });
+const ChangeDto = z.object({ start: hm.optional(), end: hm.optional(), breakMinutes: brk.optional(), jobRoleId: uuid.nullable().optional(), note }).strict();
+const WeekDto = z.object({ weekStart: isoDate }).strict();
+const TemplateDto = z
+  .object({ id: uuid.optional(), name: z.string().trim().min(2, 'Şablon adı en az 2 karakter').max(40), kind, startTime: hm.nullable().optional(), endTime: hm.nullable().optional(), breakMinutes: brk.optional(), active: z.boolean().optional() })
+  .strict();
+const RecordDto = z
+  .object({ shiftId: uuid.nullable().optional(), employeeId: uuid.optional(), date: isoDate.optional(), status: z.enum(['STARTED', 'WORKED', 'ABSENT', 'LEAVE']), start: hm.nullable().optional(), end: hm.nullable().optional(), breakMinutes: brk.optional(), note })
+  .strict();
+
+/**
+ * Paket 09.9–09.12 şube tarafı. Ekip, haftalık vardiya ve gerçekleşen çalışma yalnız Şube Yöneticisi profilindedir
+ * ve yalnız oturum şubesi içindir. "Vardiyam" her şube personeline açıktır (yalnız kendi yayımlanmış vardiyası).
+ * Hiçbir yanıtta maaş, ücret veya bordro bilgisi yoktur.
+ */
+@Controller('sube')
+@Roles('BRANCH_STAFF')
+export class StaffBranchController {
+  constructor(
+    private readonly db: PrismaService,
+    private readonly staff: StaffService,
+    @Inject(CONFIG) private readonly config: AppConfig,
+  ) {}
+
+  private async mgr(tx: Tx, ctx: AuthContext) {
+    if (!isBranchManager(ctx)) throw new ForbiddenException({ message: 'Bu bölüm şube yöneticisi içindir', code: 'BRANCH_MANAGER_REQUIRED' });
+    return branchCtx(tx, ctx, this.config.APP_TIMEZONE);
+  }
+
+  private weekOf(b: { today: string }, hafta?: string) {
+    return core.weekStartOf(hafta ?? b.today);
+  }
+
+  @Get('vardiyam')
+  mine(@Auth() ctx: AuthContext) {
+    return this.db.tx(ctx, async (tx) => {
+      const b = await branchCtx(tx, ctx, this.config.APP_TIMEZONE);
+      return this.staff.myShifts(tx, ctx, b.today);
+    });
+  }
+
+  @Get('ekip')
+  team(@Auth() ctx: AuthContext) {
+    return this.db.tx(ctx, async (tx) => {
+      const b = await this.mgr(tx, ctx);
+      const roles = await this.staff.jobRoles(tx, ctx.tenantId);
+      const team = await this.staff.team(tx, b.branchId, b.today);
+      const day = await this.staff.dayRecords(tx, b.branchId, b.today);
+      return {
+        branch: { id: b.branchId, name: b.branchName },
+        today: b.today,
+        people: team.map((e) => {
+          const rows = day.rows.filter((r) => r.shift.employeeId === e.id);
+          return {
+            id: e.id,
+            name: e.fullName,
+            jobRole: roles.find((r) => r.id === e.jobRoleId)?.name ?? null,
+            extraRoles: e.extraRoleIds.map((id) => roles.find((r) => r.id === id)?.name).filter(Boolean),
+            department: e.department,
+            weeklyTargetMinutes: e.weeklyTargetMinutes,
+            hasAccess: !!e.userId,
+            today: rows.map((r) => ({ kind: r.shift.kind, kindLabel: r.shift.kindLabel, start: r.shift.startsAt?.slice(11, 16) ?? null, end: r.shift.endsAt?.slice(11, 16) ?? null, branch: r.shift.branchName, status: r.record?.statusLabel ?? (r.shift.kind === 'WORK' ? 'Teyit edilmedi' : null) })),
+          };
+        }),
+        jobRoles: roles.filter((r) => r.active).map((r) => ({ id: r.id, name: r.name })),
+      };
+    });
+  }
+
+  @Get('program')
+  program(@Auth() ctx: AuthContext, @Query() q: Record<string, string>) {
+    const f = week.parse(q);
+    return this.db.tx(ctx, async (tx) => {
+      const b = await this.mgr(tx, ctx);
+      const v = await this.staff.weekView(tx, ctx.tenantId, b.branchId, this.weekOf(b, f.hafta));
+      const templates = await this.staff.templates(tx, ctx.tenantId, b.branchId);
+      const jobRoles = (await this.staff.jobRoles(tx, ctx.tenantId)).map((r) => ({ id: r.id, name: r.name }));
+      // Geçici görevlendirme için yalnız şube adları (başka şubenin verisi yok)
+      const branches = (await tx.branch.findMany({ where: { active: true }, select: { id: true, name: true }, orderBy: { name: 'asc' } })).map((x) => ({ id: x.id, name: x.name, own: x.id === b.branchId }));
+      return { branch: { id: b.branchId, name: b.branchName }, today: b.today, ...v, templates, jobRoles, branches };
+    });
+  }
+
+  @HttpCode(201)
+  @Post('program/ata')
+  assign(@Auth() ctx: AuthContext, @Body() body: unknown) {
+    const { weekStart, ...d } = AssignDto.parse(body);
+    return this.db.tx(ctx, async (tx) => {
+      const b = await this.mgr(tx, ctx);
+      return this.staff.assign(tx, ctx, b.branchId, weekStart, d);
+    });
+  }
+
+  @Put('program/satir/:id')
+  change(@Auth() ctx: AuthContext, @Param('id') id: string, @Body() body: unknown) {
+    uuid.parse(id);
+    const d = ChangeDto.parse(body);
+    return this.db.tx(ctx, async (tx) => {
+      const b = await this.mgr(tx, ctx);
+      return this.staff.changeShift(tx, b.branchId, id, d);
+    });
+  }
+
+  @Delete('program/satir/:id')
+  remove(@Auth() ctx: AuthContext, @Param('id') id: string) {
+    uuid.parse(id);
+    return this.db.tx(ctx, async (tx) => {
+      const b = await this.mgr(tx, ctx);
+      return this.staff.changeShift(tx, b.branchId, id, 'DELETE');
+    });
+  }
+
+  @HttpCode(201)
+  @Post('program/kopyala')
+  copy(@Auth() ctx: AuthContext, @Body() body: unknown) {
+    const d = WeekDto.parse(body);
+    return this.db.tx(ctx, async (tx) => {
+      const b = await this.mgr(tx, ctx);
+      return this.staff.copyLastWeek(tx, ctx, b.branchId, d.weekStart);
+    });
+  }
+
+  @HttpCode(200)
+  @Post('program/yayimla')
+  publish(@Auth() ctx: AuthContext, @Body() body: unknown) {
+    const d = WeekDto.parse(body);
+    return this.db.tx(ctx, async (tx) => {
+      const b = await this.mgr(tx, ctx);
+      return this.staff.publish(tx, ctx, b.branchId, d.weekStart);
+    });
+  }
+
+  @Get('program/sablonlar')
+  templates(@Auth() ctx: AuthContext) {
+    return this.db.tx(ctx, async (tx) => {
+      const b = await this.mgr(tx, ctx);
+      return this.staff.templates(tx, ctx.tenantId, b.branchId);
+    });
+  }
+
+  @HttpCode(200)
+  @Post('program/sablonlar')
+  saveTemplate(@Auth() ctx: AuthContext, @Body() body: unknown) {
+    const d = TemplateDto.parse(body);
+    return this.db.tx(ctx, async (tx) => {
+      const b = await this.mgr(tx, ctx);
+      const t = await this.staff.saveTemplate(tx, ctx.tenantId, b.branchId, d);
+      return { id: t.id };
+    });
+  }
+
+  @Get('calisma')
+  records(@Auth() ctx: AuthContext, @Query() q: Record<string, string>) {
+    const f = z.object({ tarih: isoDate.optional() }).parse(q);
+    return this.db.tx(ctx, async (tx) => {
+      const b = await this.mgr(tx, ctx);
+      const date = f.tarih ?? b.today;
+      const day = await this.staff.dayRecords(tx, b.branchId, date);
+      const team = (await this.staff.team(tx, b.branchId, date)).map((e) => ({ id: e.id, name: e.fullName }));
+      return { ...day, today: b.today, team };
+    });
+  }
+
+  @HttpCode(200)
+  @Post('calisma')
+  saveRecord(@Auth() ctx: AuthContext, @Body() body: unknown) {
+    const d = RecordDto.parse(body);
+    return this.db.tx(ctx, async (tx) => {
+      const b = await this.mgr(tx, ctx);
+      return this.staff.saveRecord(tx, ctx, b.branchId, d);
+    });
+  }
+}

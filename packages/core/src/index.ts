@@ -15,4 +15,5 @@ export * from './tr-query';
 export * from './branch-dayend';
 export * from './ocr-zpos';
 export * from './expense-lines';
+export * from './staff-schedule';
 export * from './ocr-validate';

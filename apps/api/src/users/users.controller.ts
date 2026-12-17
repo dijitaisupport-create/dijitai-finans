@@ -8,7 +8,7 @@ import { AuthContext } from '../auth/context';
 import { hashPassword } from '../auth/password';
 
 const ScopeEntry = z.object({ businessId: uuid.optional(), branchId: uuid.optional() }).refine((v) => v.businessId || v.branchId, 'İşletme veya şube seçin');
-const PermissionEnum = z.enum(['approve', 'payroll', 'import', 'period_close', 'manage_users', 'documents', 'informal_cash', 'partners']);
+const PermissionEnum = z.enum(['approve', 'payroll', 'import', 'period_close', 'manage_users', 'documents', 'informal_cash', 'partners', 'branch_manager']);
 const CreateDto = z.object({
   email: z.string().email(),
   name: z.string().trim().min(2).max(80),
@@ -24,9 +24,9 @@ const UpdateDto = z.object({
   scopes: z.array(ScopeEntry).optional(),
   status: z.enum(['ACTIVE', 'DISABLED']).optional(),
 });
-/** Şube personeli: yalnız şube kapsamı (en az bir şube), işlem izni verilmez */
+/** Şube personeli: yalnız şube kapsamı (en az bir şube); merkez işlem izni verilmez, yalnız "Şube yöneticisi" profili */
 function branchStaffRules(permissions: string[], scopes: { businessId?: string; branchId?: string }[]) {
-  if (permissions.length) throw new DomainError('Şube personeline merkez işlem izni verilemez', 'BRANCH_NO_PERMISSIONS');
+  if (permissions.some((p) => p !== 'branch_manager')) throw new DomainError('Şube personeline merkez işlem izni verilemez', 'BRANCH_NO_PERMISSIONS');
   if (!scopes.length || scopes.some((s) => !s.branchId || s.businessId)) throw new DomainError('Şube personeli için yalnız şube seçin (en az bir şube)', 'BRANCH_SCOPE_REQUIRED');
 }
 const PasswordDto = z.object({ password: z.string().min(10, 'Parola en az 10 karakter').max(200) });
@@ -60,6 +60,7 @@ export class UsersController {
     const dto = CreateDto.parse(body);
     if (dto.role === 'OWNER' && dto.permissions.length) throw new DomainError('Patron rolüne işlem izni verilemez', 'OWNER_NO_PERMISSIONS');
     if (dto.role === 'BRANCH_STAFF') branchStaffRules(dto.permissions, dto.scopes);
+    else if (dto.permissions.includes('branch_manager')) throw new DomainError('Şube yöneticisi profili yalnız şube personeline verilir', 'BRANCH_MANAGER_ROLE');
     return this.db.tx(ctx, async (tx) => {
       await this.checkScopes(tx, dto.scopes);
       if (await tx.user.findUnique({ where: { email: dto.email.toLowerCase() }, select: { id: true } })) throw new DomainError('Bu e-posta ile bir hesap zaten var', 'EMAIL_TAKEN', 409);
@@ -83,6 +84,7 @@ export class UsersController {
       if (dto.role && u.role === 'OWNER') throw new DomainError('Patron hesabının rolü değiştirilemez; gerekirse yeni hesap açın', 'OWNER_ROLE_FIXED');
       if (dto.role && u.role === 'BRANCH_STAFF') throw new DomainError('Şube personeli hesabının rolü değiştirilemez; gerekirse yeni hesap açın', 'BRANCH_ROLE_FIXED');
       if (u.role === 'BRANCH_STAFF') branchStaffRules(dto.permissions ?? [], dto.scopes ?? [{ branchId: 'x' }]);
+      else if (dto.permissions?.includes('branch_manager')) throw new DomainError('Şube yöneticisi profili yalnız şube personeline verilir', 'BRANCH_MANAGER_ROLE');
       if (dto.scopes) await this.checkScopes(tx, dto.scopes);
       // Kendini kilitleme ve son yöneticiyi kaybetme koruması (merkez yöneticisi rol gereği tüm izinlere sahiptir)
       const stillAdmin = (dto.role ?? u.role) === 'CENTER_ADMIN' && (dto.status ?? u.status) === 'ACTIVE';
