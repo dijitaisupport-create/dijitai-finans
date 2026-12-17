@@ -12,6 +12,8 @@ export interface DraftSuggestion {
   counterparty: (core.CounterpartyMatch & { name: string }) | null;
   paidFrom: 'CASH' | null;
   paidFromHint: string | null;
+  /** Paket 09.3: alan doğrulaması (sarı uyarılar, kullanıcı doğrulaması gereken alanlar) */
+  validation?: core.ValidationResult;
 }
 
 export const DRAFT_STATUS_LABEL: Record<string, string> = { READING: 'Okunuyor', READY: 'Kontrol bekliyor', MANUAL: 'Elle doldurulacak', SUBMITTED: 'Merkeze gönderildi', DISCARDED: 'Vazgeçildi' };
@@ -44,11 +46,11 @@ export async function buildDraft(tx: Tx, text: string): Promise<{ read: core.Rec
 }
 
 /** Okuma bitince belgeye bağlı açık taslağı doldurur (yalnız READING durumundaki taslak; gönderilmiş taslak değişmez) */
-export async function fillDraftFromText(tx: Tx, documentId: string, text: string) {
+export async function fillDraftFromText(tx: Tx, documentId: string, text: string, validation?: core.ValidationResult) {
   const d = await tx.expenseDraft.findFirst({ where: { documentId, status: 'READING' } });
   if (!d) return;
   const { read, suggestion } = await buildDraft(tx, text);
-  await tx.expenseDraft.update({ where: { id: d.id }, data: { status: 'READY', readResult: read as unknown as Prisma.InputJsonValue, suggestion: suggestion as unknown as Prisma.InputJsonValue, readNote: null } });
+  await tx.expenseDraft.update({ where: { id: d.id }, data: { status: 'READY', readResult: read as unknown as Prisma.InputJsonValue, suggestion: { ...suggestion, ...(validation ? { validation } : {}) } as unknown as Prisma.InputJsonValue, readNote: null } });
 }
 
 /** Okuma yapılamadıysa taslak elle doldurulur (neden kaydedilir) */

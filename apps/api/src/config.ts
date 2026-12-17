@@ -24,6 +24,12 @@ const schema = z.object({
   OCR_MAX_RSS_MB: z.coerce.number().int().min(128).max(4096).default(400),
   OCR_MIN_FREE_MB: z.coerce.number().int().min(0).max(65536).default(700),
   OCR_MAX_PIXELS: z.coerce.number().int().min(100000).max(100000000).default(16000000),
+  /** Paket 09.4: taranmış PDF'te okunacak en çok sayfa */
+  OCR_MAX_PDF_PAGES: z.coerce.number().int().min(1).max(20).default(5),
+  /** Paket 09.5: OCR test merkezi (kayıt oluşturmaz). Üretimde ayrıca açılmalıdır. */
+  OCR_LAB_ENABLED: z.enum(['on', 'off']).default('off'),
+  /** Paket 09.14: inline = okuma işleri API sürecinde; worker = ayrı okuma servisi (dist/ocr-worker.js) işler, API işlemez */
+  OCR_MODE: z.enum(['inline', 'worker']).default('inline'),
   NOTIFY_INTERVAL_MIN: z.coerce.number().int().min(1).max(120).default(15),
   /** capture: hiçbir şey dışarı gönderilmez (geliştirme/test). live: yalnız üretimde, tanımlı kanallar gönderilir. */
   NOTIFY_TRANSPORT: z.enum(['capture', 'live']).default('capture'),

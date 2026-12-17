@@ -11,6 +11,8 @@ export const SIGNATURES: { mime: string; ext: string; test: (b: Buffer) => boole
   { mime: 'image/jpeg', ext: 'jpg', test: (b) => b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff },
   { mime: 'image/png', ext: 'png', test: (b) => b.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) },
   { mime: 'image/webp', ext: 'webp', test: (b) => b.subarray(0, 4).toString('latin1') === 'RIFF' && b.subarray(8, 12).toString('latin1') === 'WEBP' },
+  // Paket 09.4: iPhone HEIC/HEIF (okuma sırasında JPEG kopyaya çevrilir; orijinal saklanır)
+  { mime: 'image/heic', ext: 'heic', test: (b) => b.subarray(4, 8).toString('latin1') === 'ftyp' && ['heic', 'heix', 'hevc', 'hevx', 'heim', 'heis', 'mif1', 'msf1'].includes(b.subarray(8, 12).toString('latin1')) },
 ];
 export const DOC_TYPES = ['FIS', 'FATURA', 'IRSALIYE', 'Z_RAPORU', 'POS_SLIP', 'DEKONT', 'DIGER'] as const;
 /** Eski belge türü alanı (kind) ile yeni sınıf eşlemesi */
@@ -42,7 +44,7 @@ export async function storeBranchDocument(
 ): Promise<StoredDoc> {
   if (file.size > MAX_DOC_BYTES) throw new DomainError('Belge en çok 10 MB olabilir', 'FILE_TOO_LARGE');
   const sig = SIGNATURES.find((s) => s.test(file.buffer));
-  if (!sig) throw new DomainError('Yalnız fotoğraf (JPEG, PNG, WEBP) veya PDF yüklenebilir', 'FILE_TYPE');
+  if (!sig) throw new DomainError('Yalnız fotoğraf (JPEG, PNG, WEBP, HEIC) veya PDF yüklenebilir', 'FILE_TYPE');
   const sha = fileDigest(file.buffer);
   const same = await tx.document.findFirst({ where: { sha256: sha, removedAt: null }, select: { id: true, createdAt: true, fileName: true, branchExpenseId: true, shiftId: true, journalId: true } });
   if (same) {
@@ -75,12 +77,12 @@ export async function storeBranchDocument(
   return { id: d.id, docType: c.type, confidence: c.confidence, source: c.source, reasons: c.reasons, duplicateOf: null, ocrQueued };
 }
 
-/** Okuma açık ve belge fotoğrafsa kuyruğa ekler. PDF okunmaz (tür seçime göre kalır). */
+/** Okuma açıksa kuyruğa ekler. Paket 09.4: fotoğraf (HEIC dahil) ve PDF (metin katmanı veya taranmış sayfa) okunur. */
 export async function enqueueOcr(tx: Tx, tenantId: string, documentId: string, mime: string): Promise<boolean> {
   const s = await tx.integrationSetting.findFirst({ select: { ocrProvider: true } });
   if (!s || s.ocrProvider === 'none') return false;
-  if (!mime.startsWith('image/')) {
-    await tx.ocrJob.create({ data: { tenantId, documentId, provider: s.ocrProvider, status: 'SKIPPED', error: 'PDF belgeler okunmaz; tür seçime göre kalır' } });
+  if (!mime.startsWith('image/') && mime !== 'application/pdf') {
+    await tx.ocrJob.create({ data: { tenantId, documentId, provider: s.ocrProvider, status: 'SKIPPED', error: 'Bu dosya türü okunmaz; tür seçime göre kalır' } });
     return false;
   }
   await tx.ocrJob.create({ data: { tenantId, documentId, provider: s.ocrProvider } });
@@ -99,6 +101,22 @@ export async function findSimilar(tx: Tx, doc: { id: string; docType: string | n
       AND extracted->>'documentNo' = ${doc.extracted.documentNo}
     ORDER BY "createdAt" LIMIT 5`;
   return rows.find((r) => core.isLikelyDuplicate({ type: doc.docType as core.DocType, extracted: doc.extracted }, { type: r.docType as core.DocType, extracted: r.extracted })) ?? null;
+}
+
+/**
+ * Paket 09.4: aynı faturanın e-Fatura (XML) kaydı var mı? Fatura numarası (veya ETTN) aynı ve — okunduysa — tutar
+ * aynıysa eşleşir. Yalnız işaretlenir; belge e-Faturaya kendiliğinden bağlanmaz, kayıt birleştirilmez.
+ */
+export async function findEInvoiceTwin(tx: Tx, a: { number: string | null; ettn?: string | null; total: string | null }) {
+  if (!a.number && !a.ettn) return null;
+  const rows = await tx.eInvoice.findMany({ where: { OR: [...(a.number ? [{ number: a.number }] : []), ...(a.ettn ? [{ ettn: a.ettn }] : [])] }, select: { id: true, number: true, ettn: true, issueDate: true, partyName: true, partyTaxId: true, payable: true, taxAmount: true, taxExclusive: true }, take: 3 });
+  const hit = rows.find((r) => !a.total || r.payable.toFixed(2) === Number(a.total).toFixed(2)) ?? null;
+  return hit ? { ...hit, totalMatches: !!a.total && hit.payable.toFixed(2) === Number(a.total).toFixed(2) } : null;
+}
+
+/** e-Fatura aktarımında: aynı numaralı fotoğraf/PDF belgeleri (okunan alanlardan) */
+export async function findDocumentsForInvoice(tx: Tx, number: string) {
+  return tx.$queryRaw<{ id: string }[]>`SELECT id FROM document WHERE "removedAt" IS NULL AND (extracted->>'documentNo' = ${number} OR extracted->'structured'->>'number' = ${number}) LIMIT 5`;
 }
 
 export const asJson = (v: unknown) => v as Prisma.InputJsonValue;

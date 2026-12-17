@@ -57,7 +57,7 @@ describe('kontrollü okuma', () => {
     expect(r.stats.deferred).toBe(1);
     const big = new OcrRunner({ ...LIMITS, maxPixels: 1_000_000 }, { script: echo });
     await expect(big.run(png(4000, 3000))).rejects.toBeInstanceOf(OcrRejected);
-    await expect(big.run(Buffer.from('%PDF-1.4 sahte'))).rejects.toBeInstanceOf(OcrRejected);
+    await expect(big.run(Buffer.from('MZ tanınmayan dosya'))).rejects.toBeInstanceOf(OcrRejected);
   });
 
   it('süreç hata verirse neden kaydedilir', async () => {
@@ -75,4 +75,38 @@ describe('kontrollü okuma', () => {
     expect(x.vendorName.value).toMatch(/ORNEK GIDA/);
     expect(r.stats.peakRssMb).toBeGreaterThan(0);
   }, 90000);
+
+  // Paket 09.2/09.4: ön işleme, PDF metin katmanı, taranmış PDF, HEIC. Orijinal belge değişmez.
+  const SENT = (f: string) => readFileSync(path.join(__dirname, 'fixtures/sentetik', f));
+  it('metin içeren PDF: OCR yapılmadan metin katmanı okunur', async () => {
+    const r = new OcrRunner({ ...LIMITS, timeoutMs: 60000, maxRssMb: 700 });
+    const o = await r.read(SENT('metin-fatura.pdf'));
+    expect(o.prep?.method).toBe('pdf-metin');
+    expect(o.text).toMatch(/FATURA NO: ABC2026000000123/);
+    expect(core.validateDocument({ text: o.text, kind: 'FATURA' }).fields.find((f) => f.key === 'invoiceNo')).toMatchObject({ value: 'ABC2026000000123', status: 'OK' });
+  }, 90000);
+
+  it('taranmış PDF ve iPhone HEIC fotoğrafı görüntüye çevrilip okunur; orijinal tampon değişmez', async () => {
+    const r = new OcrRunner({ ...LIMITS, timeoutMs: 90000, maxRssMb: 700 });
+    const scanned = SENT('taranmis.pdf');
+    const before = Buffer.from(scanned);
+    const o = await r.read(scanned);
+    expect(o.prep?.steps.join(' ')).toMatch(/Taranmış PDF: 1\/1 sayfa/);
+    expect(o.text).toMatch(/ABC2026000000123/);
+    expect(scanned.equals(before)).toBe(true);
+    const h = await r.read(SENT('fis.heic'));
+    expect(h.prep?.steps.join(' ')).toMatch(/HEIC/);
+    expect(core.extractReceipt(h.text).date.value).toBe('2026-12-17');
+  }, 180000);
+
+  it('otomatik yöntem: özgün ve iyileştirilmiş kopyaları karşılaştırır, kalite raporu ve iyileştirilmiş görüntü döner', async () => {
+    const r = new OcrRunner({ ...LIMITS, timeoutMs: 90000, maxRssMb: 700 });
+    const o = await r.read(SENT('fis-coklu-kdv.jpg'), { method: 'otomatik', returnImage: true });
+    expect(o.prep?.method).toMatch(/^otomatik \((yok|tam|temel)\)$/);
+    expect(o.prep?.steps.join(' ')).toMatch(/Karşılaştırılan yöntemler/);
+    expect(o.prep?.quality).toMatchObject({ ok: true });
+    expect(o.lines.length).toBeGreaterThan(3);
+    expect(o.image && Buffer.from(o.image, 'base64').subarray(0, 2).equals(Buffer.from([0xff, 0xd8]))).toBe(true);
+    expect(o.peakRssMb).toBeGreaterThan(0);
+  }, 180000);
 });

@@ -62,6 +62,7 @@ import { BranchCashService } from './branchops/branch-cash.service';
 import { DayEndService } from './branchops/day-end.service';
 import { DayEndCenterController } from './branchops/day-end.controller';
 import { OcrService } from './documents/ocr.service';
+import { OcrLabController } from './documents/ocr-lab.controller';
 import { DataHealthService } from './reports/data-health.service';
 import { IntegrationsController } from './integrations/integrations.controller';
 import { IntegrationSettingsController } from './settings/integration-settings.controller';
@@ -72,7 +73,7 @@ export class AppModule {
     return {
       module: AppModule,
       controllers: [HealthController, AuthController, OrgController, AccountsController, TransactionsController, TransfersController, ReconciliationController, PeriodsController, StockController, UsersController, ReportsController, SummaryController, ImportsController, SetupController,
-    GoLiveController, CounterpartiesController, ExpensesController, EInvoicesController, LeasesController, EmployeesController, DocumentsController, ForecastController, LoansController, BudgetController, ProfitabilityController, DayEndController, IntercoController, CorrectionsController, BriefController, CashBookController, BillsController, ControlSettingsController, NotificationsController, PayrollController, ReceiptsController, IntegrationSettingsController, BranchPanelController, BranchCenterController, DayEndCenterController, IntegrationsController, OpsController, UatController, AiController, PartnersController, PlanningController],
+    GoLiveController, CounterpartiesController, ExpensesController, EInvoicesController, LeasesController, EmployeesController, DocumentsController, ForecastController, LoansController, BudgetController, ProfitabilityController, DayEndController, IntercoController, CorrectionsController, BriefController, CashBookController, BillsController, ControlSettingsController, NotificationsController, PayrollController, ReceiptsController, IntegrationSettingsController, BranchPanelController, BranchCenterController, DayEndCenterController, IntegrationsController, OpsController, UatController, AiController, PartnersController, PlanningController, OcrLabController],
       providers: [
         { provide: CONFIG, useValue: config },
         PrismaService,

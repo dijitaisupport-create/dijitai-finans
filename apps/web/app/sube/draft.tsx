@@ -7,7 +7,7 @@ import { date, sentences } from '@/lib/format';
 import { DocPicker } from '@/components/doc-picker';
 import { PaidFromPicker, type PaidFrom } from '@/components/paid-from';
 import { Alert, Button, Field, Loading, Money, MoneyInput, normalizeAmount, SearchSelect, type Tone, useConfirm } from '@/components/ui';
-import { ConfidenceTag, ReadDetails, type ReceiptRead } from '@/components/receipt-read';
+import { ConfidenceTag, ReadDetails, ValidationNotice, type ReceiptRead, type Validation } from '@/components/receipt-read';
 
 export interface Draft {
   id: string;
@@ -22,6 +22,7 @@ export interface Draft {
     category: null | { categoryId: string; name: string | null; confidence: number; reason: string };
     counterparty: null | { name: string; confidence: number; reason: string };
     paidFrom: 'CASH' | null; paidFromHint: string | null;
+    validation?: Validation;
   };
 }
 interface Ctx { cash: { id: string } | null; today: string; categories: { id: string; name: string; parentId: string | null }[]; employees: { id: string; name: string }[]; recentCategoryIds?: string[] }
@@ -101,6 +102,8 @@ function DraftForm({ d, ctx, onDone, onDiscard }: { d: Draft; ctx: Ctx; onDone: 
   const [useCp, setUseCp] = useState(!!s?.counterparty && s.counterparty.confidence >= 80);
   const [confirmEl, confirm] = useConfirm();
   const fromRead = d.status === 'READY';
+  const suspect = (s?.validation?.fields ?? []).filter((f) => f.status === 'WARN' || (f.required && f.status === 'MISSING')).length;
+  const [checked, setChecked] = useState(false);
   const save = useSubmit(async () => {
     const r = await api<{ status: string; autoApproved: boolean; reasons: string[] }>(`/sube/taslak/${d.id}/gonder`, {
       method: 'POST',
@@ -119,7 +122,10 @@ function DraftForm({ d, ctx, onDone, onDiscard }: { d: Draft; ctx: Ctx; onDone: 
   return (
     <form className="dj-form dj-form-one" onSubmit={(e: FormEvent) => { e.preventDefault(); void save.run(); }}>
       {fromRead ? (
-        <Alert tone="info" title="Belgeden okundu, lütfen kontrol edin">Okunan değerler öneridir. Yanlış olanı düzeltin; masraf merkez onayından sonra kasaya işlenir.</Alert>
+        <>
+          <Alert tone="info" title="Belgeden okundu, lütfen kontrol edin">Okunan değerler öneridir. Yanlış olanı düzeltin; masraf merkez onayından sonra kasaya işlenir.</Alert>
+          <ValidationNotice v={s?.validation} />
+        </>
       ) : (
         <Alert tone="neutral" title="Tutarı ve gider başlığını girin">{sentences(d.note ?? 'Belge okunamadı', 'Fotoğraf masrafa eklenecek')}</Alert>
       )}
@@ -155,10 +161,16 @@ function DraftForm({ d, ctx, onDone, onDiscard }: { d: Draft; ctx: Ctx; onDone: 
         </div>
       </details>
       {save.error ? <Alert tone="critical" title="Gönderilemedi">{save.error.message}</Alert> : null}
+      {suspect ? (
+        <label className="dj-check">
+          <input type="checkbox" checked={checked} onChange={(e) => setChecked(e.target.checked)} required />
+          <span>Uyarılı {suspect === 1 ? 'bilgiyi' : `${suspect} bilgiyi`} belgeyle karşılaştırdım</span>
+        </label>
+      ) : null}
       <div className="dj-sticky-footer">
         <div className="dj-form-actions">
         <Button type="button" onClick={discard}>Taslaktan vazgeç</Button>
-        <Button variant="primary" type="submit" busy={save.busy} disabled={!amount.trim() || !categoryId || description.trim().length < 2 || !paidFrom || (paidFrom === 'EMPLOYEE' && !employeeId)}>Masrafı gönder</Button>
+        <Button variant="primary" type="submit" busy={save.busy} disabled={!amount.trim() || !categoryId || (suspect > 0 && !checked) || description.trim().length < 2 || !paidFrom || (paidFrom === 'EMPLOYEE' && !employeeId)}>Masrafı gönder</Button>
       </div>
       </div>
       {confirmEl}

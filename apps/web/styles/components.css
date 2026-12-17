@@ -532,3 +532,7 @@ button.dj-info-drill:focus-visible { outline: 2px solid var(--dj-focus, var(--dj
 .dj-tabs[data-more~="end"] { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 40px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 40px), transparent); }
 .dj-tabs[data-more~="start"] { -webkit-mask-image: linear-gradient(to left, #000 calc(100% - 40px), transparent); mask-image: linear-gradient(to left, #000 calc(100% - 40px), transparent); }
 .dj-tabs[data-more~="start"][data-more~="end"] { -webkit-mask-image: linear-gradient(to right, transparent, #000 40px, #000 calc(100% - 40px), transparent); mask-image: linear-gradient(to right, transparent, #000 40px, #000 calc(100% - 40px), transparent); }
+/* Paket 09.3: alan doğrulama uyarısı */
+.dj-validation-list { margin: var(--dj-space-2) 0 0; padding-left: var(--dj-space-4); display: grid; gap: var(--dj-space-2); }
+.dj-validation-label { font-weight: 600; }
+.dj-validation-msg { display: block; color: var(--dj-text-muted); }

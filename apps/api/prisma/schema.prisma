@@ -1172,6 +1172,9 @@ model OcrJob {
   cost          Decimal   @default(0) @db.Decimal(12, 4)
   text          String?
   error         String?
+  /// Paket 09: ön işleme yöntemi ve okuma sürecinin tepe belleği (MB)
+  peakRssMb     Int?
+  prepMethod    String?
   nextAttemptAt DateTime  @default(now())
   createdAt     DateTime  @default(now())
   startedAt     DateTime?
@@ -1750,4 +1753,37 @@ model DayEndRevision {
 
   @@unique([tenantId, reportId, version], map: "day_end_revision_key")
   @@map("day_end_revision")
+}
+
+/// Paket 09.5: OCR test merkezi karşılaştırması (belge ve alan değeri saklanmaz; yalnız doğru/yanlış sayıları)
+model OcrTestRun {
+  id            String   @id @default(uuid()) @db.Uuid
+  tenantId      String   @db.Uuid
+  createdById   String   @db.Uuid
+  createdAt     DateTime @default(now())
+  docKind       String
+  sourceKind    String
+  method        String?
+  durationMs    Int?
+  peakRssMb     Int?
+  fieldsChecked Int
+  fieldsCorrect Int
+  fields        Json     @default("{}")
+
+  @@unique([tenantId, id])
+  @@map("ocr_test_run")
+}
+
+/// Paket 09.14: kurulum geneli okuma kirası ve acil durdurma (tek satır, müşteri verisi yok)
+model OcrControl {
+  id            Int       @id @default(1)
+  leaseHolder   String?
+  leaseUntil    DateTime?
+  stopped       Boolean   @default(false)
+  stoppedReason String?
+  stoppedAt     DateTime?
+  stoppedBy     String?   @db.Uuid
+  updatedAt     DateTime  @default(now())
+
+  @@map("ocr_control")
 }

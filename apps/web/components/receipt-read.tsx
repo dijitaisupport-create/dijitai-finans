@@ -78,3 +78,65 @@ export function ReadDetails({ read }: { read: ReceiptRead }) {
     </div>
   );
 }
+
+/** Paket 09.3: alan doğrulaması (sunucudaki core.validateDocument sonucu) */
+export interface FieldCheck { key: string; label: string; value: string | null; confidence: number; engineConf: number | null; status: 'OK' | 'WARN' | 'MISSING'; messages: string[]; expected?: string; required: boolean }
+export interface Validation { kind: string | null; fields: FieldCheck[]; crossChecks: { name: string; ok: boolean | null; message: string }[]; needsConfirm: string[]; notes: string[] }
+const STATUS: Record<FieldCheck['status'], { tone: Tone; label: string }> = { OK: { tone: 'good', label: 'Doğrulandı' }, WARN: { tone: 'warning', label: 'Kontrol edin' }, MISSING: { tone: 'neutral', label: 'Okunamadı' } };
+const isMoneyKey = (k: string) => ['subtotal', 'discount', 'vatAmounts', 'total', 'cashAmount', 'cardAmount', 'change'].includes(k);
+export function fieldValue(f: { key: string; value: string | null }) {
+  if (f.value === null) return <span className="muted">—</span>;
+  if (isMoneyKey(f.key)) return <Money value={f.value} />;
+  if (f.key === 'date') return date(f.value);
+  return f.value;
+}
+
+/** Sarı uyarı: şüpheli veya okunamayan önemli alanlar. Değer kendiliğinden düzeltilmez; beklenen değer yalnız gösterilir. */
+export function ValidationNotice({ v }: { v: Validation | null | undefined }) {
+  if (!v) return null;
+  const suspect = v.fields.filter((f) => f.status === 'WARN' || (f.required && f.status === 'MISSING'));
+  if (!suspect.length) return null;
+  return (
+    <div className="dj-alert" data-tone="warning" role="status">
+      <span aria-hidden style={{ fontWeight: 700 }}>!</span>
+      <div style={{ flex: 1 }}>
+      <strong>Şu bilgileri belgeyle karşılaştırın</strong>
+      <ul className="dj-validation-list">
+        {suspect.map((f) => (
+          <li key={f.key}>
+            <span className="dj-validation-label">{f.label}:</span> {fieldValue(f)}
+            {f.expected ? <> · beklenen {fieldValue({ key: f.key, value: f.expected })}</> : null}
+            <span className="dj-small dj-validation-msg">{f.messages.filter((m) => !/etiketinden|satırından$/.test(m)).join(' ')}</span>
+          </li>
+        ))}
+      </ul>
+      </div>
+    </div>
+  );
+}
+
+/** Tüm alanların doğrulama tablosu (test merkezi ve merkez ayrıntısı için) */
+export function ValidationTable({ v, actual, onActual }: { v: Validation; actual?: Record<string, string>; onActual?: (key: string, value: string) => void }) {
+  return (
+    <div className="dj-table-wrap">
+      <table className="dj-table dj-read-table">
+        <caption className="sr-only">Alan bazında doğrulama</caption>
+        <thead><tr><th>Alan</th><th>Okunan</th><th>Durum</th><th className="num">Güven</th>{onActual ? <th>Gerçek değer</th> : null}</tr></thead>
+        <tbody>
+          {v.fields.map((f) => (
+            <tr key={f.key}>
+              <th scope="row">{f.label}{f.required ? <span className="dj-small muted"> · önemli</span> : null}</th>
+              <td>
+                <div className="dj-read-value">{fieldValue(f)}{f.expected ? <span className="dj-small"> (beklenen {fieldValue({ key: f.key, value: f.expected })})</span> : null}</div>
+                <span className="dj-small muted dj-read-reason">{f.messages.join(' ')}</span>
+              </td>
+              <td><StatusBadge tone={STATUS[f.status].tone}>{STATUS[f.status].label}</StatusBadge></td>
+              <td className="num">{f.value === null ? '—' : `%${f.confidence}`}{f.engineConf !== null ? <span className="dj-small muted"> · motor %{f.engineConf}</span> : null}</td>
+              {onActual ? <td><input aria-label={`${f.label} gerçek değer`} value={actual?.[f.key] ?? ''} onChange={(e) => onActual(f.key, e.target.value)} placeholder="Belgedeki değer" /></td> : null}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}

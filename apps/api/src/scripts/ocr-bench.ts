@@ -13,7 +13,7 @@
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import * as core from '@dijitai-finans/core';
-import { availableMb, OcrRunner } from '../documents/ocr-runner';
+import { availableMb, OcrRunner, type PrepMethod } from '../documents/ocr-runner';
 
 type Fields = Partial<Record<'vendorName' | 'taxId' | 'documentNo' | 'date' | 'time' | 'total' | 'vatTotal' | 'paymentMethod' | 'reportNo' | 'terminal' | 'gross' | 'refund' | 'net' | 'count', string>> & { kind?: string };
 
@@ -29,6 +29,14 @@ export function readFields(text: string, kind?: string): Fields {
 }
 const fieldOk = (k: string, got: string | undefined, want: string) => (k === 'vendorName' ? core.normText(got ?? '').includes(core.normText(want)) : got === want);
 
+/** --dist: derlenmiş okuma alt süreci (tsx yükü olmadan; bellek ve süre ölçümü üretimdeki gibi) */
+function distChild(): string | undefined {
+  if (!process.argv.includes('--dist')) return undefined;
+  const f = path.join(__dirname, '../../dist/documents/ocr-child.js');
+  if (!existsSync(f)) throw new Error('Önce derleyin: pnpm build');
+  return f;
+}
+
 function arg(name: string, def: string): string {
   const i = process.argv.indexOf(`--${name}`);
   return i > 0 && process.argv[i + 1] ? process.argv[i + 1] : def;
@@ -43,7 +51,7 @@ export interface BenchResult {
   summary: { okRuns: number; failedRuns: number; medianMs: number | null; maxMs: number | null; peakRssMb: number | null; accuracyPct: number | null; stoppedForMemory: boolean };
 }
 
-export async function bench(opts: { dir: string; runs: number; concurrency: number; maxRssMb: number; timeoutMs: number; minFreeMb: number; freeMb?: () => number | null; script?: string }): Promise<BenchResult> {
+export async function bench(opts: { dir: string; runs: number; concurrency: number; maxRssMb: number; timeoutMs: number; minFreeMb: number; freeMb?: () => number | null; script?: string; method?: PrepMethod; childFile?: string }): Promise<BenchResult> {
   const free = opts.freeMb ?? availableMb;
   const files = readdirSync(opts.dir).filter((f) => /\.(jpe?g|png|webp)$/i.test(f)).sort();
   const limits = { concurrency: opts.concurrency, timeoutMs: opts.timeoutMs, maxRssMb: opts.maxRssMb, minFreeMb: opts.minFreeMb, maxPixels: 16_000_000 };
@@ -55,7 +63,7 @@ export async function bench(opts: { dir: string; runs: number; concurrency: numb
     const image = readFileSync(path.join(opts.dir, f));
     const expPath = path.join(opts.dir, f.replace(/\.[^.]+$/, '.expected.json'));
     const expected: Fields | null = existsSync(expPath) ? (JSON.parse(readFileSync(expPath, 'utf8')) as Fields) : null;
-    const runner = new OcrRunner(limits, { freeMb: free, script: opts.script });
+    const runner = new OcrRunner(limits, { freeMb: free, script: opts.script, childFile: opts.childFile });
     const row: BenchResult['files'][number] = { file: f, runs: [], peakRssMb: null, fieldsFound: [], accuracy: null };
     out.files.push(row);
     for (let i = 0; i < opts.runs; i++) {
@@ -67,7 +75,7 @@ export async function bench(opts: { dir: string; runs: number; concurrency: numb
       }
       const t0 = Date.now();
       try {
-        const text = await runner.run(image);
+        const text = await runner.run(image, { method: opts.method });
         const ms = Date.now() - t0;
         times.push(ms);
         row.runs.push({ ms, error: null });
@@ -131,7 +139,7 @@ if (require.main === module && process.argv.includes('--parallel')) {
   void benchParallel({ dir, n: Number(arg('parallel', '3')), maxRssMb: Number(arg('max-rss', '700')), timeoutMs: Number(arg('timeout', '60000')), minFreeMb: Number(arg('min-free', '800')) }).then((r) => console.log(JSON.stringify(r)));
 } else if (require.main === module) {
   const dir = arg('dir', path.join(__dirname, '../../test/fixtures'));
-  void bench({ dir, runs: Number(arg('runs', '3')), concurrency: Number(arg('concurrency', '1')), maxRssMb: Number(arg('max-rss', '700')), timeoutMs: Number(arg('timeout', '60000')), minFreeMb: Number(arg('min-free', '800')) }).then((r) => {
+  void bench({ dir, runs: Number(arg('runs', '3')), concurrency: Number(arg('concurrency', '1')), maxRssMb: Number(arg('max-rss', '700')), timeoutMs: Number(arg('timeout', '60000')), minFreeMb: Number(arg('min-free', '800')), method: arg('method', 'otomatik') as PrepMethod, childFile: distChild() }).then((r) => {
     const outFile = arg('out', '');
     if (outFile) writeFileSync(outFile, JSON.stringify(r, null, 2));
     console.log(JSON.stringify(r.summary));

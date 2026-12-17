@@ -1,6 +1,8 @@
 import { spawn } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { detectInput } from './ocr-input';
 
 /**
  * Kontrollü belge okuma: her okuma ayrı bir Node sürecinde çalışır. API süreci okuma motorunun belleğinden etkilenmez.
@@ -16,6 +18,12 @@ export interface OcrLimits {
   maxRssMb: number;
   minFreeMb: number;
   maxPixels: number;
+  /** varsayılan ön işleme yöntemi (Paket 09.2 ölçümüne göre) */
+  method?: PrepMethod;
+  /** taranmış PDF'te görüntüye çevrilip okunacak en çok sayfa */
+  maxPdfPages?: number;
+  /** kira başka süreçteyse en çok bu kadar bekle (ms); 0: hemen ertele */
+  leaseWaitMs?: number;
 }
 
 export class OcrDeferred extends Error {
@@ -58,6 +66,11 @@ export function imageSize(b: Buffer): { width: number; height: number } | null {
   return null;
 }
 
+/** Okunabilir belge türü (alt süreç ayrıntılı çözer) */
+export function docKind(b: Buffer): 'image' | 'pdf' | 'heic' | 'unknown' {
+  return detectInput(b);
+}
+
 /** /proc/meminfo MemAvailable (MB); okunamazsa null (Linux dışı) */
 export function availableMb(): number | null {
   try {
@@ -77,21 +90,44 @@ function rssMb(pid: number): number | null {
   }
 }
 
-/** Alt süreçte çalışan okuma betiği: stdin'den görüntü, stdout'a JSON metin */
-function childScript(): string {
-  const tess = require.resolve('tesseract.js');
-  const langPath = path.join(path.dirname(require.resolve('@tesseract.js-data/tur/package.json')), '4.0.0_best_int');
-  return `
-const { createWorker } = require(${JSON.stringify(tess)});
-const chunks = [];
-process.stdin.on('data', (c) => chunks.push(c));
-process.stdin.on('end', async () => {
-  const w = await createWorker('tur', 1, { langPath: ${JSON.stringify(langPath)}, gzip: true, cacheMethod: 'none' });
-  try {
-    const r = await w.recognize(Buffer.concat(chunks));
-    process.stdout.write(JSON.stringify({ text: r.data.text }));
-  } finally { await w.terminate(); }
-});`;
+/** Okuma alt süreci: derlenmiş (dist) ortamda .js, geliştirme/testte tsx ile .ts */
+function childCommand(): string[] {
+  const ts = __filename.endsWith('.ts');
+  const file = path.join(__dirname, ts ? 'ocr-child.ts' : 'ocr-child.js');
+  return ts ? ['--import', pathToFileURL(require.resolve('tsx')).href, file] : [file];
+}
+function langPath(): string {
+  return path.join(path.dirname(require.resolve('@tesseract.js-data/tur/package.json')), '4.0.0_best_int');
+}
+
+export type PrepMethod = 'yok' | 'temel' | 'tam' | 'otomatik';
+export interface OcrLine {
+  text: string;
+  conf: number;
+}
+export interface OcrOutput {
+  text: string;
+  /** satır bazında motor güveni (0–100); motor güveni tek başına doğruluk kanıtı değildir */
+  lines: OcrLine[];
+  conf: number | null;
+  prep: { method: string; steps: string[]; quality: { warnings: string[]; ok: boolean; sharpness: number; brightness: number; contrast: number; paperFound: boolean; width: number; height: number }; width: number; height: number; ms: number } | null;
+  ocrMs: number | null;
+  totalMs: number;
+  peakRssMb: number | null;
+  /** iyileştirilmiş kopya (JPEG, base64); yalnız istenirse */
+  image?: string;
+}
+
+/**
+ * Paket 09.14: süreçler arası tek okuma kirası (veritabanında). acquire false dönerse başka bir süreç okuyor
+ * veya acil durdurma açık; okuma ertelenir. release her durumda çağrılır.
+ */
+export interface OcrLease {
+  acquire(ttlMs: number): Promise<'OK' | 'BUSY' | 'STOPPED'>;
+  release(): Promise<void>;
+}
+export class OcrStopped extends Error {
+  readonly stopped = true;
 }
 
 export class OcrRunner {
@@ -102,7 +138,7 @@ export class OcrRunner {
   /** script: testte farklı alt süreç betiği verilebilir; freeMb: testte boş bellek ölçümü değiştirilebilir */
   constructor(
     readonly limits: OcrLimits,
-    private readonly opts: { script?: string; freeMb?: () => number | null } = {},
+    private readonly opts: { script?: string; freeMb?: () => number | null; childFile?: string; lease?: OcrLease } = {},
   ) {}
 
   private async slot(): Promise<void> {
@@ -121,10 +157,17 @@ export class OcrRunner {
   }
 
   /** Görüntüden metin. OcrDeferred: bellek yetersiz (sonra yeniden denenir); OcrRejected: belge okunamaz (yeniden denenmez). */
-  async run(image: Buffer): Promise<string> {
-    const size = imageSize(image);
-    if (!size) throw new OcrRejected('Görüntü biçimi tanınmadı (JPEG, PNG veya WebP olmalı)');
-    if (size.width * size.height > this.limits.maxPixels) throw new OcrRejected(`Fotoğraf çözünürlüğü çok yüksek (${size.width}×${size.height}); daha küçük fotoğraf yükleyin`);
+  async run(image: Buffer, opts: { method?: PrepMethod } = {}): Promise<string> {
+    return (await this.read(image, opts)).text;
+  }
+
+  /** Paket 09.2: ön işleme + okuma; satır güvenleri, uygulanan adımlar, kalite raporu, süre ve bellek */
+  async read(image: Buffer, opts: { method?: PrepMethod; returnImage?: boolean; leaseWaitMs?: number } = {}): Promise<OcrOutput> {
+    const kind = docKind(image);
+    if (kind === 'unknown') throw new OcrRejected('Belge biçimi tanınmadı (JPEG, PNG, WEBP, HEIC veya PDF olmalı)');
+    const size = kind === 'image' ? imageSize(image) : null;
+    if (kind === 'image' && !size) throw new OcrRejected('Görüntü boyutu okunamadı');
+    if (size && size.width * size.height > this.limits.maxPixels) throw new OcrRejected(`Fotoğraf çözünürlüğü çok yüksek (${size.width}×${size.height}); daha küçük fotoğraf yükleyin`);
     await this.slot();
     try {
       const free = (this.opts.freeMb ?? availableMb)();
@@ -132,28 +175,45 @@ export class OcrRunner {
         this.stats.deferred++;
         throw new OcrDeferred(`Sunucuda boş bellek az (${free} MB < ${this.limits.minFreeMb} MB); okuma ertelendi`);
       }
+      const lease = this.opts.lease;
+      if (lease) {
+        let got = await lease.acquire(this.limits.timeoutMs + 30_000);
+        // Kısa bekleme: başka süreçteki okuma bitince devam (en çok ~waitMs)
+        for (let waited = 0; got === 'BUSY' && waited < (opts.leaseWaitMs ?? this.limits.leaseWaitMs ?? 0); waited += 500) {
+          await new Promise((r) => setTimeout(r, 500));
+          got = await lease.acquire(this.limits.timeoutMs + 30_000);
+        }
+        if (got === 'STOPPED') throw new OcrStopped('Belge okuma acil durdurma ile kapatıldı');
+        if (got === 'BUSY') {
+          this.stats.deferred++;
+          throw new OcrDeferred('Başka bir belge okunuyor (sunucu genelinde aynı anda tek okuma)');
+        }
+      }
       this.stats.running++;
       const t0 = Date.now();
       try {
-        const text = await this.spawnOnce(image);
+        const out = await this.spawnOnce(image, opts);
         this.stats.done++;
         this.stats.lastMs = Date.now() - t0;
-        return text;
+        return { ...out, totalMs: out.totalMs ?? this.stats.lastMs };
       } catch (e) {
         this.stats.failed++;
         this.stats.lastError = e instanceof Error ? e.message : String(e);
         throw e;
       } finally {
         this.stats.running--;
+        if (lease) await lease.release().catch(() => undefined);
       }
     } finally {
       this.release();
     }
   }
 
-  private spawnOnce(image: Buffer): Promise<string> {
+  private spawnOnce(image: Buffer, opts: { method?: PrepMethod; returnImage?: boolean }): Promise<OcrOutput> {
     return new Promise((resolve, reject) => {
-      const child = spawn(process.execPath, ['-e', this.opts.script ?? childScript()], { stdio: ['pipe', 'pipe', 'pipe'], env: { PATH: process.env.PATH ?? '' } });
+      const args = this.opts.script ? ['-e', this.opts.script] : this.opts.childFile ? [this.opts.childFile] : childCommand();
+      const env = { PATH: process.env.PATH ?? '', OCR_METHOD: opts.method ?? this.limits.method ?? 'otomatik', OCR_MAX_PIXELS: String(this.limits.maxPixels), OCR_LANG_PATH: langPath(), OCR_RETURN_IMAGE: opts.returnImage ? '1' : '0', OCR_MAX_PDF_PAGES: String(this.limits.maxPdfPages ?? 5), ...(process.env.OCR_SCORE_WEIGHT ? { OCR_SCORE_WEIGHT: process.env.OCR_SCORE_WEIGHT } : {}), ...(process.env.OCR_CANDIDATES ? { OCR_CANDIDATES: process.env.OCR_CANDIDATES } : {}) };
+      const child = spawn(process.execPath, args, { stdio: ['pipe', 'pipe', 'pipe'], env });
       let out = '';
       let err = '';
       let killed: string | null = null;
@@ -180,7 +240,8 @@ export class OcrRunner {
         if (killed) return reject(new Error(killed));
         if (code !== 0) return reject(new Error(`Okuma süreci hata verdi (${code}): ${err.trim().split('\n').pop() ?? ''}`.slice(0, 300)));
         try {
-          resolve(String((JSON.parse(out) as { text: string }).text ?? ''));
+          const j = JSON.parse(out) as Partial<OcrOutput>;
+          resolve({ text: String(j.text ?? ''), lines: j.lines ?? [], conf: j.conf ?? null, prep: j.prep ?? null, ocrMs: j.ocrMs ?? null, totalMs: j.totalMs ?? 0, peakRssMb: peak || null, image: j.image });
         } catch {
           reject(new Error('Okuma sonucu çözümlenemedi'));
         }

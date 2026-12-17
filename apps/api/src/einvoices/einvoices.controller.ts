@@ -1,3 +1,4 @@
+import { findDocumentsForInvoice } from '../documents/doc-store';
 import { Body, Controller, Get, NotFoundException, Param, Post, Query, UploadedFiles, UseInterceptors } from '@nestjs/common';
 import { FilesInterceptor } from '@nestjs/platform-express';
 import { z } from 'zod';
@@ -262,6 +263,10 @@ export class EInvoicesController {
             },
           });
           created.push({ id: row.id, number: row.number, partyName: row.partyName, payable: core.money(inv.payable).toFixed(2), counterpartyMatched: !!cp });
+          // Paket 09.4: aynı fatura daha önce fotoğraf/PDF olarak yüklendiyse inceleme kuyruğunda işaretlenir (birleştirme yok)
+          for (const d of await findDocumentsForInvoice(tx, row.number)) {
+            await tx.reviewItem.create({ data: { tenantId: ctx.tenantId, businessId: dto.businessId, kind: 'DUPLICATE_DOCUMENT', title: `e-Fatura ${row.number} daha önce fotoğraf/PDF olarak yüklenmiş`, amount: row.payable, refType: 'document', refId: d.id } });
+          }
         }
         await tx.auditLog.create({ data: { tenantId: ctx.tenantId, userId: ctx.userId, action: 'einvoice.upload', entity: 'business', entityId: dto.businessId, data: { direction: dto.direction, created: created.length, duplicates: duplicates.length, errors: errors.length } } });
         return { created, duplicates, errors };

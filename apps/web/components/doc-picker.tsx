@@ -17,7 +17,7 @@ export function DocPicker({ onPick, busy, cameraLabel = 'Fotoğraf çek', galler
   return (
     <div className="dj-doc-pick" data-compact={compact ? 'true' : undefined}>
       <input ref={cam} className="sr-only" type="file" accept="image/*" capture="environment" tabIndex={-1} aria-hidden onChange={(e) => pick(e.currentTarget)} />
-      <input ref={gal} className="sr-only" type="file" accept={pdf ? 'image/jpeg,image/png,image/webp,application/pdf' : 'image/jpeg,image/png,image/webp'} tabIndex={-1} aria-hidden onChange={(e) => pick(e.currentTarget)} />
+      <input ref={gal} className="sr-only" type="file" accept={pdf ? 'image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif,application/pdf' : 'image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif'} tabIndex={-1} aria-hidden onChange={(e) => pick(e.currentTarget)} />
       <Button variant="primary" size={compact ? 'sm' : 'md'} busy={busy} onClick={() => cam.current?.click()}>{cameraLabel}</Button>
       <Button size={compact ? 'sm' : 'md'} disabled={busy} onClick={() => gal.current?.click()}>{galleryLabel}</Button>
     </div>
