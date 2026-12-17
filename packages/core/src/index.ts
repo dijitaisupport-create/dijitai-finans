@@ -14,4 +14,5 @@ export * from './planning';
 export * from './tr-query';
 export * from './branch-dayend';
 export * from './ocr-zpos';
+export * from './expense-lines';
 export * from './ocr-validate';

@@ -549,3 +549,10 @@ button.dj-info-drill:focus-visible { outline: 2px solid var(--dj-focus, var(--dj
 .dj-read-hint .dj-linklike { min-height: 44px; }
 .dj-read-add summary { cursor: pointer; color: var(--dj-text-secondary); font-size: var(--dj-text-sm); min-height: 44px; display: flex; align-items: center; }
 .dj-text-warning { color: var(--dj-warning); }
+
+/* Paket 09.7 — fiş ürün satırları ve başlık dağıtımı */
+.dj-lines { display: grid; gap: var(--dj-space-2); }
+.dj-line-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--dj-space-3); }
+.dj-line-list li { display: grid; gap: var(--dj-space-1); padding-bottom: var(--dj-space-2); border-bottom: 1px solid var(--dj-border); }
+.dj-line-head { display: flex; justify-content: space-between; gap: var(--dj-space-2); align-items: baseline; }
+.dj-line-head strong { font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }

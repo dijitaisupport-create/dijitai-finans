@@ -246,7 +246,7 @@ export function trMatch(text: string, query: string): boolean {
  * Seçili değer süzgeçte kaybolmaz; eşleşme yoksa sonraki adım yazılır.
  */
 export function SearchSelect({ id, value, onChange, options, placeholder = 'Seçin', label, combobox, recent }: { id: string; value: string; onChange: (v: string) => void; options: { id: string; name: string }[]; placeholder?: string; label?: string; combobox?: boolean; recent?: string[] }) {
-  if (combobox) return <Combobox id={id} value={value} onChange={onChange} options={options} placeholder={placeholder} recent={recent} />;
+  if (combobox) return <Combobox id={id} value={value} onChange={onChange} options={options} placeholder={placeholder} recent={recent} label={label} />;
   return <SearchSelectNative id={id} value={value} onChange={onChange} options={options} placeholder={placeholder} label={label} />;
 }
 
@@ -254,7 +254,7 @@ export function SearchSelect({ id, value, onChange, options, placeholder = 'Seç
  * Arama destekli tek seçici (Paket 09; telefon öncelikli): tek kutu, yazdıkça süzülür, liste kutunun altında açılır.
  * Klavye: ↓/↑ gezin, Enter seç, Esc kapat. "Son kullanılanlar" (recent) üstte. Erişilebilir combobox kalıbı (ARIA 1.2).
  */
-export function Combobox({ id, value, onChange, options, placeholder = 'Seçin', recent }: { id: string; value: string; onChange: (v: string) => void; options: { id: string; name: string }[]; placeholder?: string; recent?: string[] }) {
+export function Combobox({ id, value, onChange, options, placeholder = 'Seçin', recent, label }: { id: string; value: string; onChange: (v: string) => void; options: { id: string; name: string }[]; placeholder?: string; recent?: string[]; /** Görünür etiket (Field) yoksa erişilebilir ad */ label?: string }) {
   const listId = `${id}-liste`;
   const selected = options.find((o) => o.id === value) ?? null;
   const [open, setOpen] = useState(false);
@@ -290,6 +290,7 @@ export function Combobox({ id, value, onChange, options, placeholder = 'Seçin',
           ref={input}
           id={id}
           role="combobox"
+          aria-label={label}
           aria-expanded={open}
           aria-controls={listId}
           aria-autocomplete="list"

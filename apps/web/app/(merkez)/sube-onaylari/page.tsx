@@ -21,6 +21,8 @@ interface Item {
   paidFrom: PaidFrom; employee: string | null; createdBy: string | null; status: 'PENDING' | 'APPROVED' | 'REJECTED' | 'CANCELLED'; statusLabel: string; autoApproved: boolean; reasons: string[];
   decidedBy: string | null; decidedAt: string | null; decisionNote: string | null; journalId: string | null; reimbursed: string; remaining: string | null; documents: Doc[];
   source: 'MANUAL' | 'DOCUMENT'; documentNo: string | null; counterpartyId: string | null; counterparty: string | null; read: ReceiptRead | null;
+  lines?: { name: string; quantity: string | null; unit: string | null; total: string; category: string | null }[];
+  card?: { id: string; name: string | null; period: string | null } | null;
 }
 interface Cp { id: string; name: string; taxId: string | null }
 interface View { items: Item[]; pending: number; reimbursements: Item[]; categories: { id: string; name: string }[]; counterparties: Cp[]; canDecide: boolean }
@@ -74,6 +76,16 @@ export default function BranchApprovalsPage() {
                     <p className="dj-dayend-note">{date(i.date)} · {i.category} · {i.paidFrom === 'EMPLOYEE' ? `Personel ödedi: ${i.employee}` : i.paidFrom === 'CASH' ? 'Şube kasasından' : PAID_FROM_SHORT[i.paidFrom]} · Giren: {i.createdBy} ({dateTime(i.createdAt)})</p>
                     {i.source === 'DOCUMENT' || i.counterparty || i.documentNo ? (
                       <p className="dj-dayend-note">{i.source === 'DOCUMENT' ? <StatusBadge tone="info">Belgeden okundu</StatusBadge> : null}{i.counterparty ? ` Cari: ${i.counterparty}` : ''}{i.documentNo ? ` · Belge no: ${i.documentNo}` : ''}</p>
+                    ) : null}
+                    {i.card ? <p className="dj-dayend-note"><StatusBadge tone="info">Masraf kartı</StatusBadge> {i.card.name} · {i.card.period} (onayda kartın bu ayki kaydı olur)</p> : null}
+                    {i.lines?.length ? (
+                      <details className="dj-branch-more">
+                        <summary>{i.lines.length} ürün satırı{new Set(i.lines.map((l) => l.category)).size > 1 ? ` · ${new Set(i.lines.map((l) => l.category)).size} gider başlığına dağıtılmış` : ''}</summary>
+                        <table className="dj-table">
+                          <thead><tr><th scope="col">Ürün</th><th scope="col">Başlık</th><th scope="col" className="num">Tutar</th></tr></thead>
+                          <tbody>{i.lines.map((l, k) => <tr key={k}><td>{l.name}{l.quantity ? <span className="muted dj-small"> · {Number(l.quantity).toLocaleString('tr-TR')} {l.unit ?? ''}</span> : null}</td><td>{l.category}</td><td className="num"><Money value={l.total} /></td></tr>)}</tbody>
+                        </table>
+                      </details>
                     ) : null}
                     {i.read ? (
                       <details className="dj-branch-more">

@@ -56,6 +56,27 @@ const DraftSubmitDto = z
     documentNo: z.string().trim().max(40).optional(),
     /** Önerilen cari kabul edildi mi (personel cari listesi görmez; yalnız öneriyi kabul eder veya reddeder) */
     useCounterparty: z.boolean().optional(),
+    /** Paket 09.7: önerilen masraf kartı kabul edildi mi (personel kart listesi görmez) */
+    useCard: z.boolean().optional(),
+    /** Paket 09.7: ürün satırları; farklı başlıklar olabilir, toplam masraf tutarına eşit olmalı */
+    lines: z
+      .array(
+        z
+          .object({
+            name: z.string().trim().min(1).max(120),
+            quantity: z.string().trim().max(20).nullable().optional(),
+            unit: z.string().trim().max(20).nullable().optional(),
+            unitPrice: amount.nullable().optional(),
+            discount: amount.nullable().optional(),
+            vatRate: z.number().int().min(0).max(30).nullable().optional(),
+            total: amount,
+            categoryId: uuid,
+            stockItemId: uuid.nullable().optional(),
+          })
+          .strict(),
+      )
+      .max(100)
+      .optional(),
   })
   .strict()
   .superRefine((v, c) => {
@@ -513,6 +534,8 @@ export class BranchPanelController {
         counterpartyId: d.useCounterparty && sug?.counterparty ? sug.counterparty.counterpartyId : null,
         documentNo: d.documentNo || null,
         existingDocumentId: dr.documentId,
+        lines: d.lines,
+        recurringExpenseId: d.useCard && sug?.card && !sug.card.recorded ? sug.card.cardId : null,
       });
       await tx.expenseDraft.update({ where: { id }, data: { status: 'SUBMITTED', branchExpenseId: r.id } });
       // Düzeltme izi: okunan değerden farklı gönderilen alanlar (ölçüm için; değerler değil yalnız alan adları)

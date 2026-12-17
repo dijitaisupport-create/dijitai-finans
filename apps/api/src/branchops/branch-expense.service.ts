@@ -1,5 +1,6 @@
 import { Inject, Injectable, NotFoundException } from '@nestjs/common';
 import * as core from '@dijitai-finans/core';
+import { Prisma } from '../generated/prisma/client';
 import { PrismaService, Tx } from '../common/prisma.service';
 import { DomainError } from '../common/errors';
 import { dateOf, fmtDate } from '../common/validate';
@@ -30,6 +31,21 @@ export interface SubmitInput {
   documentNo?: string | null;
   /** Taslakta zaten yüklenmiş belge: masrafa bağlanır */
   existingDocumentId?: string;
+  /** Paket 09.7: ürün satırları (her satır bir gider başlığında; toplamı masraf tutarına eşit olmalı) */
+  lines?: ExpenseLineInput[];
+  /** Paket 09.7: masraf kartı (düzenli gider) eşleşmesi; dönem masraf tarihinin ayıdır */
+  recurringExpenseId?: string | null;
+}
+export interface ExpenseLineInput {
+  name: string;
+  quantity?: string | null;
+  unit?: string | null;
+  unitPrice?: string | null;
+  discount?: string | null;
+  vatRate?: number | null;
+  total: string;
+  categoryId: string;
+  stockItemId?: string | null;
 }
 
 export const DOCUMENT_DRAFT_REASON = 'Belgeden okunan taslak: merkez onayı gerekir';
@@ -45,7 +61,7 @@ export class BranchExpenseService {
 
   constructor(
     private readonly db: PrismaService,
-    ledger: LedgerService,
+    private readonly ledger: LedgerService,
     @Inject(CONFIG) private readonly config: AppConfig,
     private readonly cashOps: BranchCashService,
   ) {
@@ -66,12 +82,18 @@ export class BranchExpenseService {
       const e = await tx.employee.findUnique({ where: { id: d.employeeId! } });
       if (!e || !e.active || e.branchId !== b.branchId) throw new DomainError('Masrafı ödeyen personel bu şubenin etkin personeli olmalı', 'EMPLOYEE_SCOPE');
     } else if (d.paidFrom === 'CASH' && !b.cash) throw new DomainError('Şubenin kasası tanımlı değil. Merkez yöneticisine bildirin.', 'BRANCH_CASH_MISSING');
+    const lines = d.lines?.length ? await this.checkLines(tx, d.lines, d.amount) : [];
+    const card = d.recurringExpenseId ? await this.checkCard(tx, d.recurringExpenseId, b, d.date) : null;
     // Günlük kendiliğinden onay toplamı için şube bazında sıralı işlem
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`branch-expense:${b.branchId}`}))`;
     const shift = b.cash ? await tx.shift.findFirst({ where: { moneyAccountId: b.cash.id, status: 'OPEN', openedById: ctx.userId }, select: { id: true } }) : null;
     const e = await tx.branchExpense.create({
-      data: { tenantId: ctx.tenantId, businessId: b.businessId, branchId: b.branchId, shiftId: shift?.id ?? null, createdById: ctx.userId, date: dateOf(d.date), amount: core.money(d.amount).toFixed(2), categoryId: cat.id, description: d.description, paidFrom: d.paidFrom, employeeId: d.paidFrom === 'EMPLOYEE' ? d.employeeId! : null, idempotencyKey: d.idempotencyKey, source: d.source ?? 'MANUAL', counterpartyId: d.counterpartyId ?? null, documentNo: d.documentNo?.trim() || null },
+      data: { tenantId: ctx.tenantId, businessId: b.businessId, branchId: b.branchId, shiftId: shift?.id ?? null, createdById: ctx.userId, date: dateOf(d.date), amount: core.money(d.amount).toFixed(2), categoryId: cat.id, description: d.description, paidFrom: d.paidFrom, employeeId: d.paidFrom === 'EMPLOYEE' ? d.employeeId! : null, idempotencyKey: d.idempotencyKey, source: d.source ?? 'MANUAL', counterpartyId: d.counterpartyId ?? null, documentNo: d.documentNo?.trim() || null, recurringExpenseId: card?.id ?? null, recurringPeriod: card ? core.monthOf(d.date) : null },
+    }).catch((err: unknown) => {
+      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002' && card) throw new DomainError(`${card.name} için bu ayın masrafı zaten girildi; ikinci kez girilmez`, 'CARD_ALREADY_PENDING', 409);
+      throw err;
     });
+    for (const [i, l] of lines.entries()) await tx.branchExpenseLine.create({ data: { tenantId: ctx.tenantId, expenseId: e.id, sortOrder: i, ...l } });
     if (d.existingDocumentId) await tx.document.update({ where: { id: d.existingDocumentId }, data: { branchExpenseId: e.id, shiftId: shift?.id ?? undefined } });
     const doc = file ? await storeBranchDocument(tx, { tenantId: ctx.tenantId, userId: ctx.userId, businessId: b.businessId, branchId: b.branchId, branchExpenseId: e.id, userType: d.docType ?? null, ocrEnabled: this.config.OCR_ENABLED === 'on' }, file) : null;
     const today = await tx.$queryRaw<{ s: string | null }[]>`
@@ -100,6 +122,11 @@ export class BranchExpenseService {
         decision.reasons.push(`Aynı belge no (${e.documentNo}) ile başka şube masrafı var`);
       }
     }
+    if (card) {
+      // Masraf kartı eşleşmesi merkez kontrolünden geçer (dönem kaydı tek)
+      decision.auto = false;
+      decision.reasons.push(`Masraf kartı: ${card.name} (${core.monthOf(d.date)})`);
+    }
     if (decision.auto) {
       const journalId = await this.post(tx, branchPostingCtx(ctx, b), e.id, b.cash!.id, cat.name);
       await tx.branchExpense.update({ where: { id: e.id }, data: { status: 'APPROVED', autoApproved: true, approvalReason: 'Şube limiti içinde kendiliğinden onaylandı', decidedAt: new Date(), journalId } });
@@ -122,6 +149,32 @@ export class BranchExpenseService {
       : e.paidFrom === 'COMPANY_CARD' ? `Şube masrafı (şirket kartıyla): ${e.description}`
       : e.paidFrom === 'CREDIT' ? `Şube masrafı (veresiye alım): ${e.description}`
       : `Şube masrafı: ${e.description}`;
+    // Paket 09.7: çok başlıklı satırlar veya masraf kartı: tek ödeme satırı + başlık başına gider satırı (kasa bir kez düşer)
+    const lines = await tx.branchExpenseLine.findMany({ where: { expenseId: e.id }, orderBy: { sortOrder: 'asc' } });
+    const parts = lines.length ? core.splitByCategory(lines.map((l) => ({ total: l.total.toFixed(2), discount: l.discount?.toFixed(2) ?? null, categoryId: l.categoryId })), e.amount.toFixed(2)) : [];
+    if (parts.length > 1 || e.recurringExpenseId) {
+      if (e.recurringExpenseId) {
+        const done = await tx.journal.findFirst({ where: { recurringExpenseId: e.recurringExpenseId, recurringPeriod: e.recurringPeriod, reversedById: null, reversalOfId: null }, select: { id: true, idempotencyKey: true } });
+        if (done && done.idempotencyKey !== `entry:branch-expense:${e.id}`) throw new DomainError('Bu masraf kartının bu ayki kaydı merkezde zaten girilmiş. Masrafı reddedin veya kart bağlantısını kaldırın.', 'ALREADY_RECORDED', 409);
+      }
+      const a = await tx.$queryRaw<{ businessId: string }[]>`
+        SELECT "businessId" FROM branch_assignment WHERE "branchId" = ${e.branchId}::uuid
+          AND "validFrom" <= ${fmtDate(e.date)}::date AND ("validTo" IS NULL OR "validTo" >= ${fmtDate(e.date)}::date)`;
+      if (a[0]?.businessId !== e.businessId) throw new DomainError('Şube bu tarihte masrafın işletmesine bağlı değil', 'BRANCH_BUSINESS');
+      const ps = parts.length ? parts : [{ categoryId: e.categoryId, amount: e.amount.toFixed(2) }];
+      const cats = await tx.expenseCategory.findMany({ where: { id: { in: ps.map((p) => p.categoryId) } }, select: { id: true, name: true, kind: true, active: true } });
+      if (ps.some((p) => !cats.find((c) => c.id === p.categoryId && c.kind === 'OPEX'))) throw new DomainError('Satırlardaki gider başlıklarından biri artık geçerli değil; düzeltin', 'UNKNOWN_CATEGORY');
+      const draft = core.expenseSplit({ businessId: e.businessId, branchId: e.branchId, activityId: null, date: fmtDate(e.date)!, moneyAccount: e.paidFrom === 'CASH' ? { key: cashAccountId!, kind: 'CASH' } : null, parts: ps.map((p) => ({ category: cats.find((c) => c.id === p.categoryId)!.name, amount: p.amount })) });
+      const r = await this.ledger.post(tx, ctx, draft, {
+        idempotencyKey: `entry:branch-expense:${e.id}`,
+        memo: memo.slice(0, 300),
+        counterpartyId: e.counterpartyId,
+        documentNo: e.documentNo && e.counterpartyId ? e.documentNo.slice(0, 40) : null,
+        ...(e.recurringExpenseId ? { recurringExpenseId: e.recurringExpenseId, recurringPeriod: e.recurringPeriod } : {}),
+      });
+      if (docs.length) await tx.document.updateMany({ where: { id: { in: docs.map((x) => x.id) } }, data: { journalId: r.id } });
+      return r.id;
+    }
     const r = await this.entries.createEntry(tx, ctx, {
       type: e.paidFrom === 'CASH' ? 'EXPENSE_PAID' : 'EXPENSE_ACCRUED',
       idempotencyKey: `branch-expense:${e.id}`,
@@ -138,6 +191,39 @@ export class BranchExpenseService {
     } as Parameters<TransactionsController['createEntry']>[2]);
     if (docs.length) await tx.document.updateMany({ where: { id: { in: docs.map((x) => x.id) } }, data: { journalId: r.id } });
     return r.id;
+  }
+
+  /** Satır doğrulaması: başlıklar geçerli gider başlığı, stok kalemi mevcut, toplam = masraf tutarı (kuruş toleransı 0,05) */
+  private async checkLines(tx: Tx, lines: ExpenseLineInput[], amount: string) {
+    const c = core.checkExpenseLines(lines.map((l) => ({ total: l.total, discount: l.discount ?? null })), amount);
+    if (!c.ok) throw new DomainError(`Satırların toplamı (${c.sum}) masraf tutarını tutmuyor; fark ${c.diff} TL. Satırları veya tutarı düzeltin.`, 'LINES_TOTAL', 422, { sum: c.sum, diff: c.diff });
+    const catIds = [...new Set(lines.map((l) => l.categoryId))];
+    const cats = await tx.expenseCategory.findMany({ where: { id: { in: catIds }, active: true, kind: 'OPEX' }, select: { id: true } });
+    if (cats.length !== catIds.length) throw new DomainError('Her satırın gider başlığını listeden seçin', 'UNKNOWN_CATEGORY');
+    const stockIds = [...new Set(lines.map((l) => l.stockItemId).filter(Boolean) as string[])];
+    if (stockIds.length && (await tx.stockItem.count({ where: { id: { in: stockIds } } })) !== stockIds.length) throw new DomainError('Stok kalemi bulunamadı', 'INVALID_REFERENCE');
+    return lines.map((l) => ({
+      name: l.name.trim().slice(0, 120),
+      quantity: l.quantity && /^\d{1,9}([.,]\d{1,3})?$/.test(l.quantity.trim()) && Number(l.quantity.replace(',', '.')) > 0 ? core.money(l.quantity.trim().replace(',', '.')).toFixed(3) : null,
+      unit: l.unit?.trim().slice(0, 20) || null,
+      unitPrice: l.unitPrice ? core.money(l.unitPrice).toFixed(2) : null,
+      discount: l.discount && core.money(l.discount).gt(0) ? core.money(l.discount).toFixed(2) : null,
+      vatRate: l.vatRate ?? null,
+      total: core.money(l.total).toFixed(2),
+      categoryId: l.categoryId,
+      stockItemId: l.stockItemId ?? null,
+    }));
+  }
+
+  /** Masraf kartı: aynı işletme, şubesiz veya bu şubenin kartı, etkin, bu ay ödemesi var ve dönemi henüz kaydedilmemiş */
+  private async checkCard(tx: Tx, id: string, b: BranchCtx, date: string) {
+    const c = await tx.recurringExpense.findUnique({ where: { id } });
+    if (!c || !c.active || c.businessId !== b.businessId || (c.branchId && c.branchId !== b.branchId)) throw new DomainError('Masraf kartı bu şube için geçerli değil', 'INVALID_REFERENCE');
+    const period = core.monthOf(date);
+    if (!core.isDueInMonth(c, period)) throw new DomainError(`${c.name} kartının ${period} döneminde ödemesi yok`, 'NOT_DUE');
+    const done = await tx.journal.findFirst({ where: { recurringExpenseId: c.id, recurringPeriod: period, reversedById: null, reversalOfId: null }, select: { id: true } });
+    if (done) throw new DomainError(`${c.name} için ${period} dönemi zaten kaydedilmiş; ikinci kez girilmez`, 'ALREADY_RECORDED', 409);
+    return c;
   }
 
   async listForStaff(tx: Tx, userId: string, branchId: string) {
@@ -183,6 +269,9 @@ export class BranchExpenseService {
     const jobs = await tx.ocrJob.findMany({ where: { documentId: { in: docs.map((d) => d.id) } }, select: { documentId: true, status: true } });
     const drafts = await tx.expenseDraft.findMany({ where: { branchExpenseId: { in: ids } }, select: { branchExpenseId: true, readResult: true, suggestion: true } });
     const cps = await tx.counterparty.findMany({ where: { id: { in: visible.map((r) => r.counterpartyId).filter(Boolean) as string[] } }, select: { id: true, name: true } });
+    const elines = await tx.branchExpenseLine.findMany({ where: { expenseId: { in: ids } }, orderBy: { sortOrder: 'asc' } });
+    const lineCats = await tx.expenseCategory.findMany({ where: { id: { in: [...new Set(elines.map((l) => l.categoryId))] } }, select: { id: true, name: true } });
+    const cards = await tx.recurringExpense.findMany({ where: { id: { in: visible.map((r) => r.recurringExpenseId).filter(Boolean) as string[] } }, select: { id: true, name: true } });
     const name = <T extends { id: string }>(xs: T[], id: string | null, k: keyof T) => (id ? ((xs.find((x) => x.id === id)?.[k] as string | undefined) ?? '—') : null);
     return visible.map((r) => ({
       id: r.id,
@@ -213,6 +302,8 @@ export class BranchExpenseService {
       counterpartyId: r.counterpartyId,
       counterparty: name(cps, r.counterpartyId, 'name'),
       read: (drafts.find((x) => x.branchExpenseId === r.id)?.readResult as core.ReceiptRead | null) ?? null,
+      lines: elines.filter((l) => l.expenseId === r.id).map((l) => ({ name: l.name, quantity: l.quantity?.toString() ?? null, unit: l.unit, unitPrice: l.unitPrice?.toFixed(2) ?? null, discount: l.discount?.toFixed(2) ?? null, vatRate: l.vatRate, total: l.total.toFixed(2), categoryId: l.categoryId, category: name(lineCats, l.categoryId, 'name'), stockItemId: l.stockItemId })),
+      card: r.recurringExpenseId ? { id: r.recurringExpenseId, name: name(cards, r.recurringExpenseId, 'name'), period: r.recurringPeriod } : null,
       documents: docs
         .filter((d) => d.branchExpenseId === r.id)
         .map((d) => ({ id: d.id, fileName: d.fileName, docType: d.docType, source: d.docTypeSource, confidence: d.docTypeConfidence, extracted: d.extracted as core.Extracted | null, duplicateOfId: d.duplicateOfId, ocr: jobs.find((j) => j.documentId === d.id)?.status ?? null })),

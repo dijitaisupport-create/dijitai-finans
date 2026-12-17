@@ -1357,10 +1357,35 @@ model BranchExpense {
   documentNo       String?
   /// MANUAL veya DOCUMENT (belgeden taslak: merkez onayı zorunlu)
   source           String    @default("MANUAL")
+  /// Paket 09.7: masraf kartı (düzenli gider) ve dönemi (YYYY-AA); onayda deftere kart kaydı olarak yazılır
+  recurringExpenseId String?  @db.Uuid
+  recurringPeriod    String?
 
   @@unique([tenantId, id])
   @@unique([tenantId, idempotencyKey])
   @@map("branch_expense")
+}
+
+/// Paket 09.7: şube masrafının ürün satırı. Kasa bir kez düşer; satırlar gider dağılımını ve ürün bilgisini taşır.
+model BranchExpenseLine {
+  id          String   @id @default(uuid()) @db.Uuid
+  tenantId    String   @db.Uuid
+  expenseId   String   @db.Uuid
+  sortOrder   Int
+  name        String
+  quantity    Decimal? @db.Decimal(18, 3)
+  unit        String?
+  unitPrice   Decimal? @db.Decimal(18, 2)
+  discount    Decimal? @db.Decimal(18, 2)
+  vatRate     Int?
+  total       Decimal  @db.Decimal(18, 2)
+  categoryId  String   @db.Uuid
+  stockItemId String?  @db.Uuid
+
+  @@unique([tenantId, id], map: "bel_tenant_id")
+  @@unique([tenantId, expenseId, sortOrder], map: "bel_order")
+  @@index([tenantId, expenseId], map: "bel_expense_idx")
+  @@map("branch_expense_line")
 }
 
 /// Paket 05: belgeden masraf taslağı. Okuma sonucu yalnız öneridir; personel kontrol edip gönderir, merkez onaylar.

@@ -23,8 +23,11 @@ export interface Draft {
     counterparty: null | { name: string; confidence: number; reason: string };
     paidFrom: 'CASH' | null; paidFromHint: string | null;
     validation?: Validation;
+    lines?: DraftLine[];
+    card?: null | { cardId: string; name: string; score: number; pending: boolean; reasons: string[]; categoryId: string; period: string; recorded: boolean };
   };
 }
+interface DraftLine { name: string; quantity: string | null; unit: string | null; unitPrice: string | null; discount: string | null; vatRate: number | null; total: string; categoryId: string | null; categoryReason?: string | null; stockItemId?: string | null }
 interface Ctx { cash: { id: string } | null; today: string; categories: { id: string; name: string; parentId: string | null }[]; employees: { id: string; name: string }[]; recentCategoryIds?: string[] }
 type Done = (m: { tone: Tone; title: string; text?: string }) => Promise<void>;
 const trAmount = (v: string | null) => (v ? Number(v).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '');
@@ -104,10 +107,24 @@ function DraftForm({ d, ctx, onDone, onDiscard }: { d: Draft; ctx: Ctx; onDone: 
   const fromRead = d.status === 'READY';
   const suspect = (s?.validation?.fields ?? []).filter((f) => f.status === 'WARN' || (f.required && f.status === 'MISSING')).length;
   const [checked, setChecked] = useState(false);
+  // Paket 09.7: ürün satırları ve masraf kartı
+  const sLines = s?.lines ?? [];
+  const [lineCats, setLineCats] = useState<string[]>(() => sLines.map((l) => l.categoryId ?? ''));
+  const [split, setSplit] = useState(() => new Set(sLines.map((l) => l.categoryId).filter(Boolean)).size > 1);
+  const card = s?.card && !s.card.recorded ? s.card : null;
+  const [useCard, setUseCard] = useState(!!card && card.score >= 60);
+  const linesSum = sLines.reduce((a, l) => a + Number(l.total) - Number(l.discount ?? 0), 0);
+  const amountNum = Number(normalizeAmount(amount) || NaN);
+  const linesMatch = sLines.length > 0 && Math.abs(linesSum - amountNum) <= 0.05;
+  const splitBlocked = split && (!linesMatch || lineCats.some((c) => !c));
+  const linesPayload = () =>
+    sLines.length && linesMatch
+      ? sLines.map((l, i) => ({ name: l.name, quantity: l.quantity, unit: l.unit, unitPrice: l.unitPrice, discount: l.discount, vatRate: l.vatRate, total: l.total, categoryId: split ? lineCats[i] : categoryId, stockItemId: l.stockItemId ?? null }))
+      : undefined;
   const save = useSubmit(async () => {
     const r = await api<{ status: string; autoApproved: boolean; reasons: string[] }>(`/sube/taslak/${d.id}/gonder`, {
       method: 'POST',
-      json: { idempotencyKey: key, amount: normalizeAmount(amount), categoryId, description: description.trim(), paidFrom, ...(paidFrom === 'EMPLOYEE' ? { employeeId } : {}), date: day, ...(documentNo.trim() ? { documentNo: documentNo.trim() } : {}), useCounterparty: useCp },
+      json: { idempotencyKey: key, amount: normalizeAmount(amount), categoryId, description: description.trim(), paidFrom, ...(paidFrom === 'EMPLOYEE' ? { employeeId } : {}), date: day, ...(documentNo.trim() ? { documentNo: documentNo.trim() } : {}), useCounterparty: useCp, ...(card ? { useCard } : {}), ...(linesPayload() ? { lines: linesPayload() } : {}) },
     });
     await onDone(r.autoApproved ? { tone: 'good', title: 'Masraf kaydedildi', text: 'Limit içinde olduğu için onaylandı.' } : { tone: 'info', title: 'Masraf merkez onayına gönderildi', text: fromRead ? 'Belgeden okunan masraflar merkez kontrol edip onaylayınca kasaya işlenir.' : sentences(...r.reasons) });
   });
@@ -134,6 +151,34 @@ function DraftForm({ d, ctx, onDone, onDiscard }: { d: Draft; ctx: Ctx; onDone: 
       )}</Field>
       {amountChanged ? <p className="dj-small muted" style={{ margin: 0 }}>Okunan tutar <Money value={s!.amount} />. Değiştirdiğiniz tutar merkezde ayrıca görünür.</p> : null}
       <Field label="Gider başlığı" hint={s?.category ? `Öneri: ${s.category.reason}` : 'Başlık önerilemedi; listeden seçin'}>{(id) => <SearchSelect combobox id={id} value={categoryId} onChange={setCat} options={cats} recent={ctx.recentCategoryIds} placeholder="Yazın veya listeden seçin" />}</Field>
+      {sLines.length > 1 ? (
+        <fieldset className="dj-fieldset dj-lines">
+          <legend>Ürünler <span className="muted dj-small">({sLines.length} satır, toplam <Money value={String(linesSum)} />)</span></legend>
+          <label className="dj-check"><input type="checkbox" checked={split} onChange={(e) => setSplit(e.target.checked)} /> Ürünleri farklı gider başlıklarına dağıt <span className="muted dj-small">(kasadan yine bir kez düşer)</span></label>
+          {split ? (
+            <ul className="dj-line-list">
+              {sLines.map((l, i) => (
+                <li key={i}>
+                  <div className="dj-line-head"><span>{l.name}{l.quantity ? <span className="muted dj-small"> · {l.quantity} {l.unit ?? ''}</span> : null}</span><strong><Money value={l.total} /></strong></div>
+                  <SearchSelect combobox id={`line-cat-${i}`} label={`${l.name} gider başlığı`} value={lineCats[i]} onChange={(v) => setLineCats((x) => x.map((c, j) => (j === i ? v : c)))} options={cats} recent={ctx.recentCategoryIds} placeholder="Başlık seçin" />
+                  {l.categoryReason ? <span className="dj-small muted">{l.categoryReason}</span> : null}
+                </li>
+              ))}
+            </ul>
+          ) : null}
+          {!linesMatch && amount.trim() ? <p className="dj-small dj-text-warning" style={{ margin: 0 }}>⚠ Satırların toplamı (<Money value={String(linesSum)} />) tutarla aynı değil.{split ? ' Dağıtmak için tutarı veya belgeyi kontrol edin.' : ' Satırlar kaydedilmez; masraf tek başlıkla gönderilir.'}</p> : null}
+        </fieldset>
+      ) : null}
+      {s?.card ? (
+        s.card.recorded ? (
+          <Alert tone="warning" title="Bu düzenli masraf bu ay zaten girilmiş olabilir">{s.card.name} için {s.card.period} kaydı var. Aynı faturayı ikinci kez göndermediğinizden emin olun.</Alert>
+        ) : (
+          <label className="dj-check">
+            <input type="checkbox" checked={useCard} onChange={(e) => { setUseCard(e.target.checked); if (e.target.checked && !categoryId) setCat(s.card!.categoryId); }} />
+            <span>Düzenli masraf: <strong>{s.card.name}</strong> ({s.card.period}) <span className="dj-small muted">— {s.card.reasons.join(', ')}</span></span>
+          </label>
+        )
+      ) : null}
       <Field label="Ne için harcandı?">{(id) => <input id={id} value={description} onChange={(e) => setDesc(e.target.value)} required minLength={2} maxLength={300} placeholder="Örn. temizlik malzemesi" />}</Field>
       <div className="dj-field">
         <PaidFromPicker value={paidFrom} onChange={setPaidFrom} hasCash={!!ctx.cash} />
@@ -170,7 +215,7 @@ function DraftForm({ d, ctx, onDone, onDiscard }: { d: Draft; ctx: Ctx; onDone: 
       <div className="dj-sticky-footer">
         <div className="dj-form-actions">
         <Button type="button" onClick={discard}>Taslaktan vazgeç</Button>
-        <Button variant="primary" type="submit" busy={save.busy} disabled={!amount.trim() || !categoryId || (suspect > 0 && !checked) || description.trim().length < 2 || !paidFrom || (paidFrom === 'EMPLOYEE' && !employeeId)}>Masrafı gönder</Button>
+        <Button variant="primary" type="submit" busy={save.busy} disabled={!amount.trim() || !categoryId || splitBlocked || (suspect > 0 && !checked) || description.trim().length < 2 || !paidFrom || (paidFrom === 'EMPLOYEE' && !employeeId)}>Masrafı gönder</Button>
       </div>
       </div>
       {confirmEl}

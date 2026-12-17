@@ -288,7 +288,12 @@ export function suggestCategory(read: Pick<ReceiptRead, 'vendorName' | 'taxId' |
     const h = history.filter((x) => x.taxId === read.taxId.value && ids.has(x.categoryId)).sort((a, b) => b.count - a.count)[0];
     if (h) return { categoryId: h.categoryId, confidence: Math.min(90, 70 + h.count * 5), reason: `Bu firmanın onaylanmış ${h.count} masrafında kullanılan başlık` };
   }
-  const t = ` ${normText([text, read.vendorName.value ?? '', ...(read.lines.value ?? []).map((l) => l.name)].join(' '))} `;
+  return categoryFromWords([text, read.vendorName.value ?? '', ...(read.lines.value ?? []).map((l) => l.name)].join(' '), categories, 'Belgede');
+}
+
+/** Paket 09.7: serbest metindeki sözcüklerden mevcut başlıklardan biri (ürün satırı adı için de kullanılır) */
+export function categoryFromWords(text: string, categories: CategoryOption[], where = 'Satırda'): CategorySuggestion | null {
+  const t = ` ${normText(text)} `;
   let best: { cat: CategoryOption; hits: number; label: string } | null = null;
   for (const g of CATEGORY_HINTS) {
     const hits = g.words.filter((w) => t.includes(` ${w} `) || t.includes(` ${w}`)).length;
@@ -296,7 +301,7 @@ export function suggestCategory(read: Pick<ReceiptRead, 'vendorName' | 'taxId' |
     const cat = g.names.map((n) => categories.find((c) => ` ${normText(c.name)} `.includes(` ${n}`))).find(Boolean);
     if (cat && (!best || hits > best.hits)) best = { cat, hits, label: g.label };
   }
-  return best ? { categoryId: best.cat.id, confidence: Math.min(75, 40 + best.hits * 10), reason: `Belgede ${best.label} sözcükleri (${best.hits})` } : null;
+  return best ? { categoryId: best.cat.id, confidence: Math.min(75, 40 + best.hits * 10), reason: `${where} ${best.label} sözcükleri (${best.hits})` } : null;
 }
 
 export interface CounterpartyOption {

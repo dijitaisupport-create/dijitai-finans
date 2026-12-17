@@ -152,6 +152,27 @@ export function expenseAccrued(p: Dim & { date: string; amount: MoneyInput; kind
   };
 }
 
+/**
+ * Paket 09.7: çok kategorili masraf. Ödeme (kasa/banka) veya borç TEK satırdır; gider her başlık için ayrı satır.
+ * Böylece 500 + 300 + 450 TL'lik fiş kasadan bir kez 1.250 TL düşer, gider üç başlığa ayrı yansır.
+ */
+export function expenseSplit(p: Dim & { date: string; moneyAccount?: { key: string; kind: 'CASH' | 'BANK' } | null; parts: { category: string; amount: MoneyInput }[]; kind?: 'OPEX' | 'COGS' }): JournalDraft {
+  if (!p.parts.length) throw new Error('En az bir gider satırı gerekir');
+  const k = p.kind ?? 'OPEX';
+  const total = p.parts.reduce((s, x) => s.plus(pos(x.amount)), new Decimal(0));
+  const paid = !!p.moneyAccount;
+  return {
+    type: paid ? (k === 'COGS' ? 'COST' : 'EXPENSE') : k === 'COGS' ? 'COST_ACCRUAL' : 'EXPENSE_ACCRUAL',
+    date: p.date,
+    lines: [
+      ...p.parts.map((x) => ({ accountKey: k, kind: k, businessId: p.businessId, branchId: p.branchId, activityId: p.activityId, amount: pos(x.amount).toFixed(2), category: x.category })),
+      paid
+        ? { accountKey: p.moneyAccount!.key, kind: p.moneyAccount!.kind, businessId: p.businessId, branchId: p.branchId, amount: total.neg().toFixed(2) }
+        : { accountKey: 'PAYABLE', kind: 'PAYABLE', businessId: p.businessId, branchId: p.branchId, amount: total.neg().toFixed(2) },
+    ],
+  };
+}
+
 /** Borç ödemesi */
 export function payablePayment(p: Dim & { date: string; moneyAccount: { key: string; kind: 'CASH' | 'BANK' }; amount: MoneyInput }): JournalDraft {
   const a = pos(p.amount);
