@@ -1,0 +1,455 @@
+'use client';
+import { FormEvent, useMemo, useState } from 'react';
+import { api, ApiError } from '@/lib/api';
+import { useApi, useSubmit } from '@/lib/hooks';
+import { date } from '@/lib/format';
+import { Alert, Button, Card, Dialog, EmptyState, ErrorState, Field, Loading, Segmented, SelectOptions, StatusBadge, type Tone, useConfirm } from '@/components/ui';
+
+/** Paket 09.10–09.13: Vardiyam, şube yöneticisi özeti, ekip, haftalık vardiya ve gerçekleşen çalışma. Maaş bilgisi yok. */
+
+type Kind = 'WORK' | 'WEEKLY_OFF' | 'ANNUAL_LEAVE' | 'OTHER_LEAVE';
+interface ShiftRow { id: string; employeeId: string; employeeName: string; branchId: string; branchName: string; temporary: boolean; workDate: string; kind: Kind; kindLabel: string; startsAt: string | null; endsAt: string | null; breakMinutes: number; netMinutes: number | null; jobRoleId: string | null; jobRole: string | null; note: string | null; editable: boolean }
+interface Person { id: string; name: string; jobRole: string | null; jobRoleId: string | null; guest: boolean; homeBranch: string | null; targetMinutes: number | null; offDayPrefs: number[]; week: { minutes: number; days: number; leaveDays: number; target: number | null; overTarget: number | null } }
+interface Template { id: string; name: string; kind: Kind; kindLabel: string; startTime: string | null; endTime: string | null; breakMinutes: number; netMinutes: number | null }
+interface Program { branch: { id: string; name: string }; today: string; weekStart: string; dates: string[]; status: 'DRAFT' | 'PUBLISHED'; statusLabel: string; publishedAt: string | null; people: Person[]; shifts: ShiftRow[]; unplanned: string[]; templates: Template[]; jobRoles: { id: string; name: string }[]; branches: { id: string; name: string; own: boolean }[] }
+interface MySchedule { linked: boolean; today: string; employeeName?: string; shifts: Omit<ShiftRow, 'editable'>[]; unread: number }
+interface Summary { today: string; team: { headcount: number; planned: number; confirmed: number; unconfirmed: number; absent: number; onLeave: number; notPlanned: number }; weeks: { weekStart: string; status: string; label: string; shifts: number }[]; pending: { expenses: number; dayEnds: number; corrections: number }; missingDocs: number; dayEnd: { status: string; label: string } }
+interface DayRecords { date: string; today: string; rows: { shift: ShiftRow & { published: boolean }; record: WorkRec | null }[]; unplanned: { employeeId: string; employeeName: string; record: WorkRec | null }[]; team: { id: string; name: string }[] }
+interface WorkRec { id: string; status: 'STARTED' | 'WORKED' | 'ABSENT' | 'LEAVE'; statusLabel: string; actualStart: string | null; actualEnd: string | null; breakMinutes: number; note: string | null; confirmed: boolean; centerChecked: boolean; netMinutes: number | null; lateMinutes: number | null; earlyLeaveMinutes: number | null }
+export type StaffView = 'team' | 'schedule' | 'records';
+
+const DAY = ['Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt', 'Paz'];
+const DAY_LONG = ['Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi', 'Pazar'];
+const hm = (iso: string | null) => (iso ? iso.slice(11, 16) : '');
+const dur = (m: number | null | undefined) => (m == null ? '—' : `${Math.floor(m / 60)} sa${m % 60 ? ` ${m % 60} dk` : ''}`);
+const addDays = (d: string, n: number) => new Date(Date.parse(`${d}T12:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
+const dayMonth = (d: string) => `${d.slice(8, 10)}.${d.slice(5, 7)}`;
+const span = (s: { startsAt: string | null; endsAt: string | null }) => `${hm(s.startsAt)}–${hm(s.endsAt)}`;
+/** Sabah / ara / akşam grubu (mobil gün görünümü): başlangıç saatine göre */
+const bucket = (s: ShiftRow) => {
+  const h = Number(hm(s.startsAt).slice(0, 2));
+  return h < 11 ? 'Sabah' : h < 15 ? 'Ara' : 'Akşam';
+};
+
+// ------------------------------------------------------------------ Vardiyam (her personel)
+
+export function MyShiftCard() {
+  const r = useApi<MySchedule>('/sube/vardiyam');
+  const [all, setAll] = useState(false);
+  if (r.error) return null;
+  if (!r.data) return null;
+  const d = r.data;
+  if (!d.linked) return <Card title="Vardiyam"><p className="dj-small muted" style={{ margin: 0 }}>Hesabınız bir personel kartına bağlı değil. Vardiyanızı şube yöneticinize sorun; bağlantıyı merkez yapar.</p></Card>;
+  const upcoming = d.shifts.filter((s) => s.workDate >= d.today);
+  const todays = upcoming.filter((s) => s.workDate === d.today);
+  const next = upcoming.find((s) => s.workDate > d.today);
+  const line = (s: (typeof upcoming)[number]) => (s.kind === 'WORK' ? `${span(s)}${s.temporary ? ` · ${s.branchName}` : ''}${s.jobRole ? ` · ${s.jobRole}` : ''}` : s.kindLabel);
+  return (
+    <Card title="Vardiyam" actions={d.unread ? <StatusBadge tone="info">Program güncellendi</StatusBadge> : undefined}>
+      <div className="dj-myshift" id="vardiyam">
+        <p style={{ margin: 0 }}><strong>Bugün:</strong> {todays.length ? todays.map(line).join(' ve ') : 'Planlı vardiyanız yok'}</p>
+        {next ? <p className="dj-small muted" style={{ margin: 0 }}>Sonraki: {DAY_LONG[(new Date(`${next.workDate}T12:00:00Z`).getUTCDay() + 6) % 7]} {dayMonth(next.workDate)} · {line(next)}</p> : null}
+        {upcoming.length > 1 ? <button className="dj-linklike" onClick={() => setAll((x) => !x)} aria-expanded={all}>{all ? 'Listeyi gizle' : 'İki haftalık programı göster'}</button> : null}
+        {all ? (
+          <ul className="dj-branch-list">
+            {upcoming.map((s) => <li key={s.id}><span className="dj-sched-date">{DAY[(new Date(`${s.workDate}T12:00:00Z`).getUTCDay() + 6) % 7]} {dayMonth(s.workDate)}</span> {s.kind === 'WORK' ? line(s) : <StatusBadge tone="neutral">{s.kindLabel}</StatusBadge>}</li>)}
+          </ul>
+        ) : null}
+      </div>
+    </Card>
+  );
+}
+
+// ------------------------------------------------------------------ Şube yöneticisi özeti
+
+export function ManagerSummary({ onOpen, onDayEnd }: { onOpen: (v: StaffView) => void; onDayEnd?: () => void }) {
+  const r = useApi<Summary>('/sube/yonetici-ozet');
+  if (r.error) return <ErrorState error={r.error} onRetry={r.reload} />;
+  if (!r.data) return <Loading label="Şube özeti yükleniyor…" />;
+  const s = r.data;
+  const [thisWeek, nextWeek] = s.weeks;
+  const weekTone = (st: string): Tone => (st === 'PUBLISHED' ? 'good' : st === 'DRAFT' ? 'warning' : 'critical');
+  return (
+    <Card title="Şube yönetimi" subtitle="Bugünün ekibi, vardiya programı ve merkez kararı bekleyenler">
+      <ul className="dj-mgr-list">
+        <li>
+          <span><strong>Bugünün ekibi</strong><br /><span className="dj-small muted">{s.team.planned} planlı · {s.team.confirmed} işe başladı · {s.team.onLeave} izinli{s.team.notPlanned ? ` · ${s.team.notPlanned} planlanmadı` : ''}</span></span>
+          <span className="dj-mgr-act">{s.team.unconfirmed ? <StatusBadge tone="warning">{s.team.unconfirmed} teyit bekliyor</StatusBadge> : null}<Button size="sm" onClick={() => onOpen('records')}>Çalışmayı gir</Button></span>
+        </li>
+        <li>
+          <span><strong>Haftalık vardiya</strong><br /><span className="dj-small muted">Bu hafta: {thisWeek.label} · Gelecek hafta: {nextWeek.label}</span></span>
+          <span className="dj-mgr-act"><StatusBadge tone={weekTone(nextWeek.status)}>{nextWeek.status === 'PUBLISHED' ? 'Hazır' : 'Gelecek hafta eksik'}</StatusBadge><Button size="sm" onClick={() => onOpen('schedule')}>Programı aç</Button></span>
+        </li>
+        <li>
+          <span><strong>Personel durumları</strong><br /><span className="dj-small muted">{s.team.headcount} kişilik ekip, görev ve bugünkü durum</span></span>
+          <span className="dj-mgr-act"><Button size="sm" onClick={() => onOpen('team')}>Ekibim</Button></span>
+        </li>
+        <li>
+          <span><strong>Bekleyen işlemler</strong><br /><span className="dj-small muted">{s.pending.expenses} masraf · {s.pending.dayEnds} gün sonu merkezde{s.pending.corrections ? ` · ${s.pending.corrections} düzeltme istendi` : ''}</span></span>
+          {s.pending.corrections ? <StatusBadge tone="critical">Düzeltme var</StatusBadge> : null}
+        </li>
+        <li>
+          <span><strong>Eksik belgeler</strong><br /><span className="dj-small muted">Son 30 günde belgesi eklenmemiş masraf</span></span>
+          <StatusBadge tone={s.missingDocs ? 'warning' : 'good'}>{s.missingDocs ? `${s.missingDocs} masraf` : 'Eksik yok'}</StatusBadge>
+        </li>
+        <li>
+          <span><strong>Gün sonu kontrolü</strong><br /><span className="dj-small muted">Bugün: {s.dayEnd.label}</span></span>
+          {s.dayEnd.status === 'NONE' && onDayEnd ? <Button size="sm" onClick={onDayEnd}>Gün sonu gir</Button> : <StatusBadge tone={s.dayEnd.status === 'CORRECTION' ? 'critical' : s.dayEnd.status === 'NONE' ? 'neutral' : 'good'}>{s.dayEnd.label}</StatusBadge>}
+        </li>
+      </ul>
+    </Card>
+  );
+}
+
+// ------------------------------------------------------------------ Ekibim
+
+export function TeamView() {
+  const r = useApi<{ today: string; people: { id: string; name: string; jobRole: string | null; extraRoles: string[]; department: string | null; weeklyTargetMinutes: number | null; hasAccess: boolean; today: { kind: Kind; kindLabel: string; start: string | null; end: string | null; branch: string; status: string | null }[] }[] }>('/sube/ekip');
+  if (r.error) return <ErrorState error={r.error} onRetry={r.reload} />;
+  if (!r.data) return <Loading />;
+  return (
+    <Card title="Ekibim" subtitle={`Bugün ${date(r.data.today)}. Maaş ve özlük bilgileri burada yer almaz.`}>
+      {!r.data.people.length ? <EmptyState title="Şubede kayıtlı personel yok" reason="Personel kartlarını merkez açar. Kart açıldığında burada görünür." /> : (
+        <ul className="dj-draft-list">
+          {r.data.people.map((p) => (
+            <li key={p.id}>
+              <span><strong>{p.name}</strong>{p.jobRole ? ` · ${p.jobRole}` : ''}{p.extraRoles.length ? <span className="dj-small muted"> (+{p.extraRoles.join(', ')})</span> : null}<br />
+                <span className="dj-small muted">{p.today.length ? p.today.map((t) => (t.kind === 'WORK' ? `${t.start}–${t.end}${t.status ? ` · ${t.status}` : ''}` : t.kindLabel)).join(' / ') : 'Bugün planlanmadı'}{p.weeklyTargetMinutes ? ` · haftalık hedef ${dur(p.weeklyTargetMinutes)}` : ''}</span>
+              </span>
+              {p.today.some((t) => t.kind !== 'WORK') ? <StatusBadge tone="neutral">İzinli</StatusBadge> : p.today.length ? <StatusBadge tone={p.today.some((t) => t.status === 'İşe başladı' || t.status === 'Çalıştı') ? 'good' : 'warning'}>{p.today.find((t) => t.status)?.status ?? 'Teyit edilmedi'}</StatusBadge> : <StatusBadge tone="neutral">Planlanmadı</StatusBadge>}
+            </li>
+          ))}
+        </ul>
+      )}
+    </Card>
+  );
+}
+
+// ------------------------------------------------------------------ Haftalık vardiya
+
+interface AssignPreset { employeeIds: string[]; dates: string[] }
+
+export function ScheduleView() {
+  const [week, setWeek] = useState<string | null>(null);
+  const r = useApi<Program>(`/sube/program${week ? `?hafta=${week}` : ''}`);
+  const [day, setDay] = useState<number>(-1);
+  const [assign, setAssign] = useState<AssignPreset | null>(null);
+  const [edit, setEdit] = useState<ShiftRow | null>(null);
+  const [msg, setMsg] = useState<{ tone: Tone; title: string; text?: string } | null>(null);
+  const [confirmEl, confirm] = useConfirm();
+  const copy = useSubmit(async () => {
+    const x = await api<{ copied: number; skipped: { employeeId: string; date: string; reason: string }[] }>('/sube/program/kopyala', { method: 'POST', json: { weekStart: r.data!.weekStart } });
+    setMsg({ tone: x.copied ? 'good' : 'info', title: x.copied ? `Geçen haftadan ${x.copied} satır kopyalandı` : 'Kopyalanacak satır yok', text: x.skipped.length ? `${x.skipped.length} satır atlandı (o gün zaten vardiya var veya çakışıyor).` : undefined });
+    await r.reload();
+  });
+  const publish = useSubmit(async () => {
+    const x = await api<{ notified: number; republished: boolean }>('/sube/program/yayimla', { method: 'POST', json: { weekStart: r.data!.weekStart } });
+    setMsg({ tone: 'good', title: x.republished ? 'Program güncellenerek yeniden yayımlandı' : 'Program yayımlandı', text: x.notified ? `${x.notified} personele uygulama içinde bildirildi.` : 'Hesabı personel kartına bağlı kişi olmadığı için bildirim gönderilmedi.' });
+    await r.reload();
+  });
+  if (r.error && !r.data) return <ErrorState error={r.error} onRetry={r.reload} />;
+  if (!r.data) return <Loading label="Program yükleniyor…" />;
+  const p = r.data;
+  const todayIdx = p.dates.indexOf(p.today);
+  const curDay = day >= 0 ? day : Math.max(0, todayIdx);
+  const cell = (pid: string, d: string) => p.shifts.filter((s) => s.employeeId === pid && s.workDate === d);
+  const hasShifts = p.shifts.some((s) => s.editable);
+  const doPublish = async () => {
+    if (!(await confirm({ title: p.status === 'PUBLISHED' ? 'Değişiklikler yayımlansın mı?' : 'Program yayımlansın mı?', message: 'Personel kendi vardiyasını “Vardiyam” bölümünde görür; hesabı bağlı olanlara bildirim gider.', undo: 'Yayımladıktan sonra da değiştirip yeniden yayımlayabilirsiniz.', confirmLabel: 'Programı yayımla' }))) return;
+    await publish.run();
+  };
+  const unplannedOn = (d: string) => p.people.filter((x) => !x.guest && !cell(x.id, d).length);
+  const dayRows = (d: string) => p.shifts.filter((s) => s.workDate === d);
+  return (
+    <div className="stack">
+      <Card title={`Haftalık vardiya · ${p.branch.name}`} subtitle={`${date(p.dates[0])} – ${date(p.dates[6])}`} actions={<StatusBadge tone={p.status === 'PUBLISHED' ? 'good' : 'warning'}>{p.statusLabel}</StatusBadge>}>
+        <div className="dj-sched-bar dj-noprint">
+          <span className="row" style={{ gap: 6 }}>
+            <Button size="sm" onClick={() => { setWeek(addDays(p.weekStart, -7)); setDay(-1); }} aria-label="Önceki hafta">‹ Önceki</Button>
+            {p.weekStart !== p.dates[0] || todayIdx < 0 ? <Button size="sm" onClick={() => { setWeek(null); setDay(-1); }}>Bu hafta</Button> : null}
+            <Button size="sm" onClick={() => { setWeek(addDays(p.weekStart, 7)); setDay(-1); }} aria-label="Sonraki hafta">Sonraki ›</Button>
+          </span>
+          <span className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+            <Button size="sm" variant="primary" onClick={() => setAssign({ employeeIds: [], dates: [] })}>Vardiya ata</Button>
+            <Button size="sm" busy={copy.busy} onClick={() => copy.run()}>Geçen haftayı kopyala</Button>
+            <Button size="sm" busy={publish.busy} disabled={!hasShifts} onClick={doPublish}>{p.status === 'PUBLISHED' ? 'Yeniden yayımla' : 'Programı yayımla'}</Button>
+            <Button size="sm" variant="ghost" onClick={() => window.print()} disabled={!hasShifts}>Yazdır / PDF</Button>
+          </span>
+        </div>
+        {copy.error || publish.error ? <Alert tone="critical" title="İşlem yapılamadı">{(copy.error ?? publish.error)!.message}</Alert> : null}
+        {msg ? <Alert tone={msg.tone} title={msg.title} action={<button className="dj-linklike" onClick={() => setMsg(null)}>Kapat</button>}>{msg.text}</Alert> : null}
+        {!p.people.length ? <EmptyState title="Şubede personel kartı yok" reason="Vardiya için önce merkezin personel kartı açması gerekir." /> : (
+          <>
+            {/* Masaüstü ve yazdırma: kişiler × günler */}
+            <div className="dj-table-wrap dj-sched-grid">
+              <table className="dj-table dj-sched-table">
+                <thead><tr><th>Personel</th>{p.dates.map((d, i) => <th key={d} data-today={d === p.today || undefined}>{DAY[i]} {dayMonth(d)}</th>)}<th className="num">Toplam</th></tr></thead>
+                <tbody>
+                  {p.people.map((x) => (
+                    <tr key={x.id}>
+                      <th scope="row"><strong>{x.name}</strong><div className="dj-small muted">{x.guest ? `Geçici · ${x.homeBranch ?? 'başka şube'}` : (x.jobRole ?? 'Görev yok')}</div></th>
+                      {p.dates.map((d) => {
+                        const rows = cell(x.id, d);
+                        return (
+                          <td key={d} className="dj-sched-cell" data-today={d === p.today || undefined}>
+                            {rows.map((s) => <ShiftChip key={s.id} s={s} onClick={s.editable ? () => setEdit(s) : undefined} />)}
+                            {!x.guest ? <button className="dj-sched-add dj-noprint" onClick={() => setAssign({ employeeIds: [x.id], dates: [d] })} aria-label={`${x.name}, ${DAY_LONG[p.dates.indexOf(d)]} için vardiya ata`}>+</button> : null}
+                          </td>
+                        );
+                      })}
+                      <td className="num"><strong>{dur(x.week.minutes)}</strong>{x.week.target ? <div className="dj-small muted">hedef {dur(x.week.target)}{x.week.overTarget ? (x.week.overTarget > 0 ? ` · ${dur(x.week.overTarget)} fazla` : ` · ${dur(-x.week.overTarget)} eksik`) : ''}</div> : null}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            {/* Mobil: günler üstte, seçilen günün sabah / ara / akşam, izinli ve planlanmamış personeli */}
+            <div className="dj-sched-day dj-noprint">
+              <div className="dj-seg-scroll"><Segmented label="Gün" value={String(curDay)} onChange={(v) => setDay(Number(v))} options={p.dates.map((d, i) => ({ value: String(i), label: `${DAY[i]} ${d.slice(8, 10)}` }))} /></div>
+              {(['Sabah', 'Ara', 'Akşam'] as const).map((g) => {
+                const rows = dayRows(p.dates[curDay]).filter((s) => s.kind === 'WORK' && bucket(s) === g);
+                return (
+                  <section key={g} className="dj-sched-group" aria-label={g}>
+                    <h3>{g} <span className="muted">({rows.length})</span></h3>
+                    {rows.length ? <ul className="dj-draft-list">{rows.map((s) => <li key={s.id}><span><strong>{s.employeeName}</strong> · {span(s)}{s.temporary ? ` · ${s.branchName}` : ''}{(s.jobRole ?? p.people.find((x) => x.id === s.employeeId)?.jobRole) ? <span className="dj-small muted"> · {s.jobRole ?? p.people.find((x) => x.id === s.employeeId)?.jobRole}</span> : null}</span>{s.editable ? <Button size="sm" onClick={() => setEdit(s)}>Değiştir</Button> : <StatusBadge tone="info">Geçici</StatusBadge>}</li>)}</ul> : <p className="dj-small muted" style={{ margin: 0 }}>Kimse yok</p>}
+                  </section>
+                );
+              })}
+              <section className="dj-sched-group" aria-label="İzinli">
+                <h3>İzinli</h3>
+                {dayRows(p.dates[curDay]).filter((s) => s.kind !== 'WORK').map((s) => <p key={s.id} style={{ margin: 0 }}>{s.employeeName} <StatusBadge tone="neutral">{s.kindLabel}</StatusBadge> {s.editable ? <button className="dj-linklike" onClick={() => setEdit(s)}>Değiştir</button> : null}</p>)}
+                {!dayRows(p.dates[curDay]).some((s) => s.kind !== 'WORK') ? <p className="dj-small muted" style={{ margin: 0 }}>İzinli yok</p> : null}
+              </section>
+              <section className="dj-sched-group" aria-label="Planlanmadı">
+                <h3>Henüz planlanmadı</h3>
+                {unplannedOn(p.dates[curDay]).length ? (
+                  <>
+                    <p style={{ margin: 0 }}>{unplannedOn(p.dates[curDay]).map((x) => x.name).join(', ')}</p>
+                    <Button size="sm" variant="primary" onClick={() => setAssign({ employeeIds: unplannedOn(p.dates[curDay]).map((x) => x.id), dates: [p.dates[curDay]] })}>Bu güne vardiya ata</Button>
+                  </>
+                ) : <p className="dj-small muted" style={{ margin: 0 }}>Herkes planlandı</p>}
+              </section>
+            </div>
+          </>
+        )}
+      </Card>
+      <Dialog open={!!assign} onClose={() => setAssign(null)} title="Vardiya ata">
+        {assign ? <AssignForm p={p} preset={assign} onDone={async (t) => { setAssign(null); setMsg({ tone: 'good', title: t }); await r.reload(); }} /> : null}
+      </Dialog>
+      <Dialog open={!!edit} onClose={() => setEdit(null)} title={edit ? `${edit.employeeName} · ${DAY_LONG[p.dates.indexOf(edit.workDate)] ?? ''} ${dayMonth(edit.workDate)}` : ''}>
+        {edit ? <EditShift s={edit} p={p} onDone={async (t) => { setEdit(null); setMsg({ tone: 'good', title: t }); await r.reload(); }} /> : null}
+      </Dialog>
+      {confirmEl}
+    </div>
+  );
+}
+
+function ShiftChip({ s, onClick }: { s: ShiftRow; onClick?: () => void }) {
+  const text = s.kind === 'WORK' ? `${span(s)}` : s.kindLabel;
+  const sub = s.kind === 'WORK' ? [s.temporary ? s.branchName : null, s.jobRole].filter(Boolean).join(' · ') : '';
+  const body = <><span>{text}</span>{sub ? <span className="dj-small">{sub}</span> : null}</>;
+  return onClick ? <button className="dj-chip" data-kind={s.kind} data-temp={s.temporary || undefined} onClick={onClick} aria-label={`${s.employeeName} ${text}${sub ? ` ${sub}` : ''}, değiştir`}>{body}</button> : <span className="dj-chip" data-kind={s.kind} data-temp={s.temporary || undefined}>{body}</span>;
+}
+
+function AssignForm({ p, preset, onDone }: { p: Program; preset: AssignPreset; onDone: (title: string) => Promise<void> }) {
+  const own = p.people.filter((x) => !x.guest);
+  const [emps, setEmps] = useState<string[]>(preset.employeeIds);
+  const [days, setDays] = useState<string[]>(preset.dates);
+  const [tpl, setTpl] = useState<string>(p.templates.find((t) => t.kind === 'WORK')?.id ?? 'custom');
+  const [start, setStart] = useState('09:00');
+  const [end, setEnd] = useState('17:00');
+  const [brk, setBrk] = useState('');
+  const [role, setRole] = useState('');
+  const [where, setWhere] = useState('');
+  const [split, setSplit] = useState(false);
+  const [note, setNote] = useState('');
+  const [confirmEl, confirm] = useConfirm();
+  const t = p.templates.find((x) => x.id === tpl);
+  const isWork = tpl === 'custom' || t?.kind === 'WORK';
+  const toggle = (list: string[], set: (v: string[]) => void, v: string) => set(list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
+  const body = (replaceLeave?: boolean) => ({
+    weekStart: p.weekStart,
+    employeeIds: emps,
+    dates: [...days].sort(),
+    ...(tpl === 'custom' ? { start, end } : { templateId: tpl }),
+    ...(isWork && brk !== '' ? { breakMinutes: Number(brk) } : {}),
+    ...(isWork && role ? { jobRoleId: role } : {}),
+    ...(isWork && where ? { workBranchId: where } : {}),
+    ...(isWork && split ? { addSegment: true } : {}),
+    ...(note.trim() ? { note: note.trim() } : {}),
+    ...(replaceLeave ? { replaceLeave: true } : {}),
+  });
+  const s = useSubmit(async (e: FormEvent) => {
+    e.preventDefault();
+    try {
+      await api('/sube/program/ata', { method: 'POST', json: body() });
+    } catch (err) {
+      if (err instanceof ApiError && err.code === 'SHIFT_ON_LEAVE' && isWork && !split) {
+        if (!(await confirm({ title: 'İzinli güne vardiya', message: `${err.message} İzni kaldırıp vardiya verilsin mi?`, undo: 'Gerekirse vardiyayı kaldırıp izni yeniden girebilirsiniz.', confirmLabel: 'İzni kaldır, vardiya ver' }))) return;
+        await api('/sube/program/ata', { method: 'POST', json: body(true) });
+      } else throw err;
+    }
+    await onDone(`${emps.length} kişi × ${days.length} gün için ${t ? t.name.toLocaleLowerCase('tr-TR') : 'özel çalışma'} kaydedildi (taslak)`);
+  });
+  const ready = emps.length > 0 && days.length > 0 && (tpl !== 'custom' || (start && end));
+  return (
+    <form className="stack" onSubmit={s.run}>
+      <fieldset className="dj-checks">
+        <legend>Personel <span className="muted">({emps.length} seçili)</span></legend>
+        <label className="dj-check-inline"><input type="checkbox" checked={emps.length === own.length && own.length > 0} onChange={(e) => setEmps(e.target.checked ? own.map((x) => x.id) : [])} /> Tümü</label>
+        {own.map((x) => <label key={x.id} className="dj-check-inline"><input type="checkbox" checked={emps.includes(x.id)} onChange={() => toggle(emps, setEmps, x.id)} /> {x.name}</label>)}
+      </fieldset>
+      <fieldset className="dj-checks">
+        <legend>Günler</legend>
+        {p.dates.map((d, i) => <label key={d} className="dj-check-inline"><input type="checkbox" checked={days.includes(d)} onChange={() => toggle(days, setDays, d)} /> {DAY[i]} {dayMonth(d)}</label>)}
+      </fieldset>
+      <Field label="Vardiya">{(id) => (
+        <select id={id} value={tpl} onChange={(e) => setTpl(e.target.value)}>
+          {p.templates.map((x) => <option key={x.id} value={x.id}>{x.name}{x.startTime ? ` (${x.startTime}–${x.endTime})` : ''}</option>)}
+          <option value="custom">Özel saat</option>
+        </select>
+      )}</Field>
+      {tpl === 'custom' ? (
+        <div className="dj-form-row">
+          <Field label="Başlangıç" required>{(id) => <input id={id} type="time" value={start} onChange={(e) => setStart(e.target.value)} required />}</Field>
+          <Field label="Bitiş" required hint="Gece yarısını geçebilir (örn. 22.00–06.00)">{(id) => <input id={id} type="time" value={end} onChange={(e) => setEnd(e.target.value)} required />}</Field>
+        </div>
+      ) : null}
+      {isWork ? (
+        <details className="dj-more">
+          <summary>Mola, görev, şube ve bölünmüş vardiya</summary>
+          <div className="stack">
+            <Field label="Mola (dakika)" optional hint={t ? `Şablonda ${t.breakMinutes} dk` : undefined}>{(id) => <input id={id} inputMode="numeric" value={brk} onChange={(e) => setBrk(e.target.value.replace(/\D/g, '').slice(0, 3))} placeholder={t ? String(t.breakMinutes) : '0'} />}</Field>
+            <Field label="Vardiya görevi" optional hint="Personelin kartındaki görevden farklıysa">{(id) => <select id={id} value={role} onChange={(e) => setRole(e.target.value)}><SelectOptions items={p.jobRoles} placeholder="Kartındaki görev" /></select>}</Field>
+            <Field label="Çalışacağı şube" optional hint="Başka şube seçilirse geçici görevlendirme olur; işveren değişmez">{(id) => <select id={id} value={where} onChange={(e) => setWhere(e.target.value)}><SelectOptions items={p.branches.filter((b) => !b.own)} placeholder={`${p.branch.name} (kendi şubesi)`} /></select>}</Field>
+            <label className="dj-check-inline"><input type="checkbox" checked={split} onChange={(e) => setSplit(e.target.checked)} /> Bölünmüş vardiya: o günkü vardiyaya ikinci parça olarak ekle</label>
+          </div>
+        </details>
+      ) : null}
+      <Field label="Not" optional>{(id) => <input id={id} value={note} maxLength={200} onChange={(e) => setNote(e.target.value)} />}</Field>
+      {s.error ? <Alert tone="critical" title="Vardiya kaydedilemedi">{s.error.message}</Alert> : null}
+      <Button type="submit" variant="primary" busy={s.busy} disabled={!ready}>Vardiyayı kaydet</Button>
+      {confirmEl}
+    </form>
+  );
+}
+
+function EditShift({ s, p, onDone }: { s: ShiftRow; p: Program; onDone: (title: string) => Promise<void> }) {
+  const [start, setStart] = useState(hm(s.startsAt));
+  const [end, setEnd] = useState(hm(s.endsAt));
+  const [brk, setBrk] = useState(String(s.breakMinutes));
+  const [role, setRole] = useState(s.jobRoleId ?? '');
+  const [note, setNote] = useState(s.note ?? '');
+  const [confirmEl, confirm] = useConfirm();
+  const save = useSubmit(async (e: FormEvent) => {
+    e.preventDefault();
+    await api(`/sube/program/satir/${s.id}`, { method: 'PUT', json: s.kind === 'WORK' ? { start, end, breakMinutes: Number(brk || 0), jobRoleId: role || null, note: note.trim() || null } : { note: note.trim() || null } });
+    await onDone('Vardiya değiştirildi');
+  });
+  const del = useSubmit(async () => {
+    if (!(await confirm({ title: 'Satır kaldırılsın mı?', message: `${s.employeeName} için ${s.kind === 'WORK' ? span(s) : s.kindLabel.toLocaleLowerCase('tr-TR')} programdan kaldırılır.`, undo: 'Gerekirse yeniden atayabilirsiniz.', confirmLabel: 'Satırı kaldır' }))) return;
+    await api(`/sube/program/satir/${s.id}`, { method: 'DELETE' });
+    await onDone('Satır programdan kaldırıldı');
+  });
+  return (
+    <form className="stack" onSubmit={save.run}>
+      {s.temporary ? <Alert tone="info" title="Geçici görevlendirme">{s.branchName} şubesinde çalışacak. İşveren ve ana şube değişmez.</Alert> : null}
+      {s.kind === 'WORK' ? (
+        <>
+          <div className="dj-form-row">
+            <Field label="Başlangıç" required>{(id) => <input id={id} type="time" value={start} onChange={(e) => setStart(e.target.value)} required />}</Field>
+            <Field label="Bitiş" required>{(id) => <input id={id} type="time" value={end} onChange={(e) => setEnd(e.target.value)} required />}</Field>
+          </div>
+          <Field label="Mola (dakika)">{(id) => <input id={id} inputMode="numeric" value={brk} onChange={(e) => setBrk(e.target.value.replace(/\D/g, '').slice(0, 3))} />}</Field>
+          <Field label="Vardiya görevi" optional>{(id) => <select id={id} value={role} onChange={(e) => setRole(e.target.value)}><SelectOptions items={p.jobRoles} placeholder="Kartındaki görev" /></select>}</Field>
+        </>
+      ) : <p style={{ margin: 0 }}><StatusBadge tone="neutral">{s.kindLabel}</StatusBadge> İzni çalışmaya çevirmek için satırı kaldırıp vardiya atayın.</p>}
+      <Field label="Not" optional>{(id) => <input id={id} value={note} maxLength={200} onChange={(e) => setNote(e.target.value)} />}</Field>
+      {save.error || del.error ? <Alert tone="critical" title="Kaydedilemedi">{(save.error ?? del.error)!.message}</Alert> : null}
+      <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+        <Button type="submit" variant="primary" busy={save.busy}>Değişikliği kaydet</Button>
+        <Button type="button" variant="ghost" busy={del.busy} onClick={() => del.run()}>Satırı kaldır</Button>
+      </div>
+      {confirmEl}
+    </form>
+  );
+}
+
+// ------------------------------------------------------------------ Gerçekleşen çalışma
+
+export function RecordsView() {
+  const [day, setDay] = useState<string | null>(null);
+  const r = useApi<DayRecords>(`/sube/calisma${day ? `?tarih=${day}` : ''}`);
+  const [open, setOpen] = useState<{ shift: ShiftRow | null; employeeId?: string; record: WorkRec | null } | null>(null);
+  const [msg, setMsg] = useState<string | null>(null);
+  if (r.error && !r.data) return <ErrorState error={r.error} onRetry={r.reload} />;
+  if (!r.data) return <Loading />;
+  const d = r.data;
+  const work = d.rows.filter((x) => x.shift.kind === 'WORK');
+  const leave = d.rows.filter((x) => x.shift.kind !== 'WORK');
+  return (
+    <Card title="Gerçekleşen çalışma" subtitle="Vardiya saatinin başlaması çalışıldığı anlamına gelmez. Kim geldi, kaçta başladı ve bitirdi buradan teyit edilir. Kasa vardiyası çalışma kaydı sayılmaz; maaşa otomatik yansımaz.">
+      <div className="dj-sched-bar">
+        <span className="row" style={{ gap: 6 }}>
+          <Button size="sm" onClick={() => setDay(addDays(d.date, -1))}>‹ Önceki gün</Button>
+          {d.date !== d.today ? <Button size="sm" onClick={() => setDay(addDays(d.date, 1))}>Sonraki gün ›</Button> : null}
+        </span>
+        <strong>{date(d.date)}{d.date === d.today ? ' · bugün' : ''}</strong>
+      </div>
+      {msg ? <Alert tone="good" title={msg} action={<button className="dj-linklike" onClick={() => setMsg(null)}>Kapat</button>} /> : null}
+      {!work.length && !d.unplanned.length ? <EmptyState title="Bu gün için planlı çalışma yok" reason="Önce haftalık vardiyayı hazırlayın. Plansız gelen olduysa aşağıdan ekleyin." /> : (
+        <ul className="dj-draft-list">
+          {work.map((x) => (
+            <li key={x.shift.id}>
+              <span><strong>{x.shift.employeeName}</strong> · plan {span(x.shift)}{x.shift.temporary ? ` · ${x.shift.branchName}` : ''}<br />
+                <span className="dj-small muted">{x.record ? `${x.record.statusLabel}${x.record.actualStart ? ` ${hm(x.record.actualStart)}` : ''}${x.record.actualEnd ? `–${hm(x.record.actualEnd)}` : ''}${x.record.lateMinutes ? ` · ${x.record.lateMinutes} dk geç` : ''}${x.record.earlyLeaveMinutes ? ` · ${x.record.earlyLeaveMinutes} dk erken çıkış` : ''}${x.record.netMinutes != null ? ` · net ${dur(x.record.netMinutes)}` : ''}` : 'Henüz teyit edilmedi'}{x.record?.centerChecked ? ' · merkez kontrol etti' : ''}</span>
+              </span>
+              <span className="row" style={{ gap: 6 }}>
+                <StatusBadge tone={!x.record ? 'warning' : x.record.status === 'ABSENT' ? 'critical' : 'good'}>{x.record?.statusLabel ?? 'Teyit edilmedi'}</StatusBadge>
+                {!x.record?.centerChecked ? <Button size="sm" onClick={() => setOpen({ shift: x.shift, record: x.record })}>{x.record ? 'Düzelt' : 'Gir'}</Button> : null}
+              </span>
+            </li>
+          ))}
+          {d.unplanned.map((x) => <li key={x.employeeId}><span><strong>{x.employeeName}</strong> · plansız<br /><span className="dj-small muted">{x.record?.statusLabel}</span></span></li>)}
+        </ul>
+      )}
+      {leave.length ? <p className="dj-small muted" style={{ margin: 0 }}>İzinli: {leave.map((x) => `${x.shift.employeeName} (${x.shift.kindLabel.toLocaleLowerCase('tr-TR')})`).join(', ')}</p> : null}
+      <Button size="sm" onClick={() => setOpen({ shift: null, record: null })}>Plansız çalışma ekle</Button>
+      <Dialog open={!!open} onClose={() => setOpen(null)} title={open?.shift ? `${open.shift.employeeName} · ${span(open.shift)}` : 'Plansız çalışma'}>
+        {open ? <RecordForm date={d.date} shift={open.shift} record={open.record} team={d.team} onDone={async (t) => { setOpen(null); setMsg(t); await r.reload(); }} /> : null}
+      </Dialog>
+    </Card>
+  );
+}
+
+function RecordForm({ date: day, shift, record, team, onDone }: { date: string; shift: ShiftRow | null; record: WorkRec | null; team: { id: string; name: string }[]; onDone: (t: string) => Promise<void> }) {
+  const [status, setStatus] = useState<WorkRec['status']>(record?.status ?? 'WORKED');
+  const [emp, setEmp] = useState('');
+  const [start, setStart] = useState(hm(record?.actualStart ?? shift?.startsAt ?? null));
+  const [end, setEnd] = useState(hm(record?.actualEnd ?? shift?.endsAt ?? null));
+  const [brk, setBrk] = useState(String(record?.breakMinutes ?? shift?.breakMinutes ?? 0));
+  const [note, setNote] = useState(record?.note ?? '');
+  const timed = status === 'STARTED' || status === 'WORKED';
+  const s = useSubmit(async (e: FormEvent) => {
+    e.preventDefault();
+    await api('/sube/calisma', { method: 'POST', json: { ...(shift ? { shiftId: shift.id } : { employeeId: emp, date: day }), status, ...(timed ? { start, ...(status === 'WORKED' ? { end } : {}), breakMinutes: Number(brk || 0) } : {}), note: note.trim() || null } });
+    await onDone('Çalışma kaydedildi ve teyit edildi');
+  });
+  const opts = useMemo(() => [{ value: 'STARTED', label: 'İşe başladı' }, { value: 'WORKED', label: 'Çalıştı' }, { value: 'ABSENT', label: 'Gelmedi' }, { value: 'LEAVE', label: 'İzinli' }] as { value: WorkRec['status']; label: string }[], []);
+  return (
+    <form className="stack" onSubmit={s.run}>
+      {!shift ? <Field label="Personel" required>{(id) => <select id={id} value={emp} onChange={(e) => setEmp(e.target.value)} required><SelectOptions items={team} placeholder="Seçin" /></select>}</Field> : null}
+      <div className="dj-seg-scroll"><Segmented label="Durum" value={status} onChange={setStatus} options={opts} /></div>
+      {timed ? (
+        <div className="dj-form-row">
+          <Field label="Gerçek başlangıç" required>{(id) => <input id={id} type="time" value={start} onChange={(e) => setStart(e.target.value)} required />}</Field>
+          {status === 'WORKED' ? <Field label="Gerçek bitiş" required>{(id) => <input id={id} type="time" value={end} onChange={(e) => setEnd(e.target.value)} required />}</Field> : null}
+          <Field label="Mola (dk)">{(id) => <input id={id} inputMode="numeric" value={brk} onChange={(e) => setBrk(e.target.value.replace(/\D/g, '').slice(0, 3))} />}</Field>
+        </div>
+      ) : null}
+      <Field label="Açıklama" optional>{(id) => <input id={id} value={note} maxLength={200} onChange={(e) => setNote(e.target.value)} />}</Field>
+      {s.error ? <Alert tone="critical" title="Kaydedilemedi">{s.error.message}</Alert> : null}
+      <Button type="submit" variant="primary" busy={s.busy} disabled={!shift && !emp}>Çalışmayı kaydet</Button>
+    </form>
+  );
+}

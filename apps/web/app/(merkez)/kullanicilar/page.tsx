@@ -7,7 +7,7 @@ import { Alert, Button, Card, Dialog, EmptyState, ErrorState, Field, Loading, Pa
 import { bizName, branchName, useMeta } from '@/components/shell/meta';
 
 type Role = 'CENTER_ADMIN' | 'FINANCE_STAFF' | 'OWNER' | 'BRANCH_STAFF';
-type Perm = 'approve' | 'payroll' | 'import' | 'period_close' | 'manage_users' | 'documents' | 'informal_cash' | 'partners';
+type Perm = 'approve' | 'payroll' | 'import' | 'period_close' | 'manage_users' | 'documents' | 'informal_cash' | 'partners' | 'branch_manager';
 interface User { id: string; name: string; email: string; role: Role; status: 'ACTIVE' | 'DISABLED'; permissions: Perm[]; scopes: { businessId: string | null; branchId: string | null }[] }
 
 const PERMS: { id: Perm; label: string; hint: string }[] = [
@@ -72,7 +72,7 @@ export default function UsersPage() {
                       <td><strong>{u.name}</strong>{self ? <span className="muted"> (siz)</span> : null} {u.status === 'DISABLED' ? <StatusBadge tone="neutral">Kapalı</StatusBadge> : null}<div className="muted" style={{ fontSize: 12, overflowWrap: 'anywhere' }}>{u.email}</div></td>
                       <td>{ROLE_LABEL[u.role]}</td>
                       <td style={{ maxWidth: 260 }}>{!u.scopes.length && u.role !== 'CENTER_ADMIN' ? <StatusBadge tone="warning">Kapsam yok, hesap kapalı</StatusBadge> : scopeText(u)}</td>
-                      <td>{u.role === 'OWNER' ? <span className="muted">Yalnız özet</span> : u.role === 'BRANCH_STAFF' ? <span className="muted">Yalnız şube paneli</span> : u.role === 'CENTER_ADMIN' ? 'Tüm izinler' : ['İçe aktarma', ...u.permissions.filter((p) => p !== 'import' && PERM_LABEL[p]).map((p) => PERM_LABEL[p])].join(', ')}</td>
+                      <td>{u.role === 'OWNER' ? <span className="muted">Yalnız özet</span> : u.role === 'BRANCH_STAFF' ? <span className="muted">{u.permissions.includes('branch_manager') ? 'Şube paneli · Şube yöneticisi' : 'Yalnız şube paneli'}</span> : u.role === 'CENTER_ADMIN' ? 'Tüm izinler' : ['İçe aktarma', ...u.permissions.filter((p) => p !== 'import' && PERM_LABEL[p]).map((p) => PERM_LABEL[p])].join(', ')}</td>
                       <td><div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
                         <Button size="sm" onClick={() => setEditing(u)}>Düzenle</Button>
                         <Button size="sm" variant="ghost" onClick={() => setResetting(u)}>Parola belirle</Button>
@@ -113,7 +113,7 @@ function UserForm({ user, self, onDone }: { user: User | null; self: boolean; on
   const staff = role === 'BRANCH_STAFF';
   const save = useSubmit(async () => {
     const scopes = staff ? branches.map((branchId) => ({ branchId })) : [...biz.map((businessId) => ({ businessId })), ...branchScopes.map((s) => ({ branchId: s.branchId! }))];
-    const permissions = role === 'FINANCE_STAFF' ? perms.filter((p) => p !== 'manage_users') : [];
+    const permissions = role === 'FINANCE_STAFF' ? perms.filter((p) => p !== 'manage_users' && p !== 'branch_manager') : staff ? perms.filter((p) => p === 'branch_manager') : [];
     if (user) await api(`/kullanicilar/${user.id}`, { method: 'PUT', json: { name, ...(user.role !== 'OWNER' && role !== user.role ? { role } : {}), permissions, scopes } });
     else await api('/kullanicilar', { method: 'POST', json: { name, email, password, role, permissions, scopes } });
     await onDone();
@@ -126,7 +126,7 @@ function UserForm({ user, self, onDone }: { user: User | null; self: boolean; on
       <Field label="Ad soyad">{(id) => <input id={id} value={name} onChange={(e) => setName(e.target.value)} required minLength={2} maxLength={80} />}</Field>
       {!user ? <Field label="E-posta" hint="Giriş adı olarak kullanılır">{(id) => <input id={id} type="email" value={email} onChange={(e) => setEmail(e.target.value)} required autoComplete="off" />}</Field> : null}
       <Field label="Rol" hint={user?.role === 'OWNER' ? 'Patron hesabının rolü değiştirilemez' : user?.role === 'BRANCH_STAFF' ? 'Şube personelinin rolü değiştirilemez; gerekirse yeni hesap açın' : undefined}>{(id) => (
-        <select id={id} value={role} disabled={user?.role === 'OWNER' || user?.role === 'BRANCH_STAFF' || self} onChange={(e) => { const r = e.target.value as Role; setRole(r); if (r === 'OWNER' || r === 'BRANCH_STAFF') setPerms([]); }}>
+        <select id={id} value={role} disabled={user?.role === 'OWNER' || user?.role === 'BRANCH_STAFF' || self} onChange={(e) => { const r = e.target.value as Role; setRole(r); setPerms([]); }}>
           <option value="FINANCE_STAFF">Finans çalışanı</option>
           <option value="CENTER_ADMIN">Merkez yöneticisi</option>
           {!user || user.role === 'OWNER' ? <option value="OWNER">Patron (yalnız özet)</option> : null}
@@ -141,6 +141,10 @@ function UserForm({ user, self, onDone }: { user: User | null; self: boolean; on
           <div className="row" style={{ gap: 12, flexWrap: 'wrap' }}>
             {meta.branches.map((b) => <label key={b.id} style={{ display: 'flex', gap: 6, alignItems: 'center', minHeight: 44 }}><input type="checkbox" checked={branches.includes(b.id)} onChange={() => toggleBranch(b.id)} /> {b.name}</label>)}
           </div>
+          <label style={{ display: 'flex', gap: 8, alignItems: 'flex-start', minHeight: 44, marginTop: 8 }}>
+            <input type="checkbox" checked={perms.includes('branch_manager')} onChange={() => togglePerm('branch_manager')} />
+            <span><strong>Şube yöneticisi</strong> <span className="muted" style={{ fontSize: 13 }}>· Kendi şubesinin ekibini görür, haftalık vardiyayı hazırlar ve yayımlar, gerçekleşen çalışmayı girer. Maaşları, başka şubeleri ve merkez onayını göremez; kendi masrafını kesinleştiremez.</span></span>
+          </label>
         </fieldset>
       ) : (
       <fieldset style={{ gridColumn: '1 / -1', border: 0, padding: 0, margin: 0 }}>

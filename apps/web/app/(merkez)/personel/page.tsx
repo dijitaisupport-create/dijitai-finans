@@ -7,11 +7,13 @@ import { date, monthName, tl } from '@/lib/format';
 import { Alert, Button, Card, Dialog, EmptyState, ErrorState, Field, Loading, Money, MoneyInput, normalizeAmount, PageHeader, ProcedureNote, SearchSelect, Segmented, SelectOptions, StatusBadge } from '@/components/ui';
 import { PayHistory, SgkSection, CashHandoverSection } from './payroll-sections';
 import { bizName, branchName, useMeta } from '@/components/shell/meta';
+import { WorkCardForm, type RolesData } from './work-card';
 
 interface Employee {
   id: string; businessId: string; branchId: string | null; fullName: string; title: string; active: boolean; startDate: string | null; endDate: string | null; note: string | null;
   monthlySalary?: string; officialSalary?: string | null; cashSalary?: string | null; sgkMonthly?: string | null; paidSplit?: { official: string; cash: string; other: string } | null;
   paidThisMonth?: string | null; lastPayment?: { date: string; amount: string } | null; advanceBalance?: string;
+  jobRoleId?: string | null; department?: string | null; hasAccess?: boolean;
   grossSalary?: string | null; bonusMonthly?: string | null; mealAllowance?: string | null; transportAllowance?: string | null; sgkEmployee?: string | null; payChannel?: 'BANK' | 'CASH' | 'MIXED' | null; employerCost?: string;
 }
 interface BranchRow { businessId: string; branchId: string | null; headcount: number; revenue: string; revenuePerEmployee: string | null; gross?: string; grossMissing?: number; bonus?: string; meal?: string; transport?: string; advance?: string; sgkEmployee?: string; costToRevenuePct?: string | null; monthlyPayroll?: string; official?: string; cash?: string; unsplit?: string; splitMissing?: number; sgk?: string; sgkMissing?: number; totalCost?: string; paidThisMonth?: string; unpaid?: number }
@@ -36,6 +38,10 @@ export default function EmployeesPage() {
   const [paying, setPaying] = useState<Employee | null>(null);
   const [advancing, setAdvancing] = useState<{ e: Employee; mode: 'ADVANCE' | 'REPAY' } | null>(null);
   const [history, setHistory] = useState<Employee | null>(null);
+  const [workCard, setWorkCard] = useState<Employee | null>(null);
+  const roles = useApi<RolesData>('/personel/gorevler');
+  const canEditCard = meta.role === 'CENTER_ADMIN' || meta.permissions.includes('payroll');
+  const roleName = (rid?: string | null) => roles.data?.items.find((r) => r.id === rid)?.name;
   const [section, setSection] = useState<'list' | 'cost' | 'sgk' | 'cash'>('list');
   const payroll = list.data?.canSeePayroll ?? meta.permissions.includes('payroll');
   const m = list.data?.month ?? month;
@@ -137,18 +143,19 @@ export default function EmployeesPage() {
                   <tbody>
                     {shown.map((e) => (
                       <tr key={e.id}>
-                        <td><strong>{e.fullName}</strong> {!e.active ? <StatusBadge tone="neutral">Ayrıldı{e.endDate ? ` · ${date(e.endDate)}` : ''}</StatusBadge> : null}<div className="muted" style={{ fontSize: 12 }}>{e.title}</div></td>
+                        <td><strong>{e.fullName}</strong> {!e.active ? <StatusBadge tone="neutral">Ayrıldı{e.endDate ? ` · ${date(e.endDate)}` : ''}</StatusBadge> : null}<div className="muted" style={{ fontSize: 12 }}>{[roleName(e.jobRoleId) ?? e.title, e.department].filter(Boolean).join(' · ')}{e.hasAccess ? ' · sistem erişimi var' : ''}</div></td>
                         <td>{bizName(meta, e.businessId)}<div className="muted" style={{ fontSize: 12 }}>{e.branchId ? branchName(meta, e.branchId) : 'Merkez / şubesiz'}</div></td>
                         <td>{e.startDate ? date(e.startDate) : <span className="muted">—</span>}</td>
                         {payroll ? <>
                           <td className="num"><Money value={e.monthlySalary ?? '0'} />{e.officialSalary ? <div className="muted" style={{ fontSize: 12 }}>resmi {tl(e.officialSalary)} · elden {tl(e.cashSalary ?? '0')}</div> : null}{e.sgkMonthly ? <div className="muted" style={{ fontSize: 12 }}>SGK {tl(e.sgkMonthly)}</div> : null}{Number(e.advanceBalance ?? 0) > 0 ? <div className="muted" style={{ fontSize: 12 }}>Açık avans <Money value={e.advanceBalance!} /></div> : null}</td>
                           <td>{e.paidThisMonth ? <><StatusBadge tone="good">Ödendi · {tl(e.paidThisMonth)}</StatusBadge>{e.paidSplit && Number(e.paidSplit.cash) > 0 ? <div className="muted" style={{ fontSize: 12 }}>resmi {tl(e.paidSplit.official)} · elden {tl(e.paidSplit.cash)}</div> : null}</> : e.active ? <StatusBadge tone="warning">Ödenmedi</StatusBadge> : <span className="muted">—</span>}{e.lastPayment ? <div className="muted" style={{ fontSize: 12 }}>Son ödeme {date(e.lastPayment.date)}</div> : null}</td>
                         </> : null}
-                        <td>{payroll ? <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+                        <td>{!payroll ? <Button size="sm" onClick={() => setWorkCard(e)}>Görev ve vardiya kartı</Button> : null}{payroll ? <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
                           {e.active && !e.paidThisMonth ? <Button size="sm" variant="primary" onClick={() => setPaying(e)}>Maaşı kaydet</Button> : null}
                           {e.active ? <Button size="sm" onClick={() => setAdvancing({ e, mode: 'ADVANCE' })}>Avans ver</Button> : null}
                           {Number(e.advanceBalance ?? 0) > 0 ? <Button size="sm" onClick={() => setAdvancing({ e, mode: 'REPAY' })}>Avans iadesi</Button> : null}
                           <Button size="sm" onClick={() => setEditing(e)}>Kartı düzenle</Button>
+                          <Button size="sm" onClick={() => setWorkCard(e)}>Görev ve vardiya kartı</Button>
                           <Button size="sm" variant="ghost" onClick={() => setHistory(e)}>Maaş geçmişi</Button>
                         </div> : null}</td>
                       </tr>
@@ -166,6 +173,9 @@ export default function EmployeesPage() {
       </Dialog>
       <Dialog open={!!advancing} onClose={() => setAdvancing(null)} title={advancing ? `${advancing.mode === 'ADVANCE' ? 'Avans' : 'Avans iadesi'} · ${advancing.e.fullName}` : ''}>
         {advancing ? <AdvanceForm e={advancing.e} mode={advancing.mode} onDone={async () => { setAdvancing(null); await list.reload(); }} /> : null}
+      </Dialog>
+      <Dialog open={!!workCard} onClose={() => setWorkCard(null)} title={workCard ? `Görev ve vardiya kartı · ${workCard.fullName}` : ''}>
+        {workCard && roles.data && list.data ? <WorkCardForm id={workCard.id} roles={roles.data} people={list.data.items.filter((x) => x.active).map((x) => ({ id: x.id, name: x.fullName }))} canEdit={canEditCard} onDone={async () => { setWorkCard(null); await list.reload(); }} /> : null}
       </Dialog>
       <Dialog open={!!history} onClose={() => setHistory(null)} title={history ? `Maaş geçmişi · ${history.fullName}` : ''}>
         {history ? <PayHistory employeeId={history.id} /> : null}

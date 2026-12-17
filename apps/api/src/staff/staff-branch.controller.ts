@@ -2,7 +2,7 @@ import { Body, Controller, Delete, ForbiddenException, Get, HttpCode, Inject, Pa
 import { z } from 'zod';
 import * as core from '@dijitai-finans/core';
 import { PrismaService, Tx } from '../common/prisma.service';
-import { isoDate, uuid } from '../common/validate';
+import { dateOf, isoDate, uuid } from '../common/validate';
 import { Auth, Roles } from '../auth/decorators';
 import { AuthContext, isBranchManager } from '../auth/context';
 import { AppConfig, CONFIG } from '../config';
@@ -202,6 +202,51 @@ export class StaffBranchController {
     return this.db.tx(ctx, async (tx) => {
       const b = await this.mgr(tx, ctx);
       return this.staff.saveRecord(tx, ctx, b.branchId, d);
+    });
+  }
+
+  /**
+   * Şube yöneticisi ana ekran özeti (09.13): bugünün ekibi, bu ve gelecek haftanın programı, merkez kararı bekleyen
+   * gönderiler, belgesi eksik masraflar ve bugünün gün sonu. Tutar, maaş ve başka şube verisi yok; yalnız sayılar.
+   */
+  @Get('yonetici-ozet')
+  managerSummary(@Auth() ctx: AuthContext) {
+    return this.db.tx(ctx, async (tx) => {
+      const b = await this.mgr(tx, ctx);
+      const day = await this.staff.dayRecords(tx, b.branchId, b.today);
+      const team = await this.staff.team(tx, b.branchId, b.today);
+      const working = day.rows.filter((r) => r.shift.kind === 'WORK');
+      const ids = new Set(day.rows.map((r) => r.shift.employeeId));
+      const weekInfo = async (ws: string) => {
+        const w = await this.staff.week(tx, ctx.tenantId, b.branchId, ws, false);
+        const n = w ? await tx.workShift.count({ where: { weekId: w.id } }) : 0;
+        return { weekStart: ws, status: !w || !n ? 'NONE' : w.status, label: !w || !n ? 'Hazırlanmadı' : w.status === 'PUBLISHED' ? 'Yayımlandı' : 'Taslak', shifts: n };
+      };
+      const ws = core.weekStartOf(b.today);
+      const since = dateOf(core.addDaysIso(b.today, -30));
+      const recent = await tx.branchExpense.findMany({ where: { branchId: b.branchId, date: { gte: since }, status: { in: ['PENDING', 'APPROVED'] }, amount: { gt: b.setting.documentRequiredAbove } }, select: { id: true } });
+      const withDoc = new Set((await tx.document.findMany({ where: { branchExpenseId: { in: recent.map((r) => r.id) }, removedAt: null }, select: { branchExpenseId: true } })).map((d) => d.branchExpenseId));
+      const dayEnd = await tx.dayEndReport.findFirst({ where: { branchId: b.branchId, businessDate: dateOf(b.today) }, select: { status: true } });
+      return {
+        today: b.today,
+        team: {
+          headcount: team.length,
+          planned: new Set(working.map((r) => r.shift.employeeId)).size,
+          confirmed: working.filter((r) => r.record && (r.record.status === 'STARTED' || r.record.status === 'WORKED')).length,
+          unconfirmed: working.filter((r) => !r.record).length,
+          absent: working.filter((r) => r.record?.status === 'ABSENT').length,
+          onLeave: day.rows.filter((r) => r.shift.kind !== 'WORK').length,
+          notPlanned: team.filter((e) => !ids.has(e.id)).length,
+        },
+        weeks: [await weekInfo(ws), await weekInfo(core.addDaysIso(ws, 7))],
+        pending: {
+          expenses: await tx.branchExpense.count({ where: { branchId: b.branchId, status: 'PENDING' } }),
+          dayEnds: await tx.dayEndReport.count({ where: { branchId: b.branchId, status: { in: ['SUBMITTED', 'CORRECTION'] } } }),
+          corrections: await tx.dayEndReport.count({ where: { branchId: b.branchId, status: 'CORRECTION' } }),
+        },
+        missingDocs: recent.filter((r) => !withDoc.has(r.id)).length,
+        dayEnd: dayEnd ? { status: dayEnd.status, label: dayEnd.status === 'DONE' ? 'Merkez kontrol etti' : dayEnd.status === 'CORRECTION' ? 'Düzeltme istendi' : 'Gönderildi, merkezde' } : { status: 'NONE', label: 'Henüz gönderilmedi' },
+      };
     });
   }
 }

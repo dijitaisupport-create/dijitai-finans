@@ -69,7 +69,12 @@ const NAV: { group: string; collapsible?: boolean; items: NavItem[] }[] = [
       { href: '/mal-kabul', label: 'Mal kabulü' },
     ] },
     { href: '/kiralar', label: 'Kiralar' },
-    { href: '/personel', label: 'Personel ve maaş' },
+    { href: '/personel', label: 'Personel ve maaş', tabs: [
+      { href: '/personel', label: 'Personel ve maaş' },
+      { href: '/personel/kim-nerede', label: 'Kim Nerede' },
+      { href: '/personel/puantaj', label: 'Puantaj' },
+      { href: '/personel/gorevler', label: 'Görev tanımları' },
+    ] },
   ] },
   { group: 'Kontrol', items: [
     { href: '/gun-sonu', label: 'Gün sonu' },

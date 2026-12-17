@@ -212,6 +212,11 @@ describe('Paket 09 personel ve vardiya', () => {
     expect(ok(await y.post('/api/personel/puantaj/kontrol').send({ from: THIS, to: day(THIS, 6), branchId: b1.id }), 200).checked).toBe(2);
     // Merkez kontrol ettikten sonra şube değiştiremez
     expect((await m1.post('/api/sube/calisma').send({ shiftId: sh.id, status: 'WORKED', start: '08:00', end: '20:00' })).body.code).toBe('RECORD_CHECKED');
+    // Yönetici ana ekran özeti: yalnız sayılar, tutar ve maaş yok
+    const sum = ok(await m1.get('/api/sube/yonetici-ozet'), 200);
+    expect(sum.team.absent).toBe(1);
+    expect(sum.weeks[0].status).toBe('DRAFT');
+    expect(JSON.stringify(sum)).not.toMatch(SALARY_KEYS);
     // Kasa/muhasebe kayıtları ve kasa vardiyaları değişmedi; bordro hareketi yok
     expect(await t.db.journalLine.count({ where: { tenantId: t.tenantId } })).toBe(cashBefore);
     expect(await t.db.shift.count({ where: { tenantId: t.tenantId } })).toBe(shiftsBefore);

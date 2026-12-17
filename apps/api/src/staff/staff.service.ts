@@ -517,6 +517,8 @@ export class StaffService {
       const openNow = !!at && !!hours && !hours.closed && !!hours.opensAt && !!hours.closesAt && hours.opensAt <= f.time! && (hours.closesAt <= hours.opensAt || f.time! < hours.closesAt);
       const nowCount = here.filter((p) => p.status === 'PLANNED_NOW').length;
       const ws2 = weekStatus.get(b.id) ?? null;
+      // Personeli ve planlı çalışanı olmayan şube listede kalabalık yapmaz (şube filtrelenmişse gösterilir)
+      if (!home.length && !here.length && !f.branchId) continue;
       byBranch.push({
         branchId: b.id,
         branch: b.name,

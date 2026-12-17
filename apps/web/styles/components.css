@@ -556,3 +556,39 @@ button.dj-info-drill:focus-visible { outline: 2px solid var(--dj-focus, var(--dj
 .dj-line-list li { display: grid; gap: var(--dj-space-1); padding-bottom: var(--dj-space-2); border-bottom: 1px solid var(--dj-border); }
 .dj-line-head { display: flex; justify-content: space-between; gap: var(--dj-space-2); align-items: baseline; }
 .dj-line-head strong { font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+
+/* Paket 09.10–09.13: vardiya, ekip ve şube yöneticisi */
+.dj-branch-wide { max-width: 1240px; }
+.dj-form-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: var(--dj-space-3); }
+.dj-more > summary { cursor: pointer; min-height: var(--dj-touch); display: flex; align-items: center; color: var(--dj-link); font-weight: var(--dj-weight-medium); }
+.dj-more[open] > summary { margin-bottom: var(--dj-space-2); }
+.dj-myshift { display: flex; flex-direction: column; gap: var(--dj-space-2); }
+.dj-sched-date { display: inline-block; min-width: 64px; font-variant-numeric: tabular-nums; color: var(--dj-text-secondary); }
+.dj-mgr-list { list-style: none; margin: 0; padding: 0; }
+.dj-mgr-list li { display: flex; justify-content: space-between; align-items: center; gap: var(--dj-space-3); padding: var(--dj-space-3) 0; border-top: 1px solid var(--dj-border); }
+.dj-mgr-list li:first-child { border-top: 0; padding-top: 0; }
+.dj-mgr-act { display: inline-flex; gap: var(--dj-space-2); align-items: center; flex-wrap: wrap; justify-content: flex-end; }
+@media (max-width: 480px) { .dj-mgr-list li { flex-direction: column; align-items: flex-start; } .dj-mgr-act { justify-content: flex-start; } }
+.dj-sched-bar { display: flex; justify-content: space-between; align-items: center; gap: var(--dj-space-2); flex-wrap: wrap; margin-bottom: var(--dj-space-3); }
+.dj-sched-table th[data-today], .dj-sched-table td[data-today] { background: var(--dj-brand-soft); }
+.dj-sched-cell { min-width: 96px; }
+.dj-sched-add { display: block; width: 100%; min-height: 26px; line-height: 1; margin-top: 4px; border: 1px dashed var(--dj-border-strong); border-radius: var(--dj-radius-sm); background: transparent; color: var(--dj-text-secondary); cursor: pointer; font: inherit; }
+.dj-sched-add:hover, .dj-sched-add:focus-visible { border-color: var(--dj-brand); color: var(--dj-text); outline: none; }
+.dj-chip { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; width: 100%; text-align: left; font: inherit; font-size: var(--dj-text-sm); font-variant-numeric: tabular-nums; padding: 4px 6px; margin-bottom: 4px; border-radius: var(--dj-radius-sm); border: 1px solid var(--dj-border); background: var(--dj-surface-2); color: var(--dj-text); }
+button.dj-chip { cursor: pointer; }
+button.dj-chip:hover, button.dj-chip:focus-visible { border-color: var(--dj-brand); outline: none; }
+.dj-chip[data-kind='WORK'] { border-left: 3px solid var(--dj-brand); }
+.dj-chip[data-kind='WEEKLY_OFF'], .dj-chip[data-kind='ANNUAL_LEAVE'], .dj-chip[data-kind='OTHER_LEAVE'] { border-style: dashed; color: var(--dj-text-secondary); }
+.dj-chip[data-temp] { border-left-color: var(--dj-warning); }
+.dj-chip .dj-small { color: var(--dj-text-secondary); }
+.dj-sched-day { display: none; flex-direction: column; gap: var(--dj-space-3); }
+.dj-sched-group h3 { font-size: var(--dj-text-md); margin: 0 0 var(--dj-space-2); }
+@media (max-width: 760px) { .dj-sched-grid { display: none; } .dj-sched-day { display: flex; } }
+@media print {
+  .apptop, .dj-noprint, .dj-branch-more, .dj-install, .dj-sidebar, nav { display: none !important; }
+  .dj-sched-grid { display: block !important; overflow: visible; }
+  .dj-sched-table { font-size: 10pt; }
+  .dj-sched-table th, .dj-sched-table td { background: none !important; border: 1px solid #999; }
+  .dj-branch, .dj-branch-wide { max-width: none; }
+  .dj-card { box-shadow: none; border: 0; }
+}

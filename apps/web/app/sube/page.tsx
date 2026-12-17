@@ -10,6 +10,7 @@ import { InstallHint } from '@/components/install-hint';
 import { PaidFromPicker, PAID_FROM_SHORT, type PaidFrom } from '@/components/paid-from';
 import { DocPicker } from '@/components/doc-picker';
 import { DayEndWizard } from './day-end';
+import { ManagerSummary, MyShiftCard, RecordsView, ScheduleView, TeamView, type StaffView } from './staff';
 
 interface Expense { id: string; date: string; amount: string; category: string; description: string; paidFrom: PaidFrom; status: 'PENDING' | 'APPROVED' | 'REJECTED' | 'CANCELLED'; statusLabel: string; autoApproved: boolean; reason: string | null; documents: (string | null)[]; reimbursed: string | null }
 interface Durum {
@@ -53,6 +54,13 @@ export default function BranchPanel() {
   const [tab, setTab] = useState<Tab>('dayend');
   const [done, setDone] = useState<{ tone: Tone; title: string; text?: string } | null>(null);
   const [confirmEl, confirm] = useConfirm();
+  // Paket 09.13: şube yöneticisi ek bölümleri (ekip, haftalık vardiya, çalışma). Bildirim bağlantısı ?b= ile açar.
+  const [view, setView] = useState<'home' | StaffView>(() => {
+    if (typeof window === 'undefined') return 'home';
+    const b = new URLSearchParams(window.location.search).get('b');
+    return b === 'vardiya' ? 'schedule' : b === 'ekip' ? 'team' : b === 'calisma' ? 'records' : 'home';
+  });
+  const isManager = !!me.data?.user.permissions.includes('branch_manager');
   if (me.data && me.data.user.role !== 'BRANCH_STAFF') {
     if (typeof window !== 'undefined') window.location.replace(me.data.home);
     return <Loading label="Yönlendiriliyor…" />;
@@ -93,11 +101,20 @@ export default function BranchPanel() {
           <button className="dj-btn" data-size="sm" onClick={logout}>Çıkış yap</button>
         </div>
       </header>
-      <main className="main dj-branch">
+      <main className={`main dj-branch${view === 'schedule' ? ' dj-branch-wide' : ''}`}>
         <ErrorState error={me.error ?? (branchRequired ? null : d.error)} onRetry={d.reload} />
         {branchRequired ? <Alert tone="warning" title="Şube seçilemedi">Birden çok şubede yetkiniz var. Çalıştığınız şubedeki QR kodu okutarak yeniden giriş yapın. <button className="dj-linklike" onClick={logout}>Çıkış yap</button></Alert> : null}
         {(me.loading || (d.loading && !data)) && !d.error ? <Loading /> : null}
-        {data ? (
+        {data && view !== 'home' && isManager ? (
+          <div className="stack">
+            <div className="row dj-noprint" style={{ alignItems: 'center', gap: 8 }}>
+              <Button size="sm" onClick={() => { setView('home'); window.history.replaceState(null, '', '/sube'); }}>‹ Ana ekran</Button>
+              <div className="dj-seg-scroll"><Segmented label="Şube yönetimi" value={view} onChange={setView} options={[{ value: 'schedule', label: 'Haftalık vardiya' }, { value: 'records', label: 'Çalışma' }, { value: 'team', label: 'Ekibim' }]} /></div>
+            </div>
+            {view === 'schedule' ? <ScheduleView /> : view === 'records' ? <RecordsView /> : <TeamView />}
+          </div>
+        ) : null}
+        {data && (view === 'home' || !isManager) ? (
           <div className="stack">
             <section className="dj-branch-head" aria-label="Bugün">
               <div>
@@ -110,6 +127,9 @@ export default function BranchPanel() {
             {done ? <Alert tone={done.tone} title={done.title} action={<button className="dj-linklike" onClick={() => setDone(null)}>Kapat</button>}>{done.text}</Alert> : null}
             {!data.cash ? <Alert tone="warning" title="Şube kasası tanımlı değil">Vardiya ve kasadan masraf girişi için merkez yöneticisi şubenin kasasını seçmeli. Kendi cebinizden yaptığınız masrafı yine de girebilirsiniz.</Alert> : null}
 
+            {/* Sabah: önce vardiyam ve ekip (açılış); gün içi: masraf/belge; akşam: gün sonu */}
+            {phase(data) === 'morning' ? <MyShiftCard /> : null}
+            {phase(data) === 'morning' && isManager ? <ManagerSummary onOpen={setView} onDayEnd={() => setPanel('dayend')} /> : null}
             {/* Sıradaki iş: duruma göre tek ana eylem */}
             <NextAction d={data} myShift={myShift} onPanel={(p) => { if (p === 'photo') setDraftId(null); setPanel(p); }} onCancelHandover={cancelHandover} />
 
@@ -136,6 +156,8 @@ export default function BranchPanel() {
               {myShift && !closingTime(data) ? <Button onClick={() => setPanel('dayend')}>Gün sonu gir</Button> : null}
             </section>
 
+            {phase(data) === 'evening' && isManager ? <ManagerSummary onOpen={setView} onDayEnd={() => setPanel('dayend')} /> : null}
+
             {myShift && s.documents.length ? (
               <Card title="Bu vardiyanın belgeleri">
                 <ul className="dj-branch-list">{s.documents.map((x) => <li key={x.id}><StatusBadge tone="info">{DOC_TYPE_LABEL[x.docType ?? 'DIGER']}</StatusBadge> <span className="dj-branch-file">{x.fileName}</span></li>)}</ul>
@@ -154,6 +176,9 @@ export default function BranchPanel() {
                 </ul>
               </Card>
             ) : null}
+
+            {phase(data) === 'day' ? <MyShiftCard /> : null}
+            {phase(data) === 'day' && isManager ? <ManagerSummary onOpen={setView} onDayEnd={() => setPanel('dayend')} /> : null}
 
             <Card title="Gönderilerim" subtitle="Merkeze gönderdiğiniz gün sonu, masraf ve nakit teslimleri. Bekleyenler merkez kararıyla sonuçlanır.">
               <Segmented label="Gönderi türü" value={tab} onChange={setTab} options={[
@@ -188,6 +213,8 @@ export default function BranchPanel() {
               ) : null}
               <p className="dj-small muted" style={{ margin: 0 }}>{Number(data.limits.autoApproveLimit) > 0 ? `${fmt(data.limits.autoApproveLimit)} ₺'ye kadar kasa masrafları kendiliğinden onaylanır; üstü merkez onayına gider.` : 'Tüm masraflar merkez onayına gider.'}</p>
             </Card>
+
+            {phase(data) === 'evening' ? <MyShiftCard /> : null}
 
             <details className="dj-branch-more">
               <summary>Görünüm</summary>
@@ -248,6 +275,13 @@ function ShiftBadge({ d }: { d: Durum }) {
 }
 
 /** Kapanışa 30 dakika kala (veya kapanış saati tanımlı değilse 20:00'den sonra) "Gün sonu gir" öne çıkar */
+/** Günün evresi: sabah (vardiya açılışı), gün içi (masraf/belge), akşam (gün sonu). İstanbul saatine göre. */
+function phase(d: Durum): 'morning' | 'day' | 'evening' {
+  if (closingTime(d)) return 'evening';
+  const h = Number(new Date().toLocaleTimeString('en-GB', { hour: '2-digit', hour12: false, timeZone: 'Europe/Istanbul' }).slice(0, 2));
+  return h < 11 && !d.shift ? 'morning' : 'day';
+}
+
 function closingTime(d: Durum): boolean {
   if (!d.shift?.mine) return false;
   const now = new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Istanbul', hour12: false });
