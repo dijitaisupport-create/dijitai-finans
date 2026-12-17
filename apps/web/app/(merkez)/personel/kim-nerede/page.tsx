@@ -6,8 +6,8 @@ import { Alert, Card, EmptyState, ErrorState, Field, Loading, PageHeader, Select
 import { useMeta } from '@/components/shell/meta';
 
 type Status = 'PLANNED_NOW' | 'PLANNED_LATER' | 'PLANNED_DONE' | 'NOT_PLANNED' | 'LEAVE';
-interface PersonRow { id: string; name: string; jobRole: string | null; department: string | null; homeBranchId: string | null; homeBranch: string | null; workBranch: string | null; temporary: boolean; status: Status; statusLabel: string; shifts: { start: string; end: string; branch: string }[]; confirmation: string | null; confirmationLabel: string | null; week: { minutes: number; target: number | null; overTarget: number | null; leaveDays: number } }
-interface BranchRow { branchId: string; branch: string; headcount: number; plannedToday: number; plannedNow: number | null; confirmed: number; unconfirmed: number; onLeave: number; notPlanned: number; fromOtherBranches: number; atOtherBranches: number; weekStatus: 'PUBLISHED' | 'DRAFT' | 'NONE'; weekStatusLabel: string; understaffed: boolean; openNow: boolean | null }
+interface PersonRow { workBranchId?: string | null; id: string; name: string; jobRole: string | null; department: string | null; homeBranchId: string | null; homeBranch: string | null; workBranch: string | null; temporary: boolean; status: Status; statusLabel: string; shifts: { start: string; end: string; branch: string }[]; confirmation: string | null; confirmationLabel: string | null; week: { minutes: number; target: number | null; overTarget: number | null; leaveDays: number } }
+interface BranchRow { branchId: string; branch: string; headcount: number; plannedToday: number; plannedNow: number | null; confirmed: number; unconfirmed: number; onLeave: number; notPlanned: number; fromOtherBranches: number; atOtherBranches: number; weekStatus: 'PUBLISHED' | 'DRAFT' | 'NONE'; weekStatusLabel: string; understaffed: boolean; openNow: boolean | null; needsDefined?: boolean; missingToday?: number | null; missingNow?: number | null; shortageRanges?: number | null; unplannedRanges?: number | null; nobodyPlanned?: boolean }
 interface Resp { date: string; time: string | null; weekStart: string; people: PersonRow[]; byBranch: BranchRow[]; totals: { people: number; plannedNow: number; unconfirmed: number; onLeave: number; temporary: number; notPrepared: number } }
 interface Roles { items: { id: string; name: string; active: boolean }[]; departments: string[] }
 
@@ -22,7 +22,13 @@ export default function WhoIsWherePage() {
   const qs = new URLSearchParams(Object.entries(f).filter(([, v]) => v));
   const r = useApi<Resp>(`/personel/kim-nerede${qs.size ? `?${qs}` : ''}`);
   const set = (k: keyof typeof f) => (v: string) => setF((x) => ({ ...x, [k]: v }));
+  const [q, setQ] = useState('');
+  const [openB, setOpenB] = useState<string | null>(null);
   const d = r.data;
+  const needle = q.trim().toLocaleLowerCase('tr-TR');
+  const people = d ? (needle ? d.people.filter((p) => p.name.toLocaleLowerCase('tr-TR').includes(needle)) : d.people) : [];
+  const inBranch = (b: BranchRow) => (d ? d.people.filter((p) => p.homeBranchId === b.branchId || p.workBranchId === b.branchId) : []);
+  const missing = (b: BranchRow) => (!b.needsDefined ? null : d?.time ? (b.missingNow ?? 0) : (b.missingToday ?? 0));
   return (
     <>
       <PageHeader title="Kim Nerede" description="Hangi şubede kim çalışıyor, kim izinli, kimin işe başladığı teyit edildi ve hangi şubenin vardiyası henüz hazır değil. Vardiya saatinin başlaması fiilen çalışıldığı anlamına gelmez." />
@@ -50,7 +56,39 @@ export default function WhoIsWherePage() {
         <div className="stack">
           <p className="muted" style={{ margin: 0 }}>{date(d.date)}{d.time ? ` · saat ${d.time}` : ' · tüm gün'} · {d.totals.people} personel · {d.totals.plannedNow} şu an planlı · {d.totals.unconfirmed} teyit edilmedi · {d.totals.onLeave} izinli · {d.totals.temporary} başka şubede</p>
           {d.totals.notPrepared ? <Alert tone="warning" title={`${d.totals.notPrepared} şubenin bu haftaki vardiyası yayımlanmadı`}>Şube yöneticisi programı hazırlayıp yayımlayana kadar personel vardiyasını göremez.</Alert> : null}
-          <Card title="Şubelere göre">
+          <Field label="Personel ara" hint="Tüm şubelerde isimle">{(id) => <input id={id} type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Ad veya soyad" autoComplete="off" />}</Field>
+          {!needle ? (
+            <section className="dj-kn-cards" aria-label="Şube özetleri">
+              {d.byBranch.map((b) => {
+                const m = missing(b);
+                const open = openB === b.branchId;
+                return (
+                  <article key={b.branchId} className="dj-kn-card" data-open={open || undefined}>
+                    <button type="button" className="dj-kn-head" aria-expanded={open} onClick={() => setOpenB(open ? null : b.branchId)}>
+                      <span className="dj-kn-title"><strong>{b.branch}</strong><BranchState b={b} missing={m} /></span>
+                      <span className="dj-kn-stats">
+                        <span><b>{b.headcount}</b> aktif</span>
+                        <span><b>{b.plannedToday}</b> bugün planlı</span>
+                        {d.time ? <span><b>{b.plannedNow ?? 0}</b> şu an planlı</span> : null}
+                        <span><b>{b.confirmed}</b> teyit edildi</span>
+                        <span><b>{b.onLeave}</b> izinli</span>
+                        <span>{m === null ? <span className="muted">ihtiyaç tanımsız</span> : <><b>{m}</b> eksik personel</>}</span>
+                        <span>{b.unplannedRanges == null ? <><b>{b.notPlanned}</b> planlanmadı</> : <><b>{b.unplannedRanges}</b> planlanmamış vardiya</>}</span>
+                      </span>
+                      <StatusBadge tone={b.weekStatus === 'PUBLISHED' ? 'good' : b.weekStatus === 'DRAFT' ? 'warning' : 'critical'}>{b.weekStatusLabel}</StatusBadge>
+                    </button>
+                    {open ? (
+                      <ul className="dj-kn-people">
+                        {inBranch(b).map((p) => <PersonItem key={p.id} p={p} />)}
+                        {!inBranch(b).length ? <li className="muted">Bu filtrede personel yok.</li> : null}
+                      </ul>
+                    ) : null}
+                  </article>
+                );
+              })}
+            </section>
+          ) : null}
+          <Card title="Şubelere göre" className="dj-kn-table">
             {!d.byBranch.length ? <EmptyState title="Kapsamınızda şube yok" reason="Şube kapsamını Kullanıcılar ekranından merkez yöneticisi verir." /> : (
               <div className="dj-table-wrap">
                 <table className="dj-table">
@@ -67,22 +105,27 @@ export default function WhoIsWherePage() {
                         <td className="num">{b.notPlanned}</td>
                         <td className="num">{b.fromOtherBranches} / {b.atOtherBranches}</td>
                         <td><StatusBadge tone={b.weekStatus === 'PUBLISHED' ? 'good' : b.weekStatus === 'DRAFT' ? 'warning' : 'critical'}>{b.weekStatusLabel}</StatusBadge></td>
-                        <td>{b.understaffed ? <StatusBadge tone="critical">{b.openNow && !b.plannedNow ? 'Şu an kimse planlı değil' : 'Bugün planlı yok'}</StatusBadge> : <StatusBadge tone="good">Planlı</StatusBadge>}</td>
+                        <td><BranchState b={b} missing={missing(b)} /></td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
               </div>
             )}
-            <p className="dj-small muted" style={{ margin: '8px 0 0' }}>Şube için asgari kadro tanımı yoktur; “eksik” yalnız hiç planlı personel olmadığında gösterilir. Satıra tıklayınca liste o şubeye süzülür.</p>
+            <p className="dj-small muted" style={{ margin: '8px 0 0' }}>Eksik personel, şube yöneticisinin tanımladığı görev ve saat bazlı ihtiyaca göre hesaplanır; tanım yoksa eksik uyarısı üretilmez. Satıra tıklayınca liste o şubeye süzülür.</p>
           </Card>
-          <Card title="Personel">
-            {!d.people.length ? <EmptyState title="Filtreye uyan personel yok" reason="Filtreleri değiştirin veya tarihi seçin." /> : (
+          {needle ? (
+            <Card title={`Arama: ${people.length} personel`} className="dj-kn-search">
+              {people.length ? <ul className="dj-kn-people">{people.map((p) => <PersonItem key={p.id} p={p} />)}</ul> : <EmptyState title="Bu isimde personel yok" reason="Yazımı kontrol edin veya filtreleri temizleyin." />}
+            </Card>
+          ) : null}
+          <Card title="Personel" className="dj-kn-table">
+            {!people.length ? <EmptyState title="Filtreye uyan personel yok" reason="Filtreleri değiştirin veya tarihi seçin." /> : (
               <div className="dj-table-wrap">
                 <table className="dj-table">
                   <thead><tr><th>Personel</th><th>Ana şube</th><th>Çalıştığı yer</th><th>Plan</th><th>Planlanan durum</th><th>Gerçekleşen</th><th className="num">Bu hafta</th></tr></thead>
                   <tbody>
-                    {d.people.map((p) => (
+                    {people.map((p) => (
                       <tr key={p.id}>
                         <th scope="row" style={{ minWidth: 160 }}><strong>{p.name}</strong><div className="dj-small muted">{[p.jobRole, p.department].filter(Boolean).join(' · ') || '—'}</div></th>
                         <td>{p.homeBranch ?? 'Merkez'}</td>
@@ -101,5 +144,25 @@ export default function WhoIsWherePage() {
         </div>
       ) : null}
     </>
+  );
+}
+
+function BranchState({ b, missing }: { b: BranchRow; missing: number | null }) {
+  if (missing && missing > 0) return <StatusBadge tone="critical">{missing} kişi eksik</StatusBadge>;
+  if (b.nobodyPlanned) return <StatusBadge tone="warning">Bugün planlı yok</StatusBadge>;
+  if (missing === 0) return <StatusBadge tone="good">İhtiyaç karşılandı</StatusBadge>;
+  return <StatusBadge tone="good">Planlı</StatusBadge>;
+}
+
+function PersonItem({ p }: { p: PersonRow }) {
+  return (
+    <li>
+      <span><strong>{p.name}</strong><span className="dj-small muted"> · {[p.jobRole, p.workBranch ?? p.homeBranch ?? 'Merkez'].filter(Boolean).join(' · ')}{p.shifts.length ? ` · ${p.shifts.map((s) => `${s.start}–${s.end}`).join(', ')}` : ''}</span></span>
+      <span className="row" style={{ gap: 4, flexWrap: 'wrap' }}>
+        <StatusBadge tone={STATUS_TONE[p.status]}>{p.statusLabel}</StatusBadge>
+        {p.temporary ? <StatusBadge tone="info">Geçici</StatusBadge> : null}
+        {p.confirmationLabel ? <StatusBadge tone={p.confirmation === 'UNCONFIRMED' ? 'warning' : p.confirmation === 'ABSENT' ? 'critical' : 'good'}>{p.confirmationLabel}</StatusBadge> : null}
+      </span>
+    </li>
   );
 }

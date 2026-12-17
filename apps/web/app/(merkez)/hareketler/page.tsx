@@ -11,7 +11,7 @@ import { branchName, bizName, useMeta } from '@/components/shell/meta';
 interface List {
   page: number;
   hasMore: boolean;
-  items: { id: string; date: string; type: string; memo: string | null; businessId: string; total: string; reversed: boolean; isReversal: boolean; categories: string | null; branchIds: string[] }[];
+  items: { id: string; date: string; type: string; memo: string | null; businessId: string; total: string; reversed: boolean; isReversal: boolean; categories: string | null; branchIds: string[]; party?: { type: string; label: string; name: string | null; id: string | null } }[];
 }
 
 const monthStart = () => new Date().toISOString().slice(0, 8) + '01';
@@ -69,7 +69,7 @@ function Movements() {
             <>
               <div className="dj-table-wrap">
                 <table className="dj-table">
-                  <thead><tr><th>Tarih</th><th>İşlem</th><th>İşletme</th><th>Şube</th><th>Kalem</th><th>Açıklama</th><th className="num">Tutar</th></tr></thead>
+                  <thead><tr><th>Tarih</th><th>İşlem</th><th>İşletme</th><th>Şube</th><th>Kalem</th><th>Karşı taraf</th><th>Açıklama</th><th className="num">Tutar</th></tr></thead>
                   <tbody>
                     {data.items.map((i) => (
                       <tr key={i.id}>
@@ -82,6 +82,7 @@ function Movements() {
                         <td>{bizName(meta, i.businessId)}</td>
                         <td>{i.branchIds.length ? i.branchIds.map((b) => branchName(meta, b)).join(', ') : 'Şubesiz'}</td>
                         <td>{i.categories ?? '—'}</td>
+                        <td>{i.party && i.party.type !== 'NONE' ? <>{i.party.type === 'SUPPLIER' || i.party.type === 'CUSTOMER' || i.party.type === 'PUBLIC' || i.party.type === 'BANK' || i.party.type === 'OTHER' ? (i.party.id && i.party.name ? <Link href={`/cariler/${i.party.id}`}>{i.party.name}</Link> : i.party.name) : i.party.name}{i.party.name ? <div className="dj-small muted">{i.party.label}</div> : i.party.label}</> : <span className="muted">—</span>}</td>
                         <td>{i.memo ?? <span className="muted">—</span>}</td>
                         <td className="num"><Money value={i.total} /></td>
                       </tr>

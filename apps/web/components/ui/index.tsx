@@ -29,9 +29,9 @@ export function Button({ variant = 'secondary', size = 'md', busy, children, dis
   );
 }
 
-export function Card({ title, subtitle, children, actions, id }: { title?: string; subtitle?: ReactNode; children: ReactNode; actions?: ReactNode; id?: string }) {
+export function Card({ title, subtitle, children, actions, id, className }: { title?: string; subtitle?: ReactNode; children: ReactNode; actions?: ReactNode; id?: string; className?: string }) {
   return (
-    <section className="dj-card" aria-labelledby={title ? `${id ?? title}-h` : undefined} id={id}>
+    <section className={className ? `dj-card ${className}` : 'dj-card'} aria-labelledby={title ? `${id ?? title}-h` : undefined} id={id}>
       {title ? (
         <div style={{ display: 'flex', justifyContent: 'space-between', gap: 'var(--dj-space-3)', alignItems: 'flex-start', flexWrap: 'wrap' }}>
           <h2 id={`${id ?? title}-h`} style={{ fontSize: 'var(--dj-text-lg)' }}>{title}</h2>

@@ -287,7 +287,7 @@ html[data-saving] button[type='submit'], html[data-saving] .dj-btn[data-variant=
 /* Kasa defteri: rakamdan detaya geçiş, kalem payı, filtre etiketi */
 button.dj-info-drill { background: none; border: 0; padding: 0; margin: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; border-radius: var(--dj-radius-sm); }
 button.dj-info-drill:hover .dj-info-label { color: var(--dj-link); }
-button.dj-info-drill:focus-visible { outline: 2px solid var(--dj-focus, var(--dj-brand)); outline-offset: 3px; }
+button.dj-info-drill:focus-visible { outline: 2px solid var(--dj-focus); outline-offset: 3px; }
 .dj-share { display: inline-flex; align-items: center; gap: var(--dj-space-2); min-width: 120px; }
 .dj-share-bar { display: inline-block; width: 72px; height: 8px; border-radius: 999px; background: var(--dj-surface-2); overflow: hidden; }
 .dj-share-bar > span { display: block; height: 100%; background: var(--dj-brand); border-radius: 999px; }
@@ -595,3 +595,15 @@ button.dj-chip:hover, button.dj-chip:focus-visible { border-color: var(--dj-bran
 /* Paket 09.18: vardiya ekranında personel ihtiyacı karşılaması (masaüstü tablonun altında) */
 .dj-sched-cov { display: flex; flex-direction: column; gap: var(--dj-space-3); padding-top: var(--dj-space-3); }
 @media print { .dj-sched-cov { display: none; } }
+/* Paket 09.20: Kim Nerede — telefonda önce şube özetleri, dokununca personel; masaüstünde tablolar */
+.dj-kn-cards { display: none; flex-direction: column; gap: var(--dj-space-3); }
+.dj-kn-card { border: 1px solid var(--dj-border); border-radius: var(--dj-radius-md); background: var(--dj-surface-1); overflow: hidden; }
+.dj-kn-head { all: unset; box-sizing: border-box; width: 100%; display: flex; flex-direction: column; gap: var(--dj-space-2); padding: var(--dj-space-3); cursor: pointer; }
+.dj-kn-head:focus-visible { outline: 2px solid var(--dj-focus); outline-offset: -2px; }
+.dj-kn-title { display: flex; justify-content: space-between; align-items: center; gap: var(--dj-space-2); flex-wrap: wrap; }
+.dj-kn-stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px var(--dj-space-3); font-size: var(--dj-text-sm); color: var(--dj-text-secondary); }
+.dj-kn-stats b { color: var(--dj-text); font-variant-numeric: tabular-nums; }
+.dj-kn-people { list-style: none; margin: 0; padding: 0 var(--dj-space-3) var(--dj-space-3); display: flex; flex-direction: column; }
+.dj-kn-people li { display: flex; flex-direction: column; gap: 4px; padding: var(--dj-space-2) 0; border-top: 1px solid var(--dj-border); }
+.dj-card .dj-kn-people { padding: 0; }
+@media (max-width: 760px) { .dj-kn-cards { display: flex; } .dj-kn-table { display: none; } }

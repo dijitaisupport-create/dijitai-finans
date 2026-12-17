@@ -30,7 +30,10 @@ interface Result {
   suggestions: { category: { name: string | null; confidence: number; reason: string } | null; counterparty: { name: string | null; confidence: number; reason: string } | null };
   durationMs: number; ocrMs: number | null; peakRssMb: number | null;
 }
-interface Report { note: string; total: { runs: number; checked: number; correct: number }; byKind: { kind: string; label: string; runs: number; checked: number; correct: number; pct: number | null; medianMs: number | null; maxRssMb: number | null }[]; byField: { key: string; label: string; checked: number; correct: number; misread: number; missed: number; pct: number | null }[] }
+type Origin = 'REAL' | 'SYNTHETIC';
+interface Saved { sampleOrigin: Origin; checked: number; correct: number; wrong: number; empty: number; pct: number; durationMs: number | null; peakRssMb: number | null; fields: { key: string; label: string; status: 'CORRECT' | 'WRONG' | 'EMPTY'; statusLabel: string; read: string | null; actual: string | null }[] }
+interface Section { origin: 'REAL' | 'SYNTHETIC' | 'UNKNOWN'; label: string; total: { runs: number; checked: number; correct: number; pct: number | null; medianMs: number | null; maxRssMb: number | null }; byKind: { kind: string; label: string; runs: number; checked: number; correct: number; wrong: number; empty: number; pct: number | null; medianMs: number | null; maxRssMb: number | null }[]; byField: { key: string; label: string; checked: number; correct: number; wrong: number; empty: number; pct: number | null }[] }
+interface Report { sections: Section[]; note: string; total: { runs: number; checked: number; correct: number }; byKind: { kind: string; label: string; runs: number; checked: number; correct: number; pct: number | null; medianMs: number | null; maxRssMb: number | null }[]; byField: { key: string; label: string; checked: number; correct: number; misread: number; missed: number; pct: number | null }[] }
 const sec = (ms: number | null) => (ms === null ? '—' : `${(ms / 1000).toLocaleString('tr-TR', { maximumFractionDigits: 1 })} sn`);
 
 /** Ayarlar › Sistem › Belge Okuma ve OCR Test Merkezi (yalnız merkez yöneticisi). Hiçbir finansal kayıt oluşturmaz. */
@@ -41,7 +44,8 @@ export default function OcrLabPage() {
   const [preview, setPreview] = useState<string | null>(null);
   const [res, setRes] = useState<Result | null>(null);
   const [actual, setActual] = useState<Record<string, string>>({});
-  const [saved, setSaved] = useState<{ checked: number; correct: number; pct: number } | null>(null);
+  const [saved, setSaved] = useState<Saved | null>(null);
+  const [origin, setOrigin] = useState<Origin | ''>('');
   useEffect(() => () => { if (preview) URL.revokeObjectURL(preview); }, [preview]);
   const read = useSubmit(async (f: File) => {
     setRes(null); setSaved(null); setActual({});
@@ -55,7 +59,8 @@ export default function OcrLabPage() {
   const compare = useSubmit(async () => {
     if (!res) return;
     const fields = res.validation.fields.filter((f) => actual[f.key] !== undefined).map((f) => ({ key: f.key, read: f.value, actual: actual[f.key] }));
-    setSaved(await api('/ocr-test-merkezi/karsilastir', { method: 'POST', json: { kind: res.kind, sourceKind: res.sourceKind, method: res.prep?.method ?? null, durationMs: res.durationMs, peakRssMb: res.peakRssMb, fields } }));
+    if (!origin) return;
+    setSaved(await api<Saved>('/ocr-test-merkezi/karsilastir', { method: 'POST', json: { sampleOrigin: origin, kind: res.kind, sourceKind: res.sourceKind, method: res.prep?.method ?? null, durationMs: res.durationMs, peakRssMb: res.peakRssMb, fields } }));
     rep.reload();
   });
   const s = st.data;
@@ -81,7 +86,7 @@ export default function OcrLabPage() {
               {read.error ? <Alert tone="critical" title="Okunamadı">{read.error.message}</Alert> : null}
             </div>
           </Card>
-          {res ? <ResultView res={res} preview={preview} actual={actual} setActual={setActual} onCompare={() => void compare.run()} busy={compare.busy} saved={saved} error={compare.error} /> : null}
+          {res ? <ResultView res={res} preview={preview} actual={actual} setActual={setActual} origin={origin} setOrigin={setOrigin} onCompare={() => void compare.run()} busy={compare.busy} saved={saved} error={compare.error} /> : null}
           <ReportCard r={rep.data} onClear={async () => { await api('/ocr-test-merkezi/rapor', { method: 'DELETE' }); rep.reload(); }} />
           <Card title="Okuma geçmişi ve kaynak tüketimi" subtitle="Son 50 başarılı okumanın en yüksek değeri; başarısız ve ertelenen son 20 okuma (belge içeriği gösterilmez)">
             <p className="muted" style={{ margin: 0 }}>Okuma kipi: {s.control.mode === 'worker' ? 'ayrı okuma servisi' : 'uygulama sunucusu içinde ayrı süreç'} · en yüksek bellek {s.recent.maxRssMb ?? '—'} MB (sınır {s.limits.maxRssMb} MB) · en uzun süre {sec(s.recent.maxMs)}</p>
@@ -124,7 +129,7 @@ function EmergencyCard({ s, onChange }: { s: Status; onChange: () => void }) {
   );
 }
 
-function ResultView({ res, preview, actual, setActual, onCompare, busy, saved, error }: { res: Result; preview: string | null; actual: Record<string, string>; setActual: (f: (a: Record<string, string>) => Record<string, string>) => void; onCompare: () => void; busy: boolean; saved: { checked: number; correct: number; pct: number } | null; error: ApiError | null }) {
+function ResultView({ res, preview, actual, setActual, origin, setOrigin, onCompare, busy, saved, error }: { res: Result; preview: string | null; actual: Record<string, string>; setActual: (f: (a: Record<string, string>) => Record<string, string>) => void; origin: Origin | ''; setOrigin: (o: Origin) => void; onCompare: () => void; busy: boolean; saved: Saved | null; error: ApiError | null }) {
   const warn = res.validation.fields.filter((f) => f.status === 'WARN');
   const entered = Object.keys(actual).length;
   return (
@@ -152,10 +157,25 @@ function ResultView({ res, preview, actual, setActual, onCompare, busy, saved, e
           <legend className="dj-small">Belgede olmayan alanlar</legend>
           <div className="dj-chips">{res.validation.fields.map((f) => <label key={f.key} className="dj-check"><input type="checkbox" checked={actual[f.key] === ''} onChange={(e) => setActual((a) => { const n = { ...a }; if (e.target.checked) n[f.key] = ''; else delete n[f.key]; return n; })} /> <span>{f.label}</span></label>)}</div>
         </fieldset>
+        <fieldset className="dj-checks">
+          <legend>Belgenin kaynağı <span className="muted">(zorunlu)</span></legend>
+          <label className="dj-check-inline"><input type="radio" name="ocr-origin" checked={origin === 'REAL'} onChange={() => setOrigin('REAL')} /> Gerçek belge (şubeden gelen fiş, fatura veya rapor)</label>
+          <label className="dj-check-inline"><input type="radio" name="ocr-origin" checked={origin === 'SYNTHETIC'} onChange={() => setOrigin('SYNTHETIC')} /> Sentetik test belgesi (üretilmiş veya örnek)</label>
+        </fieldset>
         <div className="dj-form-actions">
-          <Button variant="primary" busy={busy} disabled={!entered} onClick={onCompare}>Karşılaştırmayı kaydet ({entered} alan)</Button>
+          <Button variant="primary" busy={busy} disabled={!entered || !origin} onClick={onCompare}>Karşılaştırmayı kaydet ({entered} alan)</Button>
         </div>
-        {saved ? <Alert tone={saved.pct >= 90 ? 'good' : 'warning'} title={`${saved.checked} alandan ${saved.correct} doğru (%${saved.pct})`}>Sonuç doğruluk raporuna eklendi.</Alert> : null}
+        {saved ? (
+          <>
+            <Alert tone={saved.pct >= 90 ? 'good' : 'warning'} title={`${saved.checked} alandan ${saved.correct} doğru, ${saved.wrong} yanlış, ${saved.empty} boş (%${saved.pct})`}>
+              {saved.sampleOrigin === 'REAL' ? 'Gerçek belge sonuçlarına eklendi.' : 'Sentetik test sonuçlarına eklendi; gerçek doğruluk oranına katılmaz.'} Süre {sec(saved.durationMs)}, bellek {saved.peakRssMb ?? '—'} MB. Okunan ve doğru değerler yalnız bu ekranda gösterilir, saklanmaz.
+            </Alert>
+            <div className="dj-table-wrap"><table className="dj-table" aria-label="Alan bazında karşılaştırma">
+              <thead><tr><th>Alan</th><th>Okunan değer</th><th>Doğru değer</th><th>Sonuç</th></tr></thead>
+              <tbody>{saved.fields.map((f) => <tr key={f.key}><th scope="row">{f.label}</th><td>{f.read ?? <span className="muted">okunamadı</span>}</td><td>{f.actual || <span className="muted">belgede yok</span>}</td><td><StatusBadge tone={f.status === 'CORRECT' ? 'good' : f.status === 'WRONG' ? 'critical' : 'warning'}>{f.statusLabel}</StatusBadge></td></tr>)}</tbody>
+            </table></div>
+          </>
+        ) : null}
         {error ? <Alert tone="critical" title="Kaydedilemedi">{error.message}</Alert> : null}
       </Card>
       {res.receiptLines.length ? (
@@ -173,20 +193,28 @@ function ResultView({ res, preview, actual, setActual, onCompare, busy, saved, e
 
 function ReportCard({ r, onClear }: { r: Report | null; onClear: () => Promise<void> }) {
   if (!r) return null;
+  const any = r.sections.some((x) => x.total.runs > 0);
   return (
-    <Card title="Belge türüne göre doğruluk" subtitle={r.note} actions={r.total.runs ? <Button size="sm" onClick={() => void onClear()}>Sonuçları temizle</Button> : null}>
-      {!r.total.runs ? <EmptyState title="Henüz karşılaştırma yok" reason="Bir belge okuyup gerçek değerleri girince sonuçlar burada belge türüne ve alana göre listelenir. Sentetik ölçümler bu tabloya katılmaz." /> : (
-        <>
-          <div className="dj-table-wrap"><table className="dj-table">
-            <thead><tr><th>Belge türü</th><th className="num">Belge</th><th className="num">Alan</th><th className="num">Doğru</th><th className="num">Oran</th><th className="num">Ortanca süre</th><th className="num">En yüksek bellek</th></tr></thead>
-            <tbody>{r.byKind.map((k) => <tr key={k.kind}><th scope="row">{k.label}</th><td className="num">{k.runs}</td><td className="num">{k.checked}</td><td className="num">{k.correct}</td><td className="num">{k.pct === null ? '—' : `%${k.pct}`}</td><td className="num">{sec(k.medianMs)}</td><td className="num">{k.maxRssMb ? `${k.maxRssMb} MB` : '—'}</td></tr>)}</tbody>
-          </table></div>
-          <div className="dj-table-wrap"><table className="dj-table">
-            <thead><tr><th>Alan</th><th className="num">Karşılaştırılan</th><th className="num">Doğru</th><th className="num">Yanlış okunan</th><th className="num">Okunamayan</th><th className="num">Oran</th></tr></thead>
-            <tbody>{r.byField.map((f) => <tr key={f.key}><th scope="row">{f.label}</th><td className="num">{f.checked}</td><td className="num">{f.correct}</td><td className="num">{f.misread}</td><td className="num">{f.missed}</td><td className="num">{f.pct === null ? '—' : `%${f.pct}`}</td></tr>)}</tbody>
-          </table></div>
-        </>
-      )}
+    <Card title="Belge türüne göre doğruluk" subtitle={r.note} actions={any ? <Button size="sm" onClick={() => void onClear()}>Sonuçları temizle</Button> : null}>
+      {!any ? <EmptyState title="Henüz karşılaştırma yok" reason="Bir belge okuyup gerçek değerleri girince sonuçlar burada belge türüne ve alana göre listelenir." /> : r.sections.map((sec2) => (
+        <section key={sec2.origin} className="stack" aria-label={sec2.label} style={{ marginBottom: 'var(--dj-space-4)' }}>
+          <h3 style={{ margin: 0, fontSize: 'var(--dj-text-md)' }}>{sec2.label} <StatusBadge tone={sec2.origin === 'REAL' ? 'info' : 'neutral'}>{sec2.total.runs} belge{sec2.total.pct !== null ? ` · %${sec2.total.pct}` : ''}</StatusBadge></h3>
+          {!sec2.total.runs ? <p className="dj-small muted" style={{ margin: 0 }}>{sec2.origin === 'REAL' ? 'Gerçek belgeyle henüz ölçüm yapılmadı; gerçek doğruluk oranı bilinmiyor.' : 'Bu bölümde sonuç yok.'}</p> : (
+            <>
+              <div className="dj-table-wrap"><table className="dj-table">
+                <thead><tr><th>Belge türü</th><th className="num">Belge</th><th className="num">Alan</th><th className="num">Doğru</th><th className="num">Hatalı</th><th className="num">Boş</th><th className="num">Oran</th><th className="num">Ortanca süre</th><th className="num">En yüksek bellek</th></tr></thead>
+                <tbody>{sec2.byKind.map((k) => <tr key={k.kind}><th scope="row">{k.label}</th><td className="num">{k.runs}</td><td className="num">{k.checked}</td><td className="num">{k.correct}</td><td className="num">{k.wrong}</td><td className="num">{k.empty}</td><td className="num">{k.pct === null ? '—' : `%${k.pct}`}</td><td className="num">{sec(k.medianMs)}</td><td className="num">{k.maxRssMb ? `${k.maxRssMb} MB` : '—'}</td></tr>)}</tbody>
+              </table></div>
+              <details className="dj-more"><summary>Alan bazında ({sec2.byField.length})</summary>
+                <div className="dj-table-wrap"><table className="dj-table">
+                  <thead><tr><th>Alan</th><th className="num">Karşılaştırılan</th><th className="num">Doğru</th><th className="num">Hatalı alan</th><th className="num">Boş alan</th><th className="num">Oran</th></tr></thead>
+                  <tbody>{sec2.byField.map((f) => <tr key={f.key}><th scope="row">{f.label}</th><td className="num">{f.checked}</td><td className="num">{f.correct}</td><td className="num">{f.wrong}</td><td className="num">{f.empty}</td><td className="num">{f.pct === null ? '—' : `%${f.pct}`}</td></tr>)}</tbody>
+                </table></div>
+              </details>
+            </>
+          )}
+        </section>
+      ))}
     </Card>
   );
 }

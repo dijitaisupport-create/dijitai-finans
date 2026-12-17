@@ -196,3 +196,12 @@ Kaynak: kullanıcının yüklediği `docs/DIJITAI-KURUMSAL-TASARIM-STANDARDI-V1.
 - Puantaj bilgi amaçlıdır: bordro hareketi, kesinti, yasal fazla mesai üretmez. Merkezin kontrol ettiği kayıt şubede kilitlenir.
 - "Eksik personel" için asgari kadro verisi olmadığından yalnız planlı kimse yoksa işaretlenir; asgari kadro tanımı kullanıcı kararına bırakıldı.
 - OCR: tek okuma sunucu genelinde veritabanı kirasıyla; varsayılan kip API içinde alt süreç (`inline`), ayrı servis hazır ama kurulmadı.
+
+## 2026-12-17 — Paket 09 son tamamlamalar kararları (09.16–09.21)
+- Kurum türü `counterparty.partyClass` TEXT + CHECK (TRADE, BANK, PUBLIC, OTHER) olarak eklendi; enum değil, böylece 5f3fbf4'e geri dönüşte şema uyumlu. Karşı taraf türü kayıttan türetilir (iç transfer > ortak > personel > grup şirketi > cari türü > kredi), ayrı tabloda saklanmaz.
+- Ödeme durumu ile vade durumu ayrı alanlar; ödemeler belge bazında eşleşmediği için en eski belgeden kapanır (FIFO, yaşlandırmayla aynı kural). Peşin alışta ödenen kısım "aynı anda ödendi" sayılır.
+- Ortağın şirket adına ödemesi tek istisnadır: hedef gider/maliyet ise şirketin gerçek gideri olarak yazılır (kasa değişmez, ortağa borç doğar); tedarikçi borcuysa cari borç kapanır. Diğer ortak türleri faaliyet sonucuna girmez. Ortak hareketleri hassas: rapor, özet ve kart `partners` izni ister; panel kartında isim yok.
+- Personel ihtiyacında mola saati girilmemişse mola vardiyanın ortasına (15 dk'ya yuvarlı) yerleştirilir ve "tahmini" olarak işaretlenir. Kurallar gün bazında öncelikli: özel tarih, sonra belirli gün, sonra hafta içi/sonu. Tanım yoksa eksik uyarısı üretilmez.
+- Personel kartından hesap: varsayılan ilk giriş tek kullanımlık davet bağlantısıdır (72 saat, yalnız sha256 özeti saklanır, yeni davet eskisini geçersiz kılar). Bağlantı uygulamadan e-postayla gönderilmez; yönetici kendisi iletir (dışarı veri gönderimi yok). Yalnız `manage_users` izinli merkez yöneticisi açar; sınırlı kapsamlı yönetici merkez yöneticisi hesabı açamaz.
+- OCR test sonuçlarında örnek kaynağı (REAL/SYNTHETIC) zorunlu; eski kayıtlar UNKNOWN bölümünde kalır ve gerçek orana katılmaz.
+

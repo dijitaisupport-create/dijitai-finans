@@ -185,6 +185,8 @@ Migration içeren her sürümden önce sunucuda root ile çalıştırılır; can
 - Yeni yerel bağımlılıklar (API): `sharp`, `pdfjs-dist`, `@napi-rs/canvas`, `heic-convert` (önceden derlenmiş ikili; Ubuntu 24.04 x64 için ek paket gerekmez, yayında `pnpm install --frozen-lockfile` doğrulanmalı).
 - Yeni ortam değişkenleri (hepsi güvenli varsayılanlı): `OCR_LAB_ENABLED=off` (Test Merkezi yükleme), `OCR_MODE=inline`, `OCR_MAX_PDF_PAGES=5`. `OCR_ENABLED` canlıda `off` kalır.
 - İsteğe bağlı ayrı okuma servisi: `deploy/systemd/dijitai-finans-ocr.service` (kurulmaz; bkz. `docs/paket-09/OCR-KAYNAK.md`).
+- Son tamamlamalar (09.16–09.21) migrationı: `20261225010000_paket09_son` (ekleyici: counterparty.partyClass varsayılan TRADE, staffing_need, work_shift.breakStart, user_invite + SECURITY DEFINER `user_invite_lookup`, ocr_test_run.sampleOrigin varsayılan UNKNOWN; RLS ve finans_app/finans_backup izinleri). Paket 09 toplam 6 migration, canlı 41 → 47.
+- Davet bağlantısı `https://finans.dijitai.tr/davet/<anahtar>`; Nginx'te ek kural gerekmez (Next sayfası). OCR Test Merkezi açılış listesi: `docs/paket-09/OCR-TEST-MERKEZI-CANLI-KONTROL.md`.
 - Geri dönüş: şema ekleyici; 5f3fbf4 yeni tabloları kullanmaz. Çok kategorili masraf (birden çok OPEX satırı) eski sürümde tek masraf olarak görünür, tutar doğrudur. Vardiya/puantaj verisi eski sürümde görünmez ama korunur.
 
 ## 10. Yayın kapısı (her sürüm)

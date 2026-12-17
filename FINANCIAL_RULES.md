@@ -307,3 +307,12 @@ Tüm tutarlar mevcut hesap uçlarından gelir; denetçi yeni formül tanımlamaz
 - Gün sonu kaynak farkı: Z toplamı, Z nakit, cihaz bazında POS neti ile şubenin bildirdiği tutarlar karşılaştırılır; fark varsa merkez incelemesine tek kayıt düşer, satış ikinci kez yazılmaz. Okunamayan rapor karşılaştırmaya girmez (sıfır sayılmaz).
 - Okunan (OCR) değerler yalnız öneridir; kullanıcı değeri üstüne yazılmaz, e-Fatura XML varsa finansal alanlar XML'den alınır.
 - Personel vardiyası ve puantaj finansal kayıt üretmez.
+
+## 4ac. Cari ödeme/vade durumu ve ortak para hareketleri (Paket 09 son; `/api/cariler/:id/islemler|donemler`, `/api/ortaklar/rapor|ozet`)
+- **Cari işlem kalemi:** alışta gider/maliyet satırları (yoksa borç alacağı), satışta gelir; toplam = belge tutarı. Peşin kısım = toplam − tahakkuk eden borç/alacak. Ters çevrilmiş ve ters kayıtlar dışarıda.
+- **Ödenen / kalan:** peşin kısım + cari ödemelerinin FIFO ile dağıtılan payı; kalan = toplam − ödenen. Belgelerden fazla ödeme "avans" olarak ayrı gösterilir.
+- **Ödeme durumu:** kalan 0 → Ödendi; 0 < ödenen < toplam → Kısmi ödendi; ödenen 0 → Ödenmedi. **Vade durumu** ayrı: kapalı / vadesi gelmedi / 7 gün içinde / bugün / vadesi geçti (gün sayısı). Bir kalem hem kısmi hem vadesi geçmiş olabilir. Tarih: Europe/Istanbul bugünü.
+- **Aylık/yıllık:** alış ve satış kayıt tarihine, ödeme/tahsilat ödeme tarihine göre; borç/alacak dönem sonu kümülatif.
+- **Ortak para çıkışı:** doğrudan (çekiş, borç geri ödemesi, masraf iadesi, avans, kâr payı ödemesi) + ortak adına üçüncü kişiye; gelen = sermaye + şirkete yatırma; net nakit çıkışı = toplam çıkış − gelen. Kaynak: ortak kayıtlarının kasa/banka satırları; ters kayıtlar asıl türünden düşülür.
+- **Ortağın şirket adına ödemesi:** gider/maliyet hedefliyse faaliyet giderine (bir kez) yazılır, nakit değişmez, ortağa borç doğar; raporda "ortağın ödediği şirket gideri". Diğer ortak türleri faaliyet sonucunu değiştirmez (test: paket09-son).
+

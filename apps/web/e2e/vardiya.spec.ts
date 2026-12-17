@@ -31,7 +31,8 @@ test('şube yöneticisi vardiya atar ve yayımlar; personel vardiya ekranına er
   // Merkez ekranları
   await page.goto('/personel/kim-nerede');
   await expect(page.getByRole('heading', { name: 'Kim Nerede' })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Şubelere göre' })).toBeVisible();
+  // Masaüstünde şube tablosu, telefonda önce şube özetleri (09.20)
+  await expect(page.getByRole('heading', { name: 'Şubelere göre' }).or(page.getByRole('region', { name: 'Şube özetleri' }))).toBeVisible();
   await noHorizontalOverflow(page);
   await page.goto('/personel/puantaj');
   await expect(page.getByRole('heading', { name: 'Puantaj' })).toBeVisible();
