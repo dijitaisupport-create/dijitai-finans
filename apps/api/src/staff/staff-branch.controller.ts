@@ -30,11 +30,25 @@ const AssignDto = z
     note,
     addSegment: z.boolean().optional(),
     replaceLeave: z.boolean().optional(),
+    breakStart: hm.nullable().optional(),
   })
   .strict()
   .refine((d) => !!d.templateId || (d.kind && d.kind !== 'WORK') || (d.start && d.end), { message: 'Şablon seçin ya da başlangıç ve bitiş saatini girin', path: ['templateId'] });
-const ChangeDto = z.object({ start: hm.optional(), end: hm.optional(), breakMinutes: brk.optional(), jobRoleId: uuid.nullable().optional(), note }).strict();
+const ChangeDto = z.object({ start: hm.optional(), end: hm.optional(), breakMinutes: brk.optional(), breakStart: hm.nullable().optional(), jobRoleId: uuid.nullable().optional(), note }).strict();
 const WeekDto = z.object({ weekStart: isoDate }).strict();
+export const NeedDto = z
+  .object({
+    id: uuid.optional(),
+    scope: z.enum(['WEEKDAY', 'WEEKEND', 'DOW', 'DATE']),
+    weekday: z.number().int().min(1).max(7).nullable().optional(),
+    date: isoDate.nullable().optional(),
+    label: z.string().trim().max(60).nullable().optional(),
+    jobRoleId: uuid,
+    start: hm,
+    end: hm,
+    count: z.number().int().min(1, 'Kişi sayısı en az 1').max(99, 'Kişi sayısı en çok 99'),
+  })
+  .strict();
 const TemplateDto = z
   .object({ id: uuid.optional(), name: z.string().trim().min(2, 'Şablon adı en az 2 karakter').max(40), kind, startTime: hm.nullable().optional(), endTime: hm.nullable().optional(), breakMinutes: brk.optional(), active: z.boolean().optional() })
   .strict();
@@ -161,6 +175,34 @@ export class StaffBranchController {
     return this.db.tx(ctx, async (tx) => {
       const b = await this.mgr(tx, ctx);
       return this.staff.publish(tx, ctx, b.branchId, d.weekStart);
+    });
+  }
+
+  /** Paket 09.18: şubenin görev × saat personel ihtiyacı (şube yöneticisi kendi şubesi için tanımlar) */
+  @Get('program/ihtiyac')
+  needs(@Auth() ctx: AuthContext) {
+    return this.db.tx(ctx, async (tx) => {
+      const b = await this.mgr(tx, ctx);
+      return { items: await this.staff.needs(tx, b.branchId), jobRoles: (await this.staff.jobRoles(tx, ctx.tenantId)).map((r) => ({ id: r.id, name: r.name })) };
+    });
+  }
+
+  @HttpCode(200)
+  @Post('program/ihtiyac')
+  saveNeed(@Auth() ctx: AuthContext, @Body() body: unknown) {
+    const d = NeedDto.parse(body);
+    return this.db.tx(ctx, async (tx) => {
+      const b = await this.mgr(tx, ctx);
+      return this.staff.saveNeed(tx, ctx, b.branchId, d);
+    });
+  }
+
+  @Delete('program/ihtiyac/:id')
+  removeNeed(@Auth() ctx: AuthContext, @Param('id') id: string) {
+    uuid.parse(id);
+    return this.db.tx(ctx, async (tx) => {
+      const b = await this.mgr(tx, ctx);
+      return this.staff.removeNeed(tx, ctx, b.branchId, id);
     });
   }
 

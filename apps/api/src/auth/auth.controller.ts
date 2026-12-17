@@ -63,6 +63,25 @@ export class AuthController {
     if (n > 30) throw new HttpException({ message: 'Çok fazla deneme. Bir dakika sonra tekrar deneyin.', code: 'RATE_LIMIT' }, HttpStatus.TOO_MANY_REQUESTS);
   }
 
+  /** Paket 09.19: davet bağlantısı (yalnız ad ve geçerlilik döner) */
+  @Public()
+  @Get('davet/:token')
+  async invite(@Param('token') token: string, @Req() req: Request) {
+    this.linkThrottle(req.ip ?? '');
+    const i = await this.auth.lookupInvite(token);
+    if (!i || !i.valid) throw new NotFoundException({ message: 'Davet bağlantısı geçersiz, kullanılmış veya süresi dolmuş', code: 'INVITE_INVALID' });
+    return { name: i.userName };
+  }
+
+  @Public()
+  @Post('davet/:token')
+  @HttpCode(200)
+  async acceptInvite(@Param('token') token: string, @Body() body: unknown, @Req() req: Request) {
+    this.linkThrottle(req.ip ?? '');
+    const d = z.object({ password: z.string().min(10, 'Parola en az 10 karakter').max(200) }).parse(body);
+    return this.auth.acceptInvite(token, d.password);
+  }
+
   @Roles('CENTER_ADMIN', 'FINANCE_STAFF', 'OWNER', 'BRANCH_STAFF')
   @Get('ben')
   me(@Auth() ctx: AuthContext) {

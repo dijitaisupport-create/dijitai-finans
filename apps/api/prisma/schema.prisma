@@ -415,6 +415,8 @@ model WorkShift {
   startsAt     DateTime? @db.Timestamp(0)
   endsAt       DateTime? @db.Timestamp(0)
   breakMinutes Int       @default(0)
+  /// Paket 09.18: mola başlangıcı (isteğe bağlı)
+  breakStart   DateTime? @db.Timestamp(0)
   jobRoleId    String?   @db.Uuid
   templateId   String?   @db.Uuid
   note         String?
@@ -721,6 +723,8 @@ model Counterparty {
   tenantId  String           @db.Uuid
   name      String
   kind      CounterpartyKind
+  /// Paket 09.16: kurum türü TRADE (tedarikçi/müşteri), BANK, PUBLIC (kamu kurumu), OTHER (diğer kişi/kurum)
+  partyClass String          @default("TRADE")
   taxId     String?
   note      String?
   active    Boolean          @default(true)
@@ -1922,6 +1926,8 @@ model OcrTestRun {
   fieldsChecked Int
   fieldsCorrect Int
   fields        Json     @default("{}")
+  /// Paket 09.21: REAL gerçek belge, SYNTHETIC sentetik, UNKNOWN eski kayıt (gerçek sayılmaz)
+  sampleOrigin  String   @default("UNKNOWN")
 
   @@unique([tenantId, id])
   @@map("ocr_test_run")
@@ -1939,4 +1945,41 @@ model OcrControl {
   updatedAt     DateTime  @default(now())
 
   @@map("ocr_control")
+}
+
+/// Paket 09.18: şube personel ihtiyacı (görev × saat aralığı; hafta içi/sonu, haftanın günü, tarih/özel gün)
+model StaffingNeed {
+  id          String    @id @default(uuid()) @db.Uuid
+  tenantId    String    @db.Uuid
+  branchId    String    @db.Uuid
+  scope       String
+  weekday     Int?
+  date        DateTime? @db.Date
+  label       String?
+  jobRoleId   String    @db.Uuid
+  startTime   String
+  endTime     String
+  count       Int
+  active      Boolean   @default(true)
+  createdById String?   @db.Uuid
+  createdAt   DateTime  @default(now())
+
+  @@unique([tenantId, id], map: "sn_tenant_id")
+  @@map("staffing_need")
+}
+
+/// Paket 09.19: tek kullanımlık hesap daveti (belirteç yalnız sha256 özeti)
+model UserInvite {
+  id          String    @id @default(uuid()) @db.Uuid
+  tenantId    String    @db.Uuid
+  userId      String    @db.Uuid
+  tokenHash   String    @unique(map: "ui_token")
+  expiresAt   DateTime
+  usedAt      DateTime?
+  revokedAt   DateTime?
+  createdById String?   @db.Uuid
+  createdAt   DateTime  @default(now())
+
+  @@unique([tenantId, id], map: "ui_tenant_id")
+  @@map("user_invite")
 }

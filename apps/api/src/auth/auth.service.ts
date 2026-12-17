@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { AppConfig, CONFIG } from '../config';
 import { PrismaService } from '../common/prisma.service';
 import { AuthContext, Permission, Role, ROLE_DEFAULT_PERMISSIONS } from './context';
-import { DUMMY_HASH, verifyPassword } from './password';
+import { DUMMY_HASH, hashPassword, verifyPassword } from './password';
 
 interface TokenPayload {
   sub: string;
@@ -46,6 +46,27 @@ export class AuthService {
     if (!/^[A-Za-z0-9_-]{32,64}$/.test(token)) return null;
     const rows = await this.db.client.$queryRaw<{ id: string; tenantId: string; branchId: string; branchName: string; valid: boolean }[]>`SELECT * FROM branch_link_lookup(${linkHash(token)})`;
     return rows[0] ?? null;
+  }
+
+  /** Paket 09.19: hesap daveti (müşteri bağlamı olmadan; yalnız ad ve geçerlilik) */
+  async lookupInvite(token: string) {
+    if (!/^[A-Za-z0-9_-]{32,64}$/.test(token)) return null;
+    const rows = await this.db.client.$queryRaw<{ id: string; tenantId: string; userId: string; userName: string; valid: boolean }[]>`SELECT * FROM user_invite_lookup(${linkHash(token)})`;
+    return rows[0] ?? null;
+  }
+
+  /** Davetle ilk parola: tek kullanımlık; açık oturumlar kapanır. Parola günlüğe yazılmaz. */
+  async acceptInvite(token: string, password: string) {
+    const inv = await this.lookupInvite(token);
+    if (!inv || !inv.valid) throw new UnauthorizedException({ message: 'Davet bağlantısı geçersiz, kullanılmış veya süresi dolmuş. Merkez yöneticisinden yeni bağlantı isteyin.', code: 'INVITE_INVALID' });
+    const passwordHash = await hashPassword(password);
+    await this.db.tx({ tenantId: inv.tenantId, userId: inv.userId }, async (tx) => {
+      const used = await tx.userInvite.updateMany({ where: { id: inv.id, usedAt: null, revokedAt: null }, data: { usedAt: new Date() } });
+      if (!used.count) throw new UnauthorizedException({ message: 'Davet bağlantısı zaten kullanılmış', code: 'INVITE_INVALID' });
+      await tx.user.update({ where: { id: inv.userId }, data: { passwordHash, scopeVersion: { increment: 1 } } });
+      await tx.auditLog.create({ data: { tenantId: inv.tenantId, userId: inv.userId, action: 'user.invite_accepted', entity: 'user', entityId: inv.userId } });
+    });
+    return { ok: true };
   }
 
   async login(email: string, password: string, ip: string, linkToken?: string): Promise<{ token: string; ctx: AuthContext }> {

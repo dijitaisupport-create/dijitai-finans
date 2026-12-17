@@ -10,6 +10,10 @@ import { AuthContext, hasPermission, inScope } from '../auth/context';
 import { AppConfig, CONFIG } from '../config';
 import { branchHours, businessOfBranch } from '../branchops/common';
 import { StaffService } from './staff.service';
+import { NeedDto } from './staff-branch.controller';
+import { hashPassword } from '../auth/password';
+import { randomBytes } from 'node:crypto';
+import { branchStaffRules, createInvite, PermissionEnum } from '../users/users.controller';
 
 const RoleDto = z.object({ name: z.string().trim().min(2, 'Görev adı en az 2 karakter').max(60), active: z.boolean().optional(), sortOrder: z.number().int().min(0).max(9999).optional() }).strict();
 const CardDto = z
@@ -33,6 +37,19 @@ const CardDto = z
   })
   .strict();
 const hm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
+/** Paket 09.19: personel kartından hesap açma. Patron hesabı buradan açılmaz. Parola yerine tek kullanımlık davet önerilir. */
+const AccountDto = z
+  .object({
+    email: z.string().trim().email('Geçerli bir e-posta girin'),
+    role: z.enum(['BRANCH_STAFF', 'FINANCE_STAFF', 'CENTER_ADMIN']),
+    branchManager: z.boolean().optional(),
+    permissions: z.array(PermissionEnum).default([]),
+    /** Şube personelinde boşsa kartın ana şubesi; merkez rollerinde işletme/şube kapsamı (merkez yöneticisinde boş = tümü) */
+    scopes: z.array(z.object({ businessId: uuid.optional(), branchId: uuid.optional() })).max(50).optional(),
+    mode: z.enum(['INVITE', 'PASSWORD']).default('INVITE'),
+    password: z.string().min(10, 'Parola en az 10 karakter').max(200).optional(),
+  })
+  .strict();
 
 /**
  * Paket 09.8, 09.11, 09.12 merkez tarafı: görev tanımları, personel kartının operasyon alanları ve tarihçesi,
@@ -157,6 +174,118 @@ export class StaffCenterController {
       }
       await tx.auditLog.create({ data: { tenantId: ctx.tenantId, userId: ctx.userId, action: 'employee.card', entity: 'employee', entityId: id, data: { fields: Object.keys(d) } } });
       return { ok: true };
+    });
+  }
+
+  /**
+   * Paket 09.19: personel kartından aynı işlemde kullanıcı hesabı. Yalnız "Kullanıcı yönetimi" izni olan merkez yöneticisi.
+   * Kartta bağlı hesap varsa veya e-posta kullanılıyorsa reddedilir (mükerrer hesap yok; var olan hesap "bağla" ile eklenir).
+   * Davet: tek kullanımlık, 72 saat geçerli bağlantı; kullanıcı kendi parolasını belirler. Bağlantı yalnız bu yanıtta döner.
+   */
+  @Roles('CENTER_ADMIN')
+  @HttpCode(201)
+  @Post(':id/kullanici')
+  account(@Auth() ctx: AuthContext, @Param('id') id: string, @Body() body: unknown) {
+    uuid.parse(id);
+    const d = AccountDto.parse(body);
+    if (!hasPermission(ctx, 'manage_users')) throw new ForbiddenException({ message: 'Kullanıcı yönetimi izni gerekir', code: 'PERMISSION_REQUIRED' });
+    if (d.mode === 'PASSWORD' && !d.password) throw new DomainError('Geçici parola girin ya da davet bağlantısı seçin', 'PASSWORD_REQUIRED');
+    if (d.mode === 'INVITE' && d.password) throw new DomainError('Davet seçildiğinde parola girilmez; kullanıcı kendi parolasını belirler', 'PASSWORD_NOT_ALLOWED');
+    return this.db.tx(ctx, async (tx) => {
+      const e = await this.emp(tx, ctx, id);
+      if (!e.active) throw new DomainError('Pasif personel için hesap açılmaz', 'INACTIVE');
+      if (e.userId) throw new DomainError('Bu personel kartının zaten bir kullanıcı hesabı var', 'CARD_HAS_USER', 409);
+      const email = d.email.toLowerCase();
+      const taken = await tx.user.findUnique({ where: { email }, select: { id: true } });
+      if (taken) throw new DomainError('Bu e-posta ile bir hesap zaten var. Yeni hesap yerine "Var olan hesaba bağla" seçeneğini kullanın.', 'EMAIL_TAKEN', 409);
+      let permissions = d.permissions;
+      let scopes = d.scopes ?? [];
+      if (d.role === 'BRANCH_STAFF') {
+        if (!scopes.length) {
+          if (!e.branchId) throw new DomainError('Kartta ana şube yok; şube kapsamını seçin', 'BRANCH_SCOPE_REQUIRED');
+          scopes = [{ branchId: e.branchId }];
+        }
+        permissions = d.branchManager ? ['branch_manager'] : [];
+        if (d.permissions.length && d.permissions.some((x) => x !== 'branch_manager')) throw new DomainError('Şube personeline merkez işlem izni verilemez', 'BRANCH_NO_PERMISSIONS');
+        branchStaffRules(permissions, scopes);
+      } else if (d.branchManager || permissions.includes('branch_manager')) {
+        throw new DomainError('Şube yöneticisi profili yalnız şube personeline verilir', 'BRANCH_MANAGER_ROLE');
+      } else if (d.role === 'FINANCE_STAFF' && !scopes.length) {
+        throw new DomainError('Finans çalışanı için işletme veya şube kapsamı seçin', 'SCOPE_REQUIRED');
+      }
+      // Kapsam, açan yöneticinin kapsamını aşamaz
+      for (const sc of scopes) {
+        if (sc.branchId && !(await tx.branch.findUnique({ where: { id: sc.branchId } }))) throw new DomainError('Şube bulunamadı', 'INVALID_REFERENCE');
+        if (sc.businessId && !(await tx.business.findUnique({ where: { id: sc.businessId } }))) throw new DomainError('İşletme bulunamadı', 'INVALID_REFERENCE');
+        const biz = sc.businessId ?? (sc.branchId ? await businessOfBranch(tx, sc.branchId, core.todayInTz()) : null);
+        if (!ctx.scope.all && !(biz && inScope(ctx.scope, biz, sc.branchId ?? null))) throw new DomainError('Kendi kapsamınız dışındaki işletme veya şube için hesap açamazsınız', 'OUT_OF_SCOPE', 403);
+      }
+      if (d.role === 'CENTER_ADMIN' && !ctx.scope.all) throw new DomainError('Sınırlı kapsamlı yönetici, merkez yöneticisi hesabı açamaz', 'OUT_OF_SCOPE', 403);
+      const passwordHash = await hashPassword(d.mode === 'PASSWORD' ? d.password! : randomBytes(32).toString('base64url'));
+      const u = await tx.user.create({ data: { tenantId: ctx.tenantId, email, name: e.fullName, role: d.role, passwordHash, permissions, scopes: { create: scopes.map((x) => ({ businessId: x.businessId ?? null, branchId: x.branchId ?? null })) } } });
+      await tx.employee.update({ where: { id }, data: { userId: u.id } });
+      const invite = d.mode === 'INVITE' ? await createInvite(tx, ctx, u.id) : null;
+      await tx.auditLog.create({ data: { tenantId: ctx.tenantId, userId: ctx.userId, action: 'user.create_from_card', entity: 'user', entityId: u.id, data: { employeeId: id, role: d.role, scopes: scopes.length, mode: d.mode } } });
+      return { userId: u.id, email, role: d.role, invite };
+    });
+  }
+
+  /** Davet bağlantısını yeniler (eskiler geçersizleşir). Hesap kullanılmaya başlandıysa parola sıfırlama için de kullanılabilir. */
+  @Roles('CENTER_ADMIN')
+  @HttpCode(201)
+  @Post(':id/davet')
+  reinvite(@Auth() ctx: AuthContext, @Param('id') id: string) {
+    uuid.parse(id);
+    if (!hasPermission(ctx, 'manage_users')) throw new ForbiddenException({ message: 'Kullanıcı yönetimi izni gerekir', code: 'PERMISSION_REQUIRED' });
+    return this.db.tx(ctx, async (tx) => {
+      const e = await this.emp(tx, ctx, id);
+      if (!e.userId) throw new DomainError('Kartın bağlı hesabı yok', 'NO_USER');
+      const u = await tx.user.findUnique({ where: { id: e.userId } });
+      if (!u || u.status !== 'ACTIVE') throw new DomainError('Hesap kapalı', 'ACCOUNT_DISABLED');
+      const invite = await createInvite(tx, ctx, u.id);
+      await tx.auditLog.create({ data: { tenantId: ctx.tenantId, userId: ctx.userId, action: 'user.reinvite', entity: 'user', entityId: u.id, data: { employeeId: id } } });
+      return { invite };
+    });
+  }
+
+  // ------------------------------------------------------------ 09.18 personel ihtiyacı (merkez)
+
+  private async branchInScope(tx: Tx, ctx: AuthContext, branchId: string) {
+    const biz = await businessOfBranch(tx, branchId, core.todayInTz());
+    if (!biz || !inScope(ctx.scope, biz, branchId)) throw new NotFoundException({ message: 'Şube bulunamadı', code: 'NOT_FOUND' });
+  }
+
+  @CenterStaff()
+  @Get('ihtiyac')
+  needs(@Auth() ctx: AuthContext, @Query() q: Record<string, string>) {
+    const f = z.object({ branchId: uuid }).parse(q);
+    return this.db.tx(ctx, async (tx) => {
+      await this.branchInScope(tx, ctx, f.branchId);
+      return { items: await this.staff.needs(tx, f.branchId), jobRoles: (await this.staff.jobRoles(tx, ctx.tenantId)).map((r) => ({ id: r.id, name: r.name })) };
+    });
+  }
+
+  @Roles('CENTER_ADMIN')
+  @HttpCode(200)
+  @Post('ihtiyac')
+  saveNeed(@Auth() ctx: AuthContext, @Body() body: unknown) {
+    const { branchId, ...d } = NeedDto.extend({ branchId: uuid }).parse(body);
+    return this.db.tx(ctx, async (tx) => {
+      await this.branchInScope(tx, ctx, branchId);
+      return this.staff.saveNeed(tx, ctx, branchId, d);
+    });
+  }
+
+  @Roles('CENTER_ADMIN')
+  @HttpCode(200)
+  @Post('ihtiyac/:id/kaldir')
+  removeNeed(@Auth() ctx: AuthContext, @Param('id') id: string) {
+    uuid.parse(id);
+    return this.db.tx(ctx, async (tx) => {
+      const n = await tx.staffingNeed.findUnique({ where: { id } });
+      if (!n) throw new NotFoundException({ message: 'İhtiyaç tanımı bulunamadı', code: 'NOT_FOUND' });
+      await this.branchInScope(tx, ctx, n.branchId);
+      return this.staff.removeNeed(tx, ctx, n.branchId, id);
     });
   }
 

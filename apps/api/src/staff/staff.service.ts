@@ -25,6 +25,7 @@ export interface ShiftRowView {
   startsAt: string | null;
   endsAt: string | null;
   breakMinutes: number;
+  breakStart: string | null;
   netMinutes: number | null;
   jobRoleId: string | null;
   jobRole: string | null;
@@ -50,6 +51,19 @@ export interface AssignInput {
   addSegment?: boolean;
   /** İzinli güne çalışma: yönetici izni kaldırıp vardiya verdiğini açıkça onaylar (yoksa reddedilir) */
   replaceLeave?: boolean;
+  /** Mola başlangıcı "SS:DD" (isteğe bağlı; personel ihtiyacı hesabında mola saatleri çalışmıyor sayılır) */
+  breakStart?: string | null;
+}
+
+/** Mola başlangıcını vardiya içine yerleştirir (gece yarısını geçen vardiyada ertesi gün olabilir); geçersizse hata */
+export function breakStartTs(startsAt: string | null, endsAt: string | null, breakMinutes: number, hhmm: string | null | undefined): string | null {
+  if (!hhmm) return null;
+  if (!startsAt || !endsAt || !breakMinutes) throw new DomainError('Mola saati yalnız molası olan çalışma vardiyasında girilir', 'BREAK_START_INVALID');
+  let t = `${startsAt.slice(0, 10)}T${hhmm}:00`;
+  if (t < startsAt) t = `${core.addDaysIso(startsAt.slice(0, 10), 1)}T${hhmm}:00`;
+  const end = new Date(toTs(t).getTime() + breakMinutes * 60_000).toISOString().slice(0, 19);
+  if (end > endsAt) throw new DomainError('Mola vardiya saatleri içinde olmalı', 'BREAK_START_INVALID');
+  return t;
 }
 
 /**
@@ -155,6 +169,7 @@ export class StaffService {
         endsAt: en,
         breakMinutes: r.breakMinutes,
         netMinutes: s && en ? core.netMinutes(s, en, r.breakMinutes) : null,
+        breakStart: fromTs(r.breakStart)?.slice(11, 16) ?? null,
         jobRoleId: r.jobRoleId,
         jobRole: roles.find((x) => x.id === r.jobRoleId)?.name ?? null,
         templateId: r.templateId,
@@ -195,6 +210,7 @@ export class StaffService {
       people,
       shifts,
       unplanned: people.filter((p) => !p.guest && !planned.has(p.id)).map((p) => p.id),
+      coverage: await this.coverage(tx, branchId, dates),
     };
   }
 
@@ -259,7 +275,8 @@ export class StaffService {
         if (c.length) throw await this.conflictError(tx, names.get(empId)!, date, c);
         if (replace.length) await tx.workShift.deleteMany({ where: { id: { in: replace.map((x) => x.id!) }, weekId: w.id } });
         try {
-          const r = await tx.workShift.create({ data: { tenantId: ctx.tenantId, weekId: w.id, branchId: workBranchId, employeeId: empId, workDate: dateOf(date), kind: base.kind, startsAt: base.startsAt ? toTs(base.startsAt) : null, endsAt: base.endsAt ? toTs(base.endsAt) : null, breakMinutes: base.breakMinutes, jobRoleId: d.jobRoleId ?? null, templateId: tpl.id, note: d.note?.trim() || null, createdById: ctx.userId } });
+          const bs = base.kind === 'WORK' ? breakStartTs(base.startsAt, base.endsAt, base.breakMinutes, d.breakStart) : null;
+          const r = await tx.workShift.create({ data: { tenantId: ctx.tenantId, weekId: w.id, branchId: workBranchId, employeeId: empId, workDate: dateOf(date), kind: base.kind, startsAt: base.startsAt ? toTs(base.startsAt) : null, endsAt: base.endsAt ? toTs(base.endsAt) : null, breakMinutes: base.breakMinutes, breakStart: bs ? toTs(bs) : null, jobRoleId: d.jobRoleId ?? null, templateId: tpl.id, note: d.note?.trim() || null, createdById: ctx.userId } });
           created.push(r.id);
           // Bellekteki liste güncellenir (aynı istekte sonraki günlerin çatışma kontrolü için)
           for (const x of replace) existing.splice(existing.indexOf(x), 1);
@@ -275,7 +292,7 @@ export class StaffService {
   }
 
   /** Tek satırı değiştir (saat, mola, görev, not) veya sil. Yalnız bu şubenin programındaki satır. */
-  async changeShift(tx: Tx, planBranchId: string, id: string, d: { start?: string; end?: string; breakMinutes?: number; jobRoleId?: string | null; note?: string | null } | 'DELETE') {
+  async changeShift(tx: Tx, planBranchId: string, id: string, d: { start?: string; end?: string; breakMinutes?: number; breakStart?: string | null; jobRoleId?: string | null; note?: string | null } | 'DELETE') {
     const r = await tx.workShift.findUnique({ where: { id } });
     const w = r ? await tx.scheduleWeek.findUnique({ where: { id: r.weekId } }) : null;
     if (!r || !w || w.branchId !== planBranchId) throw new NotFoundException({ message: 'Vardiya bulunamadı', code: 'NOT_FOUND' });
@@ -299,7 +316,18 @@ export class StaffService {
       const e = await tx.employee.findUniqueOrThrow({ where: { id: r.employeeId }, select: { fullName: true } });
       throw await this.conflictError(tx, e.fullName, date, c);
     }
-    await tx.workShift.update({ where: { id }, data: { startsAt: times.startsAt ? toTs(times.startsAt) : null, endsAt: times.endsAt ? toTs(times.endsAt) : null, breakMinutes: brk, ...(d.jobRoleId !== undefined ? { jobRoleId: d.jobRoleId } : {}), ...(d.note !== undefined ? { note: d.note?.trim() || null } : {}) } });
+    // Mola saati: verilmişse yeniden yerleştirilir; saat/mola değişip eski mola dışarıda kalırsa temizlenir
+    const oldBs = fromTs(r.breakStart)?.slice(11, 16) ?? null;
+    let bs: string | null = null;
+    if (d.breakStart !== undefined) bs = breakStartTs(times.startsAt, times.endsAt, brk, d.breakStart);
+    else if (oldBs && brk) {
+      try {
+        bs = breakStartTs(times.startsAt, times.endsAt, brk, oldBs);
+      } catch {
+        bs = null;
+      }
+    }
+    await tx.workShift.update({ where: { id }, data: { startsAt: times.startsAt ? toTs(times.startsAt) : null, endsAt: times.endsAt ? toTs(times.endsAt) : null, breakMinutes: brk, breakStart: bs ? toTs(bs) : null, ...(d.jobRoleId !== undefined ? { jobRoleId: d.jobRoleId } : {}), ...(d.note !== undefined ? { note: d.note?.trim() || null } : {}) } });
     await this.touch(tx, w.id);
     return { ok: true };
   }
@@ -437,6 +465,76 @@ export class StaffService {
   // ------------------------------------------------------------ personelin kendi vardiyası
 
   /** Personelin kendi yayımlanmış vardiyaları (bu ve gelecek hafta). Taslak program personele görünmez. */
+  // ------------------------------------------------------------ 09.18 personel ihtiyacı
+
+  async needs(tx: Tx, branchId: string) {
+    const rows = await tx.staffingNeed.findMany({ where: { branchId, active: true }, orderBy: [{ scope: 'asc' }, { weekday: 'asc' }, { date: 'asc' }, { startTime: 'asc' }] });
+    const roles = new Map((await tx.jobRole.findMany({ select: { id: true, name: true } })).map((r) => [r.id, r.name]));
+    return rows.map((r) => ({ id: r.id, scope: r.scope as core.NeedScope, weekday: r.weekday, date: fmtDate(r.date), label: r.label, jobRoleId: r.jobRoleId, jobRole: roles.get(r.jobRoleId) ?? '—', start: r.startTime, end: r.endTime, count: r.count }));
+  }
+
+  async saveNeed(tx: Tx, ctx: AuthContext, branchId: string, d: { id?: string; scope: core.NeedScope; weekday?: number | null; date?: string | null; label?: string | null; jobRoleId: string; start: string; end: string; count: number }) {
+    const rule = { scope: d.scope, weekday: d.scope === 'DOW' ? (d.weekday ?? null) : null, date: d.scope === 'DATE' ? (d.date ?? null) : null, jobRoleId: d.jobRoleId, start: d.start, end: d.end, count: d.count };
+    const err = core.validateNeed(rule);
+    if (err) throw new DomainError(err, 'NEED_INVALID');
+    if (!(await tx.jobRole.findFirst({ where: { id: d.jobRoleId, active: true } }))) throw new DomainError('Görevi listeden seçin', 'INVALID_REFERENCE');
+    const data = { scope: rule.scope, weekday: rule.weekday, date: rule.date ? dateOf(rule.date) : null, label: d.scope === 'DATE' ? d.label?.trim() || null : null, jobRoleId: d.jobRoleId, startTime: d.start, endTime: d.end, count: d.count };
+    if (d.id) {
+      const old = await tx.staffingNeed.findUnique({ where: { id: d.id } });
+      if (!old || old.branchId !== branchId || !old.active) throw new NotFoundException({ message: 'İhtiyaç tanımı bulunamadı', code: 'NOT_FOUND' });
+      await tx.staffingNeed.update({ where: { id: d.id }, data });
+      await tx.auditLog.create({ data: { tenantId: ctx.tenantId, userId: ctx.userId, action: 'staffing_need.update', entity: 'staffing_need', entityId: d.id, data: { branchId } } });
+      return { id: d.id };
+    }
+    const r = await tx.staffingNeed.create({ data: { tenantId: ctx.tenantId, branchId, ...data, createdById: ctx.userId } });
+    await tx.auditLog.create({ data: { tenantId: ctx.tenantId, userId: ctx.userId, action: 'staffing_need.create', entity: 'staffing_need', entityId: r.id, data: { branchId } } });
+    return { id: r.id };
+  }
+
+  async removeNeed(tx: Tx, ctx: AuthContext, branchId: string, id: string) {
+    const old = await tx.staffingNeed.findUnique({ where: { id } });
+    if (!old || old.branchId !== branchId || !old.active) throw new NotFoundException({ message: 'İhtiyaç tanımı bulunamadı', code: 'NOT_FOUND' });
+    await tx.staffingNeed.update({ where: { id }, data: { active: false } });
+    await tx.auditLog.create({ data: { tenantId: ctx.tenantId, userId: ctx.userId, action: 'staffing_need.remove', entity: 'staffing_need', entityId: id, data: { branchId } } });
+    return { ok: true };
+  }
+
+  /**
+   * Günlerin görev bazlı personel karşılaması. Vardiyanın görevi yoksa personelin ana görevi kullanılır. Bir kişi bir
+   * dilimde yalnız bir görevi karşılar; mola saatleri çalışmıyor sayılır. İhtiyaç tanımlı değilse uyarı üretilmez.
+   */
+  async coverage(tx: Tx, branchId: string, dates: string[]) {
+    const rules = (await this.needs(tx, branchId)).map((r) => ({ id: r.id, scope: r.scope, weekday: r.weekday, date: r.date, jobRoleId: r.jobRoleId, start: r.start, end: r.end, count: r.count }));
+    const roles = new Map((await tx.jobRole.findMany({ select: { id: true, name: true } })).map((r) => [r.id, r.name]));
+    if (!rules.length) return { defined: false, days: dates.map((date) => ({ date, scope: null, shortages: [], overstaffed: [], unplanned: [], ranges: [], estimatedBreaks: 0, missingTotal: 0 })) };
+    const rows = await tx.workShift.findMany({ where: { branchId, kind: 'WORK', workDate: { gte: dateOf(core.addDaysIso(dates[0], -1)), lte: dateOf(dates[dates.length - 1]) } } });
+    const emps = new Map((await tx.employee.findMany({ where: { id: { in: [...new Set(rows.map((r) => r.employeeId))] } }, select: { id: true, jobRoleId: true } })).map((e) => [e.id, e.jobRoleId]));
+    const fmt = (x: core.CoverageRange) => ({ jobRoleId: x.jobRoleId, jobRole: roles.get(x.jobRoleId) ?? '—', start: core.fmtMin(x.start), end: x.end % 1440 === 0 && x.end > 0 ? '24:00' : core.fmtMin(x.end), need: x.need, planned: x.planned, gap: x.gap, status: x.status, breakCaused: x.breakCaused });
+    const days = dates.map((date) => {
+      const base = toTs(`${date}T00:00:00`).getTime();
+      const shifts = rows.map((r) => ({
+        employeeId: r.employeeId,
+        jobRoleId: r.jobRoleId ?? emps.get(r.employeeId) ?? null,
+        start: Math.round((r.startsAt!.getTime() - base) / 60000),
+        end: Math.round((r.endsAt!.getTime() - base) / 60000),
+        breakMinutes: r.breakMinutes,
+        breakStart: r.breakStart ? Math.round((r.breakStart.getTime() - base) / 60000) : null,
+      })).filter((x) => x.end > 0 && x.start < 2880);
+      const c = core.dayCoverage(date, rules, shifts);
+      // Eksik kişi sayısı: görev başına günün en büyük açığı (aynı kişi iki kez sayılmaz)
+      const missing = new Map<string, number>();
+      for (const r of c.shortages) missing.set(r.jobRoleId, Math.max(missing.get(r.jobRoleId) ?? 0, r.gap));
+      return { date, scope: c.scope, ranges: c.ranges.map(fmt), shortages: c.shortages.map(fmt), overstaffed: c.overstaffed.map(fmt), unplanned: c.unplanned.map(fmt), estimatedBreaks: c.estimatedBreaks, missingTotal: [...missing.values()].reduce((a, b) => a + b, 0) };
+    });
+    return { defined: true, days };
+  }
+
+  /** Belirli bir anda görev bazında açık (Kim Nerede için) */
+  shortageAt(day: { ranges: { start: string; end: string; gap: number; status: string }[] }, time: string | null) {
+    if (!time) return null;
+    return day.ranges.filter((r) => r.start <= time && time < r.end && (r.status === 'SHORT' || r.status === 'UNPLANNED')).reduce((a, r) => a + r.gap, 0);
+  }
+
   async myShifts(tx: Tx, ctx: AuthContext, today: string) {
     const emp = await tx.employee.findFirst({ where: { userId: ctx.userId, active: true }, select: { id: true, fullName: true, branchId: true } });
     if (!emp) return { linked: false as const, today, shifts: [], unread: 0 };
@@ -519,6 +617,9 @@ export class StaffService {
       const ws2 = weekStatus.get(b.id) ?? null;
       // Personeli ve planlı çalışanı olmayan şube listede kalabalık yapmaz (şube filtrelenmişse gösterilir)
       if (!home.length && !here.length && !f.branchId) continue;
+      const cov = await this.coverage(tx, b.id, [f.date]);
+      const today = cov.days[0];
+      const shortNow = cov.defined ? this.shortageAt(today, f.time) : null;
       byBranch.push({
         branchId: b.id,
         branch: b.name,
@@ -533,8 +634,15 @@ export class StaffService {
         atOtherBranches: home.filter((p) => p.temporary).length,
         weekStatus: ws2 === 'PUBLISHED' ? 'PUBLISHED' : ws2 === 'DRAFT' ? 'DRAFT' : 'NONE',
         weekStatusLabel: ws2 === 'PUBLISHED' ? 'Yayımlandı' : ws2 === 'DRAFT' ? 'Taslak (yayımlanmadı)' : 'Hazırlanmadı',
-        /** Eksik: personeli olan şubede bugün planlı kimse yok ya da açık saatte şu an planlı kimse yok (asgari kadro tanımı yok) */
-        understaffed: home.length > 0 && (here.length === 0 || (openNow && nowCount === 0)),
+        /** Eksik personel yalnız tanımlı ihtiyaca göre (tanım yoksa uyarı üretilmez) */
+        needsDefined: cov.defined,
+        missingToday: cov.defined ? today.missingTotal : null,
+        missingNow: shortNow,
+        shortageRanges: cov.defined ? today.shortages.length : null,
+        unplannedRanges: cov.defined ? today.unplanned.length : null,
+        understaffed: cov.defined && (f.time ? (shortNow ?? 0) > 0 : today.missingTotal > 0),
+        /** Bugün planlı kimse olmayan, personeli olan şube (ihtiyaç tanımından bağımsız bilgi) */
+        nobodyPlanned: home.length > 0 && here.length === 0,
         openNow: at ? openNow : null,
       });
     }

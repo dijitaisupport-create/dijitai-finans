@@ -28,7 +28,7 @@ export const ENTRY_TYPES = [
 ] as const;
 
 /** Alacak/borç satırı oluşturan türler: cari bağlanabilir */
-const CP_TYPES: string[] = ['CREDIT_SALE', 'EXPENSE_ACCRUED', 'COST_ACCRUED', 'EXPENSE_PAID', 'COST_PAID', 'PAYABLE_PAYMENT', 'RENT_ACCRUAL', 'COLLECTION'];
+const CP_TYPES: string[] = ['CASH_SALE', 'CARD_SALE', 'RETURN', 'CREDIT_SALE', 'EXPENSE_ACCRUED', 'COST_ACCRUED', 'EXPENSE_PAID', 'COST_PAID', 'PAYABLE_PAYMENT', 'RENT_ACCRUAL', 'COLLECTION'];
 const DUE_TYPES: string[] = ['CREDIT_SALE', 'EXPENSE_ACCRUED', 'COST_ACCRUED', 'RENT_ACCRUAL'];
 
 const EntryDto = z
@@ -113,8 +113,9 @@ export class TransactionsController {
       if (f.type) conds.push(Prisma.sql`j.type = ${f.type}`);
       const where = Prisma.join(conds, ' AND ');
       const pageSize = 50;
-      const rows = await tx.$queryRaw<{ id: string; date: Date; type: string; memo: string | null; businessId: string; total: string; reversed: boolean; isReversal: boolean; categories: string | null; branchIds: string | null; invoiceless: boolean }[]>`
-        SELECT j.id, j.date, j.type, j.memo, j."businessId", j.invoiceless,
+      const rows = await tx.$queryRaw<{ id: string; date: Date; type: string; memo: string | null; businessId: string; total: string; reversed: boolean; isReversal: boolean; categories: string | null; branchIds: string | null; invoiceless: boolean; counterpartyId: string | null; employeeId: string | null; partnerId: string | null; loanInstallmentId: string | null; transferId: string | null; otherBusinessId: string | null }[]>`
+        SELECT j.id, j.date, j.type, j.memo, j."businessId", j.invoiceless, j."counterpartyId", j."employeeId", j."partnerId", j."loanInstallmentId", j."transferId",
+          (SELECT x."counterpartyBusinessId" FROM journal_line x WHERE x."journalId" = j.id AND x."counterpartyBusinessId" IS NOT NULL LIMIT 1) AS "otherBusinessId",
           (SELECT COALESCE(SUM(x.amount),0) FROM journal_line x WHERE x."journalId" = j.id AND x.amount > 0)::text AS total,
           (j."reversedById" IS NOT NULL) AS reversed, (j."reversalOfId" IS NOT NULL) AS "isReversal",
           (SELECT string_agg(DISTINCT x.category, ', ') FROM journal_line x WHERE x."journalId" = j.id) AS categories,
@@ -123,10 +124,12 @@ export class TransactionsController {
         WHERE EXISTS (SELECT 1 FROM journal_line l WHERE l."journalId" = j.id AND ${where}) AND ${informalFilter(ctx, 'j')}
         ORDER BY j.date DESC, j."createdAt" DESC
         LIMIT ${pageSize + 1} OFFSET ${(f.page - 1) * pageSize}`;
+      const page = rows.slice(0, pageSize);
+      const parties = await resolveParties(tx, ctx, page);
       return {
         page: f.page,
         hasMore: rows.length > pageSize,
-        items: rows.slice(0, pageSize).map((r) => ({ ...r, date: fmtDate(r.date), branchIds: r.branchIds ? r.branchIds.split(',') : [] })),
+        items: page.map(({ counterpartyId: _c, employeeId: _e, partnerId: _p, loanInstallmentId: _l, transferId: _t, otherBusinessId: _o, ...r }) => ({ ...r, memo: _e && !hasPermission(ctx, 'payroll') ? null : r.memo, date: fmtDate(r.date), branchIds: r.branchIds ? r.branchIds.split(',') : [], party: parties.get(r.id)! })),
       };
     });
   }
@@ -325,4 +328,42 @@ export class TransactionsController {
     const dto = z.object({ reason: z.string().trim().min(5, 'Gerekçe en az 5 karakter'), date: isoDate.optional() }).parse(body);
     return this.db.tx(ctx, (tx) => this.ledger.reverse(tx, ctx, id, dto.reason, dto.date));
   }
+}
+
+/**
+ * Paket 09.16: hareketin karşı tarafı (tür + görünen ad). Personel adı bordro, ortak adı "Ortaklar ve sermaye" izni ister;
+ * izin yoksa yalnız tür gösterilir. İç transferde karşı taraf yoktur (cari oluşturulmaz).
+ */
+export async function resolveParties(
+  tx: Tx,
+  ctx: AuthContext,
+  rows: { id: string; counterpartyId: string | null; employeeId: string | null; partnerId: string | null; loanInstallmentId: string | null; transferId: string | null; otherBusinessId: string | null; type: string }[],
+) {
+  const ids = (k: 'counterpartyId' | 'employeeId' | 'partnerId' | 'otherBusinessId') => [...new Set(rows.map((r) => r[k]).filter(Boolean) as string[])];
+  const cps = new Map((await tx.counterparty.findMany({ where: { id: { in: ids('counterpartyId') } }, select: { id: true, name: true, kind: true, partyClass: true } })).map((c) => [c.id, c]));
+  const emps = hasPermission(ctx, 'payroll') ? new Map((await tx.employee.findMany({ where: { id: { in: ids('employeeId') } }, select: { id: true, fullName: true } })).map((e) => [e.id, e.fullName])) : new Map<string, string>();
+  const parts = hasPermission(ctx, 'partners') ? new Map((await tx.partner.findMany({ where: { id: { in: ids('partnerId') } }, select: { id: true, name: true } })).map((p) => [p.id, p.name])) : new Map<string, string>();
+  const bizs = new Map((await tx.business.findMany({ where: { id: { in: ids('otherBusinessId') } }, select: { id: true, name: true } })).map((b) => [b.id, b.name]));
+  const SALE_TYPES = ['SALE', 'CASH_SALE', 'CARD_SALE', 'CREDIT_SALE', 'COLLECTION', 'RENT_ACCRUAL', 'RETURN'];
+  const out = new Map<string, { type: core.PartyType; label: string; name: string | null; id: string | null }>();
+  for (const r of rows) {
+    const cp = r.counterpartyId ? cps.get(r.counterpartyId) : null;
+    const type = core.partyTypeOf({
+      counterparty: cp ? { kind: cp.kind, class: cp.partyClass } : null,
+      side: SALE_TYPES.includes(r.type) ? 'CUSTOMER' : 'SUPPLIER',
+      employeeId: r.employeeId,
+      partnerId: r.partnerId,
+      loanId: r.loanInstallmentId ?? (r.type.startsWith('LOAN_') ? r.id : null),
+      counterpartyBusinessId: r.otherBusinessId,
+      internalTransfer: !!r.transferId,
+    });
+    const name =
+      type === 'PARTNER' ? (parts.get(r.partnerId!) ?? null)
+      : type === 'EMPLOYEE' ? (emps.get(r.employeeId!) ?? null)
+      : type === 'GROUP_COMPANY' ? (bizs.get(r.otherBusinessId!) ?? null)
+      : cp ? cp.name : null;
+    const id = type === 'PARTNER' ? (parts.has(r.partnerId!) ? r.partnerId : null) : type === 'GROUP_COMPANY' ? r.otherBusinessId : cp ? cp.id : null;
+    out.set(r.id, { type, label: core.PARTY_LABEL[type], name, id });
+  }
+  return out;
 }

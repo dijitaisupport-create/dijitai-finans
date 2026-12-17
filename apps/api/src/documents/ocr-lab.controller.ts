@@ -18,6 +18,8 @@ const ReadDto = z.object({ kind: z.enum(KINDS).optional(), method: z.enum(['otom
 const CompareDto = z
   .object({
     kind: z.enum(KINDS),
+    /** Paket 09.21: gerçek belge mi sentetik test belgesi mi (raporlarda ayrı tutulur; birleştirilmez) */
+    sampleOrigin: z.enum(['REAL', 'SYNTHETIC'], { message: 'Belgenin gerçek mi sentetik mi olduğunu seçin' }),
     sourceKind: z.enum(['image', 'heic', 'pdf']),
     method: z.string().max(40).nullable(),
     durationMs: z.number().int().min(0).max(600_000).nullable(),
@@ -137,48 +139,79 @@ export class OcrLabController {
     const d = CompareDto.parse(body);
     const results = d.fields
       .filter((f) => f.actual !== null)
-      .map((f) => ({ key: f.key, correct: core.compareField(f.key, f.read, f.actual), read: f.read !== null, present: !!f.actual?.trim() }));
+      .map((f) => ({ key: f.key, correct: core.compareField(f.key, f.read, f.actual), read: f.read !== null && f.read.trim() !== '', present: !!f.actual?.trim(), readValue: f.read, actualValue: f.actual }));
     if (!results.length) throw new DomainError('Karşılaştırmak için en az bir alanın gerçek değerini girin (belgede yoksa boş bırakıp "belgede yok" işaretleyin)', 'NOTHING_TO_COMPARE');
     const correct = results.filter((r) => r.correct).length;
     return this.db.tx(ctx, async (tx) => {
       const run = await tx.ocrTestRun.create({
-        data: { tenantId: ctx.tenantId, createdById: ctx.userId, docKind: d.kind, sourceKind: d.sourceKind, method: d.method, durationMs: d.durationMs, peakRssMb: d.peakRssMb, fieldsChecked: results.length, fieldsCorrect: correct, fields: Object.fromEntries(results.map((r) => [r.key, { c: r.correct, r: r.read, p: r.present }])) },
+        data: { tenantId: ctx.tenantId, createdById: ctx.userId, docKind: d.kind, sampleOrigin: d.sampleOrigin, sourceKind: d.sourceKind, method: d.method, durationMs: d.durationMs, peakRssMb: d.peakRssMb, fieldsChecked: results.length, fieldsCorrect: correct, fields: Object.fromEntries(results.map((r) => [r.key, { c: r.correct, r: r.read, p: r.present }])) },
       });
-      return { id: run.id, checked: results.length, correct, pct: Math.round((100 * correct) / results.length), fields: results.map((r) => ({ key: r.key, label: core.FIELD_LABEL[r.key], correct: r.correct })) };
+      // Değerler yalnız bu yanıtta döner (saklanmaz, günlüğe yazılmaz)
+      return {
+        id: run.id,
+        sampleOrigin: d.sampleOrigin,
+        checked: results.length,
+        correct,
+        wrong: results.filter((r) => fieldStatus(r) === 'WRONG').length,
+        empty: results.filter((r) => fieldStatus(r) === 'EMPTY').length,
+        pct: Math.round((100 * correct) / results.length),
+        durationMs: d.durationMs,
+        peakRssMb: d.peakRssMb,
+        fields: results.map((r) => ({ key: r.key, label: core.FIELD_LABEL[r.key], correct: r.correct, status: fieldStatus(r), statusLabel: FIELD_STATUS_LABEL[fieldStatus(r)], read: r.readValue, actual: r.actualValue })),
+      };
     });
   }
 
-  /** Belge türüne ve alana göre doğruluk (yalnız bu ekranda karşılaştırılan belgeler; sentetik değil) */
+  /**
+   * Belge türüne ve alana göre doğruluk. Gerçek (REAL), sentetik (SYNTHETIC) ve türü belirtilmemiş eski (UNKNOWN) sonuçlar
+   * ayrı bölümlerdir; birbirine karıştırılmaz ve gerçek doğruluk yalnız REAL bölümünden okunur. Alan değerleri saklanmaz.
+   */
   @Roles('CENTER_ADMIN')
   @Get('rapor')
   report(@Auth() ctx: AuthContext) {
     return this.db.tx(ctx, async (tx) => {
-      const runs = await tx.ocrTestRun.findMany({ orderBy: { createdAt: 'desc' }, take: 2000 });
-      const byKind = new Map<string, { runs: number; checked: number; correct: number; ms: number[]; rss: number[] }>();
-      const byField = new Map<string, { checked: number; correct: number; misread: number; missed: number }>();
-      for (const r of runs) {
-        const k = byKind.get(r.docKind) ?? { runs: 0, checked: 0, correct: 0, ms: [], rss: [] };
-        k.runs++;
-        k.checked += r.fieldsChecked;
-        k.correct += r.fieldsCorrect;
-        if (r.durationMs !== null) k.ms.push(r.durationMs);
-        if (r.peakRssMb !== null) k.rss.push(r.peakRssMb);
-        byKind.set(r.docKind, k);
-        for (const [key, v] of Object.entries(r.fields as Record<string, { c: boolean; r: boolean; p: boolean }>)) {
-          const f = byField.get(key) ?? { checked: 0, correct: 0, misread: 0, missed: 0 };
-          f.checked++;
-          if (v.c) f.correct++;
-          else if (v.r) f.misread++;
-          else f.missed++;
-          byField.set(key, f);
-        }
-      }
+      const runs = await tx.ocrTestRun.findMany({ orderBy: { createdAt: 'desc' }, take: 5000 });
       const median = (a: number[]) => (a.length ? [...a].sort((x, y) => x - y)[Math.floor((a.length - 1) / 2)] : null);
+      const section = (origin: 'REAL' | 'SYNTHETIC' | 'UNKNOWN') => {
+        const own = runs.filter((r) => (r.sampleOrigin ?? 'UNKNOWN') === origin);
+        const byKind = new Map<string, { runs: number; checked: number; correct: number; wrong: number; empty: number; ms: number[]; rss: number[] }>();
+        const byField = new Map<string, { checked: number; correct: number; wrong: number; empty: number }>();
+        for (const r of own) {
+          const k = byKind.get(r.docKind) ?? { runs: 0, checked: 0, correct: 0, wrong: 0, empty: 0, ms: [], rss: [] };
+          k.runs++;
+          k.checked += r.fieldsChecked;
+          k.correct += r.fieldsCorrect;
+          if (r.durationMs !== null) k.ms.push(r.durationMs);
+          if (r.peakRssMb !== null) k.rss.push(r.peakRssMb);
+          for (const [key, v] of Object.entries(r.fields as Record<string, { c: boolean; r: boolean; p: boolean }>)) {
+            const f = byField.get(key) ?? { checked: 0, correct: 0, wrong: 0, empty: 0 };
+            f.checked++;
+            const st = fieldStatus({ correct: v.c, read: v.r, present: v.p });
+            if (st === 'CORRECT') f.correct++;
+            else if (st === 'WRONG') (f.wrong++, k.wrong++);
+            else (f.empty++, k.empty++);
+            byField.set(key, f);
+          }
+          byKind.set(r.docKind, k);
+        }
+        const checked = own.reduce((s2, r) => s2 + r.fieldsChecked, 0);
+        const correct = own.reduce((s2, r) => s2 + r.fieldsCorrect, 0);
+        return {
+          origin,
+          label: origin === 'REAL' ? 'Gerçek belgeler' : origin === 'SYNTHETIC' ? 'Sentetik test belgeleri' : 'Türü belirtilmemiş eski sonuçlar',
+          total: { runs: own.length, checked, correct, pct: checked ? Math.round((100 * correct) / checked) : null, medianMs: median(own.map((r) => r.durationMs).filter((x): x is number => x !== null)), maxRssMb: own.some((r) => r.peakRssMb !== null) ? Math.max(...own.map((r) => r.peakRssMb ?? 0)) : null },
+          byKind: [...byKind.entries()].map(([kind, k]) => ({ kind, label: core.DOC_TYPE_LABEL[kind as core.DocType] ?? kind, runs: k.runs, checked: k.checked, correct: k.correct, wrong: k.wrong, empty: k.empty, pct: k.checked ? Math.round((100 * k.correct) / k.checked) : null, medianMs: median(k.ms), maxRssMb: k.rss.length ? Math.max(...k.rss) : null })),
+          byField: [...byField.entries()].map(([key, f]) => ({ key, label: core.FIELD_LABEL[key as core.FieldKey] ?? key, ...f, pct: f.checked ? Math.round((100 * f.correct) / f.checked) : null })).sort((a, b) => (a.pct ?? 0) - (b.pct ?? 0)),
+        };
+      };
+      const sections = (['REAL', 'SYNTHETIC', 'UNKNOWN'] as const).map(section).filter((x) => x.origin !== 'UNKNOWN' || x.total.runs > 0);
       return {
-        note: 'Yalnız bu ekranda gerçek değerle karşılaştırılan belgelerden hesaplanır. Örnek az ise oran genellenemez.',
-        total: { runs: runs.length, checked: runs.reduce((s, r) => s + r.fieldsChecked, 0), correct: runs.reduce((s, r) => s + r.fieldsCorrect, 0) },
-        byKind: [...byKind.entries()].map(([kind, k]) => ({ kind, label: core.DOC_TYPE_LABEL[kind as core.DocType] ?? kind, runs: k.runs, checked: k.checked, correct: k.correct, pct: k.checked ? Math.round((100 * k.correct) / k.checked) : null, medianMs: median(k.ms), maxRssMb: k.rss.length ? Math.max(...k.rss) : null })),
-        byField: [...byField.entries()].map(([key, f]) => ({ key, label: core.FIELD_LABEL[key as core.FieldKey] ?? key, ...f, pct: f.checked ? Math.round((100 * f.correct) / f.checked) : null })).sort((a, b) => (a.pct ?? 0) - (b.pct ?? 0)),
+        note: 'Gerçek ve sentetik sonuçlar ayrı hesaplanır ve birleştirilmez. Gerçek doğruluk yalnız "Gerçek belgeler" bölümüdür. Örnek az ise oran genellenemez.',
+        sections,
+        // Geriye uyumluluk: eski ekran alanları yalnız gerçek belge bölümünden
+        total: sections[0].total,
+        byKind: sections[0].byKind,
+        byField: sections[0].byField.map((f) => ({ ...f, misread: f.wrong, missed: f.empty })),
       };
     });
   }
@@ -190,4 +223,12 @@ export class OcrLabController {
   clear(@Auth() ctx: AuthContext) {
     return this.db.tx(ctx, async (tx) => ({ deleted: (await tx.ocrTestRun.deleteMany({})).count }));
   }
+}
+
+type FieldStatus = 'CORRECT' | 'WRONG' | 'EMPTY';
+const FIELD_STATUS_LABEL: Record<FieldStatus, string> = { CORRECT: 'Doğru', WRONG: 'Hatalı okundu', EMPTY: 'Okunamadı (boş)' };
+/** Doğru; okundu ama yanlış (finansal risk); boş (okunamadı veya belgede olmayan alana değer verilmedi) */
+function fieldStatus(r: { correct: boolean; read: boolean; present: boolean }): FieldStatus {
+  if (r.correct) return 'CORRECT';
+  return r.read ? 'WRONG' : 'EMPTY';
 }

@@ -6,9 +6,11 @@ import { uuid } from '../common/validate';
 import { Auth, Roles, RequirePermission } from '../auth/decorators';
 import { AuthContext } from '../auth/context';
 import { hashPassword } from '../auth/password';
+import { randomBytes } from 'node:crypto';
+import { linkHash } from '../auth/auth.service';
 
 const ScopeEntry = z.object({ businessId: uuid.optional(), branchId: uuid.optional() }).refine((v) => v.businessId || v.branchId, 'İşletme veya şube seçin');
-const PermissionEnum = z.enum(['approve', 'payroll', 'import', 'period_close', 'manage_users', 'documents', 'informal_cash', 'partners', 'branch_manager']);
+export const PermissionEnum = z.enum(['approve', 'payroll', 'import', 'period_close', 'manage_users', 'documents', 'informal_cash', 'partners', 'branch_manager']);
 const CreateDto = z.object({
   email: z.string().email(),
   name: z.string().trim().min(2).max(80),
@@ -25,7 +27,7 @@ const UpdateDto = z.object({
   status: z.enum(['ACTIVE', 'DISABLED']).optional(),
 });
 /** Şube personeli: yalnız şube kapsamı (en az bir şube); merkez işlem izni verilmez, yalnız "Şube yöneticisi" profili */
-function branchStaffRules(permissions: string[], scopes: { businessId?: string; branchId?: string }[]) {
+export function branchStaffRules(permissions: string[], scopes: { businessId?: string; branchId?: string }[]) {
   if (permissions.some((p) => p !== 'branch_manager')) throw new DomainError('Şube personeline merkez işlem izni verilemez', 'BRANCH_NO_PERMISSIONS');
   if (!scopes.length || scopes.some((s) => !s.branchId || s.businessId)) throw new DomainError('Şube personeli için yalnız şube seçin (en az bir şube)', 'BRANCH_SCOPE_REQUIRED');
 }
@@ -125,4 +127,13 @@ export class UsersController {
     if (bIds.length && (await tx.business.count({ where: { id: { in: bIds } } })) !== new Set(bIds).size) throw new DomainError('İşletme bulunamadı', 'INVALID_REFERENCE');
     if (brIds.length && (await tx.branch.count({ where: { id: { in: brIds } } })) !== new Set(brIds).size) throw new DomainError('Şube bulunamadı', 'INVALID_REFERENCE');
   }
+}
+
+/** Paket 09.19: tek kullanımlık hesap daveti (72 saat). Belirteç yalnız özetle saklanır; bağlantı bir kez döner. */
+export async function createInvite(tx: Tx, ctx: AuthContext, userId: string) {
+  await tx.userInvite.updateMany({ where: { userId, usedAt: null, revokedAt: null }, data: { revokedAt: new Date() } });
+  const token = randomBytes(32).toString('base64url');
+  const expiresAt = new Date(Date.now() + 72 * 3600_000);
+  await tx.userInvite.create({ data: { tenantId: ctx.tenantId, userId, tokenHash: linkHash(token), expiresAt, createdById: ctx.userId } });
+  return { path: `/davet/${token}`, expiresAt: expiresAt.toISOString() };
 }

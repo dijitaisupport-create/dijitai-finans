@@ -4,17 +4,60 @@ import type { JournalDraft } from './ledger';
 
 // ---------------------------------------------------------------- Ortaklar ve sermaye
 
-export const PARTNER_MOVES = ['PARTNER_CAPITAL', 'PARTNER_DEPOSIT', 'PARTNER_WITHDRAWAL', 'PROFIT_DISTRIBUTION'] as const;
+export const PARTNER_MOVES = [
+  'PARTNER_CAPITAL',
+  'PARTNER_DEPOSIT',
+  'PARTNER_WITHDRAWAL',
+  'PROFIT_DISTRIBUTION',
+  // Paket 09.17
+  'PARTNER_DEBT_REPAYMENT',
+  'PAID_FOR_PARTNER',
+  'PARTNER_PAID_FOR_COMPANY',
+  'EXPENSE_REIMBURSEMENT',
+  'PARTNER_ADVANCE',
+  'DIVIDEND_PAYMENT',
+] as const;
 export type PartnerMove = (typeof PARTNER_MOVES)[number];
 
+/** Ortak hareketinin nakit yönü: OUT_DIRECT ortağa doğrudan, OUT_THIRD_PARTY ortak adına üçüncü kişiye, IN ortaktan giriş, NONE nakitsiz */
+export type PartnerCashFlow = 'OUT_DIRECT' | 'OUT_THIRD_PARTY' | 'IN' | 'NONE';
+export const PARTNER_MOVE_FLOW: Record<PartnerMove, PartnerCashFlow> = {
+  PARTNER_CAPITAL: 'IN',
+  PARTNER_DEPOSIT: 'IN',
+  PARTNER_WITHDRAWAL: 'OUT_DIRECT',
+  PROFIT_DISTRIBUTION: 'NONE',
+  PARTNER_DEBT_REPAYMENT: 'OUT_DIRECT',
+  PAID_FOR_PARTNER: 'OUT_THIRD_PARTY',
+  PARTNER_PAID_FOR_COMPANY: 'NONE',
+  EXPENSE_REIMBURSEMENT: 'OUT_DIRECT',
+  PARTNER_ADVANCE: 'OUT_DIRECT',
+  DIVIDEND_PAYMENT: 'OUT_DIRECT',
+};
+
 /**
- * Ortak hareketleri (doğrulanmış sınıflandırma; hiçbiri faaliyet geliri/gideri değildir):
+ * Ortak hareketleri (hiçbiri faaliyet geliri değildir; yalnız ortağın şirket adına ödediği GİDER şirketin gerçek gideridir):
  * - PARTNER_CAPITAL: sermaye girişi. Borç kasa/banka, alacak EQUITY (sermaye).
  * - PARTNER_DEPOSIT: ortak şirkete para yatırdı (ortağa borç). Borç kasa/banka, alacak PARTNER.
- * - PARTNER_WITHDRAWAL: ortak para çekti veya ortağa borç ödendi. Borç PARTNER, alacak kasa/banka.
+ * - PARTNER_WITHDRAWAL: ortak şirketten para çekti. Borç PARTNER, alacak kasa/banka.
  * - PROFIT_DISTRIBUTION: kâr dağıtım kararı (nakit hareketi yok). Borç EQUITY (dağıtılan kâr), alacak PARTNER (ortağa borç).
+ * - PARTNER_DEBT_REPAYMENT: şirketin ortağa olan borcunun geri ödenmesi. Borç PARTNER, alacak kasa/banka.
+ * - PAID_FOR_PARTNER: ortak adına üçüncü kişiye ödeme (ortağın kişisel harcaması; şirket gideri DEĞİL). Borç PARTNER, alacak kasa/banka.
+ * - PARTNER_PAID_FOR_COMPANY: ortağın şirket adına cebinden yaptığı ödeme. Gider/maliyet ise borç OPEX/COGS (tek kez gider),
+ *   tedarikçi borcu ise borç PAYABLE; alacak PARTNER (şirketin ortağa borcu). Şirket kasası değişmez.
+ * - EXPENSE_REIMBURSEMENT: ortağın şirket adına yaptığı harcamanın iadesi (gider ilk kayıtta tanındı; tekrar gider yazılmaz).
+ *   Borç PARTNER, alacak kasa/banka.
+ * - PARTNER_ADVANCE: ortağa verilen avans (ortaktan alacak). Borç PARTNER, alacak kasa/banka.
+ * - DIVIDEND_PAYMENT: kararlaştırılmış kâr payının ödenmesi. Borç PARTNER, alacak kasa/banka.
  */
-export function partnerMove(p: { type: PartnerMove; businessId: string; date: string; amount: MoneyInput; moneyAccount?: { key: string; kind: 'CASH' | 'BANK' } | null }): JournalDraft {
+export function partnerMove(p: {
+  type: PartnerMove;
+  businessId: string;
+  date: string;
+  amount: MoneyInput;
+  moneyAccount?: { key: string; kind: 'CASH' | 'BANK' } | null;
+  /** PARTNER_PAID_FOR_COMPANY: ödenen şey (gider/maliyet kalemi veya tedarikçi borcu) */
+  target?: { kind: 'OPEX' | 'COGS'; category: string; branchId?: string | null } | { kind: 'PAYABLE' } | null;
+}): JournalDraft {
   const a = money(p.amount);
   if (a.lte(0)) throw new Error('Tutar sıfırdan büyük olmalı');
   const amt = a.toFixed(2);
@@ -24,15 +67,30 @@ export function partnerMove(p: { type: PartnerMove; businessId: string; date: st
     if (!p.moneyAccount) throw new Error('Kasa veya banka hesabı seçin');
     return { accountKey: p.moneyAccount.key, kind: p.moneyAccount.kind, businessId: b, amount };
   };
+  const partner = (amount: string) => ({ accountKey: 'PARTNER', kind: 'PARTNER' as const, businessId: b, amount, category: 'Ortak cari' });
   switch (p.type) {
     case 'PARTNER_CAPITAL':
       return { type: p.type, date: p.date, lines: [cash(amt), { accountKey: 'EQUITY', kind: 'EQUITY', businessId: b, amount: neg, category: 'Sermaye' }] };
     case 'PARTNER_DEPOSIT':
-      return { type: p.type, date: p.date, lines: [cash(amt), { accountKey: 'PARTNER', kind: 'PARTNER', businessId: b, amount: neg, category: 'Ortak cari' }] };
-    case 'PARTNER_WITHDRAWAL':
-      return { type: p.type, date: p.date, lines: [{ accountKey: 'PARTNER', kind: 'PARTNER', businessId: b, amount: amt, category: 'Ortak cari' }, cash(neg)] };
+      return { type: p.type, date: p.date, lines: [cash(amt), partner(neg)] };
     case 'PROFIT_DISTRIBUTION':
-      return { type: p.type, date: p.date, lines: [{ accountKey: 'EQUITY', kind: 'EQUITY', businessId: b, amount: amt, category: 'Dağıtılan kâr' }, { accountKey: 'PARTNER', kind: 'PARTNER', businessId: b, amount: neg, category: 'Ortak cari' }] };
+      return { type: p.type, date: p.date, lines: [{ accountKey: 'EQUITY', kind: 'EQUITY', businessId: b, amount: amt, category: 'Dağıtılan kâr' }, partner(neg)] };
+    case 'PARTNER_PAID_FOR_COMPANY': {
+      const t = p.target;
+      if (!t) throw new Error('Ortağın ne ödediğini seçin (gider kalemi veya tedarikçi borcu)');
+      const debit =
+        t.kind === 'PAYABLE'
+          ? { accountKey: 'PAYABLE', kind: 'PAYABLE' as const, businessId: b, amount: amt }
+          : { accountKey: t.kind, kind: t.kind, businessId: b, branchId: t.branchId ?? null, amount: amt, category: t.category };
+      return { type: p.type, date: p.date, lines: [debit, partner(neg)] };
+    }
+    case 'PARTNER_WITHDRAWAL':
+    case 'PARTNER_DEBT_REPAYMENT':
+    case 'PAID_FOR_PARTNER':
+    case 'EXPENSE_REIMBURSEMENT':
+    case 'PARTNER_ADVANCE':
+    case 'DIVIDEND_PAYMENT':
+      return { type: p.type, date: p.date, lines: [partner(amt), cash(neg)] };
   }
 }
 

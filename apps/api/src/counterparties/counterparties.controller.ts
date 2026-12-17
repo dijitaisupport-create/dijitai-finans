@@ -1,6 +1,6 @@
 import { Body, Controller, Get, NotFoundException, Param, Post, Put, Query } from '@nestjs/common';
 import { z } from 'zod';
-import { addMonths, ageOpenItems, AgingResult, money, monthOf, openQueue, sumAging, todayInTz } from '@dijitai-finans/core';
+import { addMonths, ageOpenItems, AgingResult, COUNTERPARTY_CLASSES, COUNTERPARTY_CLASS_LABEL, COLLECTION_STATUS_LABEL, DUE_STATUS_LABEL, money, monthOf, openQueue, PAYMENT_STATUS_LABEL, periodFlows, PeriodFlowRow, settleItems, SettleItem, SettlePayment, sumAging, todayInTz } from '@dijitai-finans/core';
 import { priceInfoFor } from '../einvoices/einvoices.controller';
 import { priceKey } from '@dijitai-finans/core/ubl';
 import { normalizeName } from '@dijitai-finans/core/import';
@@ -17,6 +17,8 @@ const KINDS = ['CUSTOMER', 'SUPPLIER', 'BOTH'] as const;
 const CounterpartyDto = z.object({
   name: z.string().trim().min(2, 'Ad en az 2 karakter').max(120),
   kind: z.enum(KINDS),
+  /** Kurum türü: ticari, banka, kamu kurumu, diğer (Paket 09.16) */
+  partyClass: z.enum(COUNTERPARTY_CLASSES).optional(),
   /** Yalnız belgeden girilen 10 haneli vergi numarası; uydurulmaz, zorunlu değildir */
   taxId: z
     .string()
@@ -29,7 +31,7 @@ const CounterpartyDto = z.object({
 });
 const UpdateDto = CounterpartyDto.partial().extend({ active: z.boolean().optional() });
 const AsOfQuery = z.object({ asOf: isoDate.optional(), businessId: uuid.optional() });
-const ListQuery = z.object({ q: z.string().max(80).optional(), kind: z.enum(KINDS).optional(), active: z.enum(['true', 'false', 'all']).default('true') });
+const ListQuery = z.object({ q: z.string().max(80).optional(), kind: z.enum(KINDS).optional(), partyClass: z.enum(COUNTERPARTY_CLASSES).optional(), active: z.enum(['true', 'false', 'all']).default('true') });
 
 type Side = 'RECEIVABLE' | 'PAYABLE';
 export interface OpenLine {
@@ -82,6 +84,7 @@ export class CounterpartiesController {
       const where: Prisma.CounterpartyWhereInput = {};
       if (f.kind) where.kind = f.kind === 'BOTH' ? 'BOTH' : { in: [f.kind, 'BOTH'] };
       if (f.active !== 'all') where.active = f.active === 'true';
+      if (f.partyClass) where.partyClass = f.partyClass;
       let list = await tx.counterparty.findMany({ where, orderBy: { name: 'asc' } });
       if (f.q) {
         const words = normalizeName(f.q).split(' ').filter(Boolean);
@@ -95,7 +98,7 @@ export class CounterpartiesController {
           const rec = ageGrouped(mine.filter((l) => l.kind === 'RECEIVABLE'), asOf);
           const pay = ageGrouped(mine.filter((l) => l.kind === 'PAYABLE'), asOf);
           const last = mine.length ? fmtDate(mine[mine.length - 1].date) : null;
-          return { id: c.id, name: c.name, kind: c.kind, active: c.active, hasTaxId: !!c.taxId, receivable: rec.balance, receivableOverdue: rec.overdue, payable: pay.balance, payableOverdue: pay.overdue, lastMovement: last };
+          return { id: c.id, name: c.name, kind: c.kind, partyClass: c.partyClass, active: c.active, hasTaxId: !!c.taxId, receivable: rec.balance, receivableOverdue: rec.overdue, payable: pay.balance, payableOverdue: pay.overdue, lastMovement: last };
         }),
       };
     });
@@ -107,7 +110,7 @@ export class CounterpartiesController {
     const dto = CounterpartyDto.parse(body);
     return this.db.tx(ctx, async (tx) => {
       await this.assertUniqueName(tx, dto.name);
-      const c = await tx.counterparty.create({ data: { tenantId: ctx.tenantId, name: dto.name, kind: dto.kind, taxId: dto.taxId ?? null, note: dto.note ?? null } });
+      const c = await tx.counterparty.create({ data: { tenantId: ctx.tenantId, name: dto.name, kind: dto.kind, partyClass: dto.partyClass ?? 'TRADE', taxId: dto.taxId ?? null, note: dto.note ?? null } });
       // Vergi numarası denetim kaydına yazılmaz
       await tx.auditLog.create({ data: { tenantId: ctx.tenantId, userId: ctx.userId, action: 'counterparty.create', entity: 'counterparty', entityId: c.id, data: { name: c.name, kind: c.kind } } });
       return { id: c.id, name: c.name, kind: c.kind };
@@ -140,7 +143,7 @@ export class CounterpartiesController {
       }
       const u = await tx.counterparty.update({
         where: { id },
-        data: { name: dto.name, kind: dto.kind, taxId: dto.taxId === undefined ? undefined : dto.taxId, note: dto.note === undefined ? undefined : dto.note, active: dto.active },
+        data: { name: dto.name, kind: dto.kind, partyClass: dto.partyClass, taxId: dto.taxId === undefined ? undefined : dto.taxId, note: dto.note === undefined ? undefined : dto.note, active: dto.active },
       });
       const changed = Object.keys(dto).filter((k) => k !== 'taxId');
       await tx.auditLog.create({ data: { tenantId: ctx.tenantId, userId: ctx.userId, action: 'counterparty.update', entity: 'counterparty', entityId: id, data: { fields: dto.taxId !== undefined ? [...changed, 'taxId'] : changed, name: u.name, kind: u.kind, active: u.active } } });
@@ -291,6 +294,8 @@ export class CounterpartiesController {
         id: c.id,
         name: c.name,
         kind: c.kind,
+        partyClass: c.partyClass,
+        partyClassLabel: COUNTERPARTY_CLASS_LABEL[c.partyClass as keyof typeof COUNTERPARTY_CLASS_LABEL] ?? c.partyClass,
         taxId: c.taxId,
         note: c.note,
         active: c.active,
@@ -312,6 +317,130 @@ export class CounterpartiesController {
         waybills,
         documents,
       };
+    });
+  }
+
+  /**
+   * Paket 09.16: cari işlemleri. Her alış/satış belgesi için toplam, ödenen, kalan, vade, ödeme durumu ve vade durumu
+   * (ayrı ayrı); ödemelerin tarihi, hesabı, yöntemi ve kaydeden kullanıcı. Durum gerçekleşen hareketlerden hesaplanır
+   * (ödemeler en eski belgeden kapanır). Peşin alışlar cari bakiyesi sıfır olsa da listede "Ödendi" olarak kalır.
+   */
+  @CenterStaff()
+  @Get('cariler/:id/islemler')
+  transactions(@Auth() ctx: AuthContext, @Param('id') id: string, @Query() query: unknown) {
+    uuid.parse(id);
+    const q = AsOfQuery.parse(query);
+    const today = q.asOf ?? todayInTz();
+    return this.db.tx(ctx, async (tx) => {
+      const c = await tx.counterparty.findUnique({ where: { id } });
+      if (!c) throw new NotFoundException({ message: 'Cari bulunamadı', code: 'NOT_FOUND' });
+      const js = await cpJournals(tx, ctx, id, today, q.businessId);
+      const accIds = [...new Set(js.flatMap((j) => j.lines.map((l) => l.moneyAccountId)).filter(Boolean) as string[])];
+      const accounts = new Map((await tx.moneyAccount.findMany({ where: { id: { in: accIds } }, select: { id: true, name: true, kind: true } })).map((a) => [a.id, a]));
+      const users = new Map((await tx.user.findMany({ where: { id: { in: [...new Set(js.map((j) => j.createdById).filter(Boolean) as string[])] } }, select: { id: true, name: true } })).map((u) => [u.id, u.name]));
+      const canDocs = hasPermission(ctx, 'documents');
+      const docCounts = new Map<string, number>();
+      if (canDocs) {
+        const ds = await tx.document.groupBy({ by: ['journalId'], where: { removedAt: null, journalId: { in: js.map((j) => j.id) } }, _count: { _all: true } });
+        for (const d of ds) if (d.journalId) docCounts.set(d.journalId, d._count._all);
+      }
+      const einv = new Map((await tx.eInvoice.findMany({ where: { journalId: { in: js.map((j) => j.id) } }, select: { journalId: true, number: true, waybillNo: true } })).map((e) => [e.journalId!, e]));
+      const method = (j: CpJournal) => {
+        const l = j.lines.find((x) => x.moneyAccountId && accounts.get(x.moneyAccountId));
+        const a = l ? accounts.get(l.moneyAccountId!) : null;
+        return a ? { accountId: a.id, account: a.name, method: a.kind === 'CASH' ? 'Nakit' : a.kind === 'BANK' ? 'Banka' : a.kind === 'POS_PENDING' ? 'Kart (POS)' : a.kind } : null;
+      };
+      const out: Record<'PAYABLE' | 'RECEIVABLE', unknown> = { PAYABLE: null, RECEIVABLE: null };
+      for (const side of ['PAYABLE', 'RECEIVABLE'] as const) {
+        const groups = new Map<string, { items: SettleItem[]; payments: SettlePayment[] }>();
+        const meta = new Map<string, CpJournal>();
+        for (const j of js) {
+          const cl = classify(j, side);
+          if (!cl) continue;
+          meta.set(j.id, j);
+          const g = groups.get(j.businessId) ?? { items: [], payments: [] };
+          if (cl.item) g.items.push({ ref: j.id, date: j.date, dueDate: j.dueDate, total: cl.item.total, paidAtOnce: cl.item.paidAtOnce });
+          if (cl.payment) g.payments.push({ ref: j.id, date: j.date, amount: cl.payment });
+          groups.set(j.businessId, g);
+        }
+        const items: unknown[] = [];
+        let advance = money(0);
+        for (const [, g] of groups) {
+          const r = settleItems(g.items, g.payments, today);
+          advance = advance.plus(r.advance);
+          for (const it of r.items) {
+            const j = meta.get(it.ref)!;
+            const e = einv.get(j.id);
+            items.push({
+              journalId: j.id,
+              businessId: j.businessId,
+              type: j.type,
+              date: it.date,
+              dueDate: it.dueDate,
+              dueBasis: it.dueBasis,
+              total: it.total,
+              paid: it.paid,
+              remaining: it.remaining,
+              paymentStatus: it.paymentStatus,
+              paymentStatusLabel: (side === 'PAYABLE' ? PAYMENT_STATUS_LABEL : COLLECTION_STATUS_LABEL)[it.paymentStatus],
+              dueStatus: it.dueStatus,
+              dueStatusLabel: DUE_STATUS_LABEL[it.dueStatus],
+              overdueDays: it.overdueDays,
+              lastPaymentDate: it.lastPaymentDate,
+              invoiceNo: j.documentNo ?? e?.number ?? null,
+              waybillNo: j.waybillNo ?? e?.waybillNo ?? null,
+              documents: canDocs ? (docCounts.get(j.id) ?? 0) : null,
+              createdBy: j.createdById ? (users.get(j.createdById) ?? 'Sistem') : 'Sistem',
+              payments: it.allocations.map((a) => {
+                const pj = meta.get(a.paymentRef);
+                const m = pj ? method(pj) : null;
+                return { journalId: a.paymentRef, date: a.date, amount: a.amount, atOnce: a.atOnce, account: m?.account ?? null, method: m?.method ?? null, recordedBy: pj?.createdById ? (users.get(pj.createdById) ?? 'Sistem') : 'Sistem' };
+              }),
+            });
+          }
+        }
+        const payments = [...meta.values()]
+          .filter((j) => classify(j, side)?.payment)
+          .map((j) => ({ journalId: j.id, businessId: j.businessId, date: j.date, type: j.type, amount: classify(j, side)!.payment!, ...(method(j) ?? { account: null, method: null }), recordedBy: j.createdById ? (users.get(j.createdById) ?? 'Sistem') : 'Sistem' }))
+          .sort((a, b) => (a.date < b.date ? 1 : -1));
+        out[side] = { items, payments, advance: advance.toFixed(2) };
+      }
+      return { asOf: today, purchases: out.PAYABLE, sales: out.RECEIVABLE };
+    });
+  }
+
+  /** Paket 09.16: cari kartı aylık ve yıllık özet (alış, ödeme, satış, tahsilat, dönem sonu borç ve alacak) */
+  @CenterStaff()
+  @Get('cariler/:id/donemler')
+  periods(@Auth() ctx: AuthContext, @Param('id') id: string, @Query() query: unknown) {
+    uuid.parse(id);
+    const q = z.object({ yil: z.coerce.number().int().min(2000).max(2100).optional(), businessId: uuid.optional() }).parse(query);
+    const today = todayInTz();
+    const year = q.yil ?? Number(today.slice(0, 4));
+    return this.db.tx(ctx, async (tx) => {
+      const c = await tx.counterparty.findUnique({ where: { id } });
+      if (!c) throw new NotFoundException({ message: 'Cari bulunamadı', code: 'NOT_FOUND' });
+      const js = await cpJournals(tx, ctx, id, `${year}-12-31`, q.businessId);
+      const rows: PeriodFlowRow[] = [];
+      for (const j of js) {
+        for (const side of ['PAYABLE', 'RECEIVABLE'] as const) {
+          const cl = classify(j, side);
+          if (!cl) continue;
+          if (cl.item) {
+            rows.push({ date: j.date, kind: side === 'PAYABLE' ? 'PURCHASE' : 'SALE', amount: cl.item.total });
+            if (money(cl.item.paidAtOnce).gt(0)) rows.push({ date: j.date, kind: side === 'PAYABLE' ? 'PAYMENT' : 'COLLECTION', amount: cl.item.paidAtOnce });
+          }
+          if (cl.payment) rows.push({ date: j.date, kind: side === 'PAYABLE' ? 'PAYMENT' : 'COLLECTION', amount: cl.payment });
+        }
+      }
+      const months = Array.from({ length: 12 }, (_, i) => `${year}-${String(i + 1).padStart(2, '0')}`).filter((m) => m <= monthOf(today) || year < Number(today.slice(0, 4)));
+      const monthly = periodFlows(rows, months);
+      const years = [year - 2, year - 1, year].map(String);
+      const yearly = years.map((y) => {
+        const f = periodFlows(rows, [y])[0];
+        return f;
+      });
+      return { year, monthly, yearly };
     });
   }
 
@@ -346,4 +475,62 @@ export class CounterpartiesController {
       return { asOf, receivables: side('RECEIVABLE'), payables: side('PAYABLE') };
     });
   }
+}
+
+interface CpJournal {
+  id: string;
+  businessId: string;
+  type: string;
+  date: string;
+  dueDate: string | null;
+  documentNo: string | null;
+  waybillNo: string | null;
+  createdById: string | null;
+  lines: { kind: string; amount: Prisma.Decimal; moneyAccountId: string | null; counterpartyId: string | null }[];
+}
+
+/** Carinin geçerli (ters çevrilmemiş) kayıtları; kapsam dışı işletmeler hariç */
+async function cpJournals(tx: Tx, ctx: AuthContext, id: string, asOf: string, businessId?: string): Promise<CpJournal[]> {
+  const js = await tx.journal.findMany({
+    where: {
+      OR: [{ counterpartyId: id }, { lines: { some: { counterpartyId: id } } }],
+      reversedById: null,
+      reversalOfId: null,
+      date: { lte: new Date(`${asOf}T00:00:00Z`) },
+      ...(businessId ? { businessId } : {}),
+    },
+    include: { lines: { select: { kind: true, amount: true, moneyAccountId: true, counterpartyId: true, businessId: true } } },
+    orderBy: [{ date: 'asc' }, { createdAt: 'asc' }],
+    take: 2000,
+  });
+  return js
+    .filter((j) => scopeAllows(ctx, j.businessId) && j.lines.every((l) => scopeAllows(ctx, l.businessId)))
+    .map((j) => ({ id: j.id, businessId: j.businessId, type: j.type, date: fmtDate(j.date)!, dueDate: fmtDate(j.dueDate), documentNo: j.documentNo, waybillNo: j.waybillNo, createdById: j.createdById, lines: j.lines }));
+}
+
+/**
+ * Kaydın cari açısından anlamı. Alış tarafı (PAYABLE): gider/maliyet (veya açılış borcu) belge; borç azalışı ödeme.
+ * Satış tarafı (RECEIVABLE): gelir (veya açılış alacağı) belge; alacak azalışı tahsilat. Peşin kısım = toplam − cariye
+ * yazılan kısım (aynı kaydın kasa/banka/kart ödemesi).
+ */
+function classify(j: CpJournal, side: 'PAYABLE' | 'RECEIVABLE'): { item?: { total: string; paidAtOnce: string }; payment?: string } | null {
+  const sum = (f: (l: CpJournal['lines'][number]) => boolean) => j.lines.filter(f).reduce((s, l) => s.plus(l.amount.toString()), money(0));
+  if (side === 'PAYABLE') {
+    const cost = sum((l) => l.kind === 'OPEX' || l.kind === 'COGS');
+    const accrued = sum((l) => l.kind === 'PAYABLE' && l.amount.lt(0)).neg();
+    const paid = sum((l) => l.kind === 'PAYABLE' && l.amount.gt(0));
+    const total = cost.gt(0) ? cost : accrued;
+    const res: { item?: { total: string; paidAtOnce: string }; payment?: string } = {};
+    if (total.gt(0)) res.item = { total: total.toFixed(2), paidAtOnce: (total.gt(accrued) ? total.minus(accrued) : money(0)).toFixed(2) };
+    if (paid.gt(0)) res.payment = paid.toFixed(2);
+    return res.item || res.payment ? res : null;
+  }
+  const revenue = sum((l) => l.kind === 'REVENUE').neg();
+  const accrued = sum((l) => l.kind === 'RECEIVABLE' && l.amount.gt(0));
+  const collected = sum((l) => l.kind === 'RECEIVABLE' && l.amount.lt(0)).neg();
+  const total = revenue.gt(0) ? revenue : accrued;
+  const res: { item?: { total: string; paidAtOnce: string }; payment?: string } = {};
+  if (total.gt(0)) res.item = { total: total.toFixed(2), paidAtOnce: (total.gt(accrued) ? total.minus(accrued) : money(0)).toFixed(2) };
+  if (collected.gt(0)) res.payment = collected.toFixed(2);
+  return res.item || res.payment ? res : null;
 }

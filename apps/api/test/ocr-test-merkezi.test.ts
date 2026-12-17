@@ -41,14 +41,24 @@ describe('Belge Okuma ve OCR Test Merkezi', () => {
 
     // Karşılaştırma: değer saklanmaz, yalnız doğru/yanlış
     const fields = r.body.validation.fields.map((f: { key: string; value: string | null }) => ({ key: f.key, read: f.value, actual: f.key === 'date' ? '17.12.2026' : f.key === 'total' ? '9.999,99' : null }));
-    const c = await y.post('/api/ocr-test-merkezi/karsilastir').send({ kind: 'FIS', sourceKind: 'image', method: r.body.prep.method, durationMs: r.body.durationMs, peakRssMb: r.body.peakRssMb, fields });
+    const c = await y.post('/api/ocr-test-merkezi/karsilastir').send({ kind: 'FIS', sampleOrigin: 'SYNTHETIC', sourceKind: 'image', method: r.body.prep.method, durationMs: r.body.durationMs, peakRssMb: r.body.peakRssMb, fields });
     expect(c.status, JSON.stringify(c.body)).toBe(201);
     expect(c.body).toMatchObject({ checked: 2, correct: 1 });
     const run = await db.ocrTestRun.findFirstOrThrow({ where: { tenantId: t.tenantId } });
     expect(JSON.stringify(run)).not.toMatch(/9999|ORNEK|MARKET/);
+    // 09.21: alan bazında okunan/doğru değer yalnız yanıtta; hatalı ve boş ayrı
+    expect(c.body.fields.find((f: { key: string }) => f.key === 'total')).toMatchObject({ status: 'WRONG', actual: '9.999,99' });
+    expect(c.body).toMatchObject({ wrong: 1 });
     const rep = await y.get('/api/ocr-test-merkezi/rapor');
-    expect(rep.body.byKind[0]).toMatchObject({ kind: 'FIS', runs: 1, checked: 2, correct: 1, pct: 50 });
-    expect(rep.body.byField.find((f: { key: string }) => f.key === 'total')).toMatchObject({ checked: 1, correct: 0, misread: 1 });
+    // Sentetik sonuç gerçek doğruluk bölümüne karışmaz
+    const real = rep.body.sections.find((x: { origin: string }) => x.origin === 'REAL');
+    const syn = rep.body.sections.find((x: { origin: string }) => x.origin === 'SYNTHETIC');
+    expect(real.total).toMatchObject({ runs: 0, pct: null });
+    expect(syn.byKind[0]).toMatchObject({ kind: 'FIS', runs: 1, checked: 2, correct: 1, wrong: 1, empty: 0, pct: 50 });
+    expect(syn.byField.find((f: { key: string }) => f.key === 'total')).toMatchObject({ checked: 1, correct: 0, wrong: 1 });
+    expect(rep.body.byKind).toEqual([]);
+    // Örnek türü seçilmeden karşılaştırma kaydedilmez
+    expect((await y.post('/api/ocr-test-merkezi/karsilastir').send({ kind: 'FIS', sourceKind: 'image', method: null, durationMs: null, peakRssMb: null, fields })).status).toBe(400);
     expect(await counts()).toEqual(before);
 
     // Yetki: finans çalışanı ve patron erişemez
