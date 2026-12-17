@@ -1,0 +1,44 @@
+# Paket 09.14: ayrı belge okuma servisi (İSTEĞE BAĞLI, varsayılan kurulmaz).
+# Kullanım: api.env içinde OCR_MODE=worker ve OCR_ENABLED=on (ayrı onayla). API okuma işlemez; bu servis işler.
+# Okuma API servisinin 768 MB tavanını paylaşmaz; kendi tavanı vardır. HTTP portu açmaz.
+[Unit]
+Description=Dijitai Finans belge okuma servisi (OCR worker)
+After=network-online.target postgresql.service dijitai-finans-api.service
+Wants=network-online.target
+
+[Service]
+SuccessExitStatus=143
+Type=simple
+User=dijitai-finans
+Group=dijitai-finans
+WorkingDirectory=/opt/dijitai-finans/current/apps/api
+EnvironmentFile=/etc/dijitai-finans/api.env
+Environment=NOTIFY_SCHEDULER=off
+ExecStart=/usr/local/bin/node dist/ocr-worker.js
+Restart=on-failure
+RestartSec=15
+# Kaynak sınırları: tek okuma ~205–245 MB tepe (sentetik ölçüm); 512 MB tavan + düşük öncelik
+MemoryMax=512M
+MemoryHigh=448M
+CPUQuota=100%
+Nice=10
+IOSchedulingClass=idle
+TasksMax=64
+LimitNOFILE=1024
+# Sertleştirme
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateNetwork=false
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+ReadWritePaths=/var/log/dijitai-finans
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

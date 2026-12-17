@@ -179,6 +179,14 @@ Migration içeren her sürümden önce sunucuda root ile çalıştırılır; can
 - **İzole prova (2026-12-16, Paket 05):** geliştirme verisinin kopyası `finans_rb` (4 şube personeli). 2bd07df API: hazırlıktan önce Kullanıcılar 500 ve şube girişi 500; `hazirla` sonrası Kullanıcılar 200, panel 200, şube girişi 401 (hesap kapalı); `geri-al` sonrası güncel API'de şube girişi QR bağlantısıyla 200, 4 hesap özgün rolüyle geri geldi.
 - Eski sürümde yönetici bu hesapları yeniden açsa bile kapsamsız oldukları için giriş kapalı kalır (kapsamsız hesap kapalıdır).
 
+### 9.9 Paket 09 — şube operasyonu, OCR iyileştirme, personel ve vardiya (yayında değil)
+- Migration'lar (ekleyici, sırayla): `20261223010000_ocr_reading`, `20261223030000_ocr_test_run`, `20261223050000_ocr_control`, `20261224010000_expense_lines` (branch_expense_line; branch_expense.recurringExpenseId/recurringPeriod + kart-ay tekilliği), `20261224030000_staff_schedule` (job_role, employee_assignment, shift_template, schedule_week, work_shift, work_record; employee'ye görev/departman/yönetici/hedef/izin tercihi/kullanıcı bağlantısı; çakışma için `btree_gist` EXCLUDE kısıtları; bildirim türüne SCHEDULE; RLS ve yedek okuma izni).
+- Çakışma kısıtları `btree_gist` uzantısını kullanır; uzantı 20261211230000_security migrationından beri canlıda var, yeni uzantı gerekmez.
+- Yeni yerel bağımlılıklar (API): `sharp`, `pdfjs-dist`, `@napi-rs/canvas`, `heic-convert` (önceden derlenmiş ikili; Ubuntu 24.04 x64 için ek paket gerekmez, yayında `pnpm install --frozen-lockfile` doğrulanmalı).
+- Yeni ortam değişkenleri (hepsi güvenli varsayılanlı): `OCR_LAB_ENABLED=off` (Test Merkezi yükleme), `OCR_MODE=inline`, `OCR_MAX_PDF_PAGES=5`. `OCR_ENABLED` canlıda `off` kalır.
+- İsteğe bağlı ayrı okuma servisi: `deploy/systemd/dijitai-finans-ocr.service` (kurulmaz; bkz. `docs/paket-09/OCR-KAYNAK.md`).
+- Geri dönüş: şema ekleyici; 5f3fbf4 yeni tabloları kullanmaz. Çok kategorili masraf (birden çok OPEX satırı) eski sürümde tek masraf olarak görünür, tutar doğrudur. Vardiya/puantaj verisi eski sürümde görünmez ama korunur.
+
 ## 10. Yayın kapısı (her sürüm)
 
 - Birim, gerçek PostgreSQL entegrasyon, Playwright (masaüstü + mobil), tip kontrolü, lint ve derleme geçti.
