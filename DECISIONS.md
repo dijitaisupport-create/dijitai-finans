@@ -184,3 +184,15 @@ Kaynak: kullanıcının yüklediği `docs/DIJITAI-KURUMSAL-TASARIM-STANDARDI-V1.
 - Tutar girişi tr biçimlerini kabul eder (1.250,00 / 1250,00 / 1.250 → 1250); hem web hem API aynı normalleştirmeyi kullanır.
 - Şube ana ekranında aynı eylem iki kez gösterilmez: "Sıradaki iş" kartı yalnız olağan dışı durumda (vardiya yok, devir, kapanış saati) görünür; kapanış saatinde "Gün sonu gir" yalnız kartta.
 - Mobilde dar tablolar `dj-table-stack` ile kart görünümüne geçer (≤640 px); yatay kaydırma yok.
+
+## 2026-12-17 — Paket 09 kararları (şube operasyonu, OCR, personel ve vardiya)
+- Şube Yöneticisi ayrı rol değil, şube personeline verilen `branch_manager` izin profilidir (kullanıcı hesabı tek; QR girişi ve şube kapsamı aynı). Merkez rollerine verilemez. Yöneticinin kendi masrafı otomatik onaylanmaz.
+- Personel vardiyası (`work_shift`) kasa vardiyasından (`shift`) tamamen ayrıdır; kasa açılışı çalışma kaydı sayılmaz, vardiya değişikliği kasa kayıtlarına dokunmaz.
+- Saatler yerel duvar saati (Europe/Istanbul) olarak saat dilimsiz TIMESTAMP tutulur; gece yarısını geçen vardiya bitişi ertesi güne yazılır, en uzun vardiya 16 saat. Çakışma hem serviste hem veritabanında (EXCLUDE) engellenir.
+- Geçici görevlendirme satırı personelin ana şubesinin programında durur (çalışılan şube ayrı alan); karşı şube yalnız okur. İşveren ve ana şube değişmez.
+- İzinli güne çalışma yalnız açık onayla (`replaceLeave`) yazılır; bölünmüş vardiya mevcut satırları silmez.
+- Varsayılan şablon molası 0 dk (yasal mola kuralı doğrulanmadı); şube ilk düzenlemede varsayılanları kendine kopyalar, müşteri varsayılanı değişmez.
+- Bildirim yalnız uygulama içidir (hesabı karta bağlı personele); e-posta/SMS gönderilmez.
+- Puantaj bilgi amaçlıdır: bordro hareketi, kesinti, yasal fazla mesai üretmez. Merkezin kontrol ettiği kayıt şubede kilitlenir.
+- "Eksik personel" için asgari kadro verisi olmadığından yalnız planlı kimse yoksa işaretlenir; asgari kadro tanımı kullanıcı kararına bırakıldı.
+- OCR: tek okuma sunucu genelinde veritabanı kirasıyla; varsayılan kip API içinde alt süreç (`inline`), ayrı servis hazır ama kurulmadı.

@@ -300,3 +300,10 @@ Tüm tutarlar mevcut hesap uçlarından gelir; denetçi yeni formül tanımlamaz
 - **Kasa sayım farkı** yetkili onayıyla gün sonunun iş gününe yazılır (gece yarısından sonra onaylansa da).
 - **Masraf ödeme kaynağı:** Şube kasası → kasadan ödeme (onayda kasa azalır). Şirket kartı, personel cebi, veresiye → gider tahakkuku; şube kasası değişmez (personele veya cariye borç doğar). Gider dönemi fiş tarihidir. OCR kaynaklı masraf merkez onayı olmadan kayıt üretmez; onay atomiktir (eşzamanlı ikinci onay 409).
 - **Tarih alanı:** iş günü (Europe/Istanbul). **Eksik veri:** belge eksikse gün sonu "eksik belge" ile işaretlenir, merkez gerekçeyle kapatır; OCR okuyamadıysa alan boş kalır, uydurulmaz.
+
+## 4ab. Çok başlıklı masraf, masraf kartı bağlantısı ve gün sonu kaynak farkı (Paket 09)
+- Çok başlıklı fiş: ödeme kaynağına göre tek para satırı (kasa) veya tek borç satırı (veresiye) + başlık başına bir OPEX satırı. Satır toplamı belge toplamına eşit olmalı (0,05 TL tolerans), aksi halde gönderilmez. Kasa bir kez düşer; gider dağılımı toplamı korur.
+- Masraf kartı bağlantısı: kart + dönem için tek kayıt (bekleyen veya onaylanmış şube masrafı ve defter kaydında benzersiz). Karttan gelen masraf her zaman merkez onayına gider. Kartın tahmini tutarı gerçekleşen kayıtla tekrar sayılmaz.
+- Gün sonu kaynak farkı: Z toplamı, Z nakit, cihaz bazında POS neti ile şubenin bildirdiği tutarlar karşılaştırılır; fark varsa merkez incelemesine tek kayıt düşer, satış ikinci kez yazılmaz. Okunamayan rapor karşılaştırmaya girmez (sıfır sayılmaz).
+- Okunan (OCR) değerler yalnız öneridir; kullanıcı değeri üstüne yazılmaz, e-Fatura XML varsa finansal alanlar XML'den alınır.
+- Personel vardiyası ve puantaj finansal kayıt üretmez.

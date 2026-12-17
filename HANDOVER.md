@@ -105,3 +105,9 @@ Ekranlar: Kontrol › Şube operasyonu (Masraf onayları, Şube belgeleri, Şube
 - Yayın bekleyen 2 ekleyici migration (DEPLOYMENT §9.8). Canlıda OCR kapalı kalır; otomatik masraf onayı kapalı kalır.
 - Yayından önce: merkez yöneticisi her şubenin POS cihazlarını tanımlamalı (tanım yoksa sihirbaz yalnız nakit ve "diğer tahsilatlar" ister). Pilotta önce bir şube.
 - Açık: gerçek Z/POS/fiş görüntüleriyle doğruluk ölçümü (en az 20 belge), 3–5 kişiyle gerçek kullanıcı testi, sunucuda OCR açmadan önce bellek (VMware balonu) netleşmeli.
+
+## Paket 09 (dal `claude/paket-09-sube-personel`, 5f3fbf4 + denetim raporu üstüne) — YAYIN YOK (ayrı onay gerekir)
+- Kapsam: PROGRESS.md "Paket 09", kararlar DECISIONS.md "Paket 09", kurallar FINANCIAL_RULES §4ab, OCR `docs/paket-09/OCR-OLCUM.md` ve `OCR-KAYNAK.md`, UX `docs/paket-09/09.1-UX-ONCE-SONRA.md`.
+- Yayın bekleyen 5 ekleyici migration ve yeni yerel bağımlılıklar: DEPLOYMENT §9.9. Canlıda OCR kapalı, `OCR_LAB_ENABLED` kapalı, otomatik masraf onayı kapalı kalır.
+- Yayından sonra yapılacaklar: şube yöneticisi hesaplarına "Şube yöneticisi" işareti (Kullanıcılar), personel kartlarına görev ve hesap bağlantısı (Personel › Görev ve vardiya kartı), bir pilot şubede bir haftalık vardiya.
+- Açık: gerçek belgeyle OCR doğruluğu (Test Merkezi açıldıktan sonra en az 20 belge), şube yöneticisi + personel + merkez ile gerçek kullanıcı testi, asgari kadro tanımı (şu an "eksik" yalnız hiç planlı personel yoksa), yasal fazla mesai kuralları (doğrulanmadı, hesaplanmıyor).
