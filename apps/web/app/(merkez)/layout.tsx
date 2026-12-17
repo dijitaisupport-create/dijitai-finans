@@ -140,6 +140,18 @@ export default function CenterLayout({ children }: { children: React.ReactNode }
     const r = a.getBoundingClientRect();
     if (r.right > n.right || r.left < n.left) nav.scrollLeft += r.left - n.left - 12;
   }, [path, meta.data]);
+  // Paket 09: şeritte sağda/solda gizli sekme varsa kenar solgunlaşır (kaydırılabilir olduğu anlaşılır)
+  useEffect(() => {
+    const nav = tabsRef.current;
+    if (!nav) return;
+    const mark = () => {
+      nav.dataset.more = [nav.scrollLeft > 4 ? 'start' : '', nav.scrollLeft + nav.clientWidth < nav.scrollWidth - 4 ? 'end' : ''].filter(Boolean).join(' ');
+    };
+    mark();
+    nav.addEventListener('scroll', mark, { passive: true });
+    window.addEventListener('resize', mark);
+    return () => { nav.removeEventListener('scroll', mark); window.removeEventListener('resize', mark); };
+  }, [path, meta.data]);
   useEffect(() => {
     // Patron özete, şube personeli şube paneline: merkez ekranları yalnız merkez ekibi içindir
     if (me.data && !center) window.location.replace(me.data.home);

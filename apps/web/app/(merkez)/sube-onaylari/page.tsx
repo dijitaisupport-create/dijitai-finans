@@ -3,7 +3,7 @@ import Link from 'next/link';
 import { FormEvent, useState } from 'react';
 import { api, newKey } from '@/lib/api';
 import { useApi, useSubmit } from '@/lib/hooks';
-import { date, dateTime, DOC_TYPE_LABEL } from '@/lib/format';
+import { date, dateTime, DOC_TYPE_LABEL, sentences } from '@/lib/format';
 import { Alert, Button, Card, Dialog, EmptyState, ErrorState, Field, Loading, Money, MoneyInput, normalizeAmount, PageHeader, ProcedureNote, SearchSelect, Segmented, SelectOptions, StatusBadge, type Tone } from '@/components/ui';
 import { useMeta } from '@/components/shell/meta';
 import { ReadDetails, type ReceiptRead } from '@/components/receipt-read';
@@ -81,7 +81,7 @@ export default function BranchApprovalsPage() {
                         <div style={{ marginTop: 8 }}><ReadDetails read={i.read} /></div>
                       </details>
                     ) : null}
-                    {i.reasons.length && i.status === 'PENDING' ? <p className="dj-dayend-note">Onaya düşme nedeni: {i.reasons.join(' ')}</p> : null}
+                    {i.reasons.length && i.status === 'PENDING' ? <p className="dj-dayend-note">Onaya düşme nedeni: {sentences(...i.reasons)}</p> : null}
                     {i.decisionNote && i.status !== 'PENDING' ? <p className="dj-dayend-note">Karar notu: {i.decisionNote} {i.decidedBy ? `(${i.decidedBy})` : ''}</p> : null}
                     <DocList docs={i.documents} amount={i.amount} />
                     <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
@@ -137,7 +137,7 @@ function DocList({ docs, amount }: { docs: Doc[]; amount: string }) {
         const mismatch = total && Number(total) !== Number(amount);
         return (
           <li key={d.id} style={{ flexWrap: 'wrap' }}>
-            <StatusBadge tone="info">{DOC_TYPE_LABEL[d.docType ?? 'DIGER']}{d.source === 'AUTO' ? ` · önerilen${d.confidence !== null ? ` %${d.confidence}` : ''}` : ''}</StatusBadge>
+            <StatusBadge tone="info">{DOC_TYPE_LABEL[d.docType ?? 'DIGER']}{d.source === 'AUTO' ? (d.confidence !== null && d.confidence >= 80 ? ' (sistem tanıdı)' : ' (sistem tahmini, kontrol edin)') : ''}</StatusBadge>
             <a className="dj-branch-file" href={`/api/belgeler/${d.id}/indir`} download>{d.fileName}</a>
             {d.ocr ? <span className="dj-small muted">{OCR_LABEL[d.ocr] ?? d.ocr}</span> : null}
             {total && !d.extracted?.rejected ? <span className="dj-small">Okunan toplam{d.extracted?.reviewed ? '' : ' (öneri, kontrol edilmedi)'}: <Money value={total} />{mismatch ? <> <StatusBadge tone="warning">Girilen tutarla farklı</StatusBadge></> : null}</span> : null}

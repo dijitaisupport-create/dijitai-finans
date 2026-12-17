@@ -125,7 +125,10 @@ export class BranchPanelController {
         remittances: await this.cashOps.listForStaff(tx, ctx.userId, b.branchId),
         dayEnds: await this.dayEnd.listForStaff(tx, b.branchId),
         terminalCount: (await this.dayEnd.terminalsOn(tx, b.branchId, open ? fmtDate(open.businessDate)! : b.today)).length,
-        ocrOn: this.config.OCR_ENABLED === 'on',
+        // Okuma gerçekten çalışır mı: ortam bayrağı VE müşteri ayarında yerel sağlayıcı birlikte gerekir (Paket 09)
+        ocrOn: this.config.OCR_ENABLED === 'on' && !!(await tx.integrationSetting.findFirst({ select: { ocrProvider: true } }).then((x) => x && x.ocrProvider !== 'none')),
+        // Gider başlığı seçicisinde "Son kullanılanlar": bu şubenin son masraflarındaki başlıklar (en çok 3)
+        recentCategoryIds: [...new Set((await tx.branchExpense.findMany({ where: { branchId: b.branchId }, orderBy: { createdAt: 'desc' }, take: 30, select: { categoryId: true } })).map((x) => x.categoryId))].slice(0, 3),
         todayClose: await (async () => {
           if (open || !b.cash) return null;
           const c = await tx.shift.findFirst({ where: { moneyAccountId: b.cash.id, businessDate: dateOf(b.today), status: 'CLOSED', closingKind: 'DAY_END' }, orderBy: { closedAt: 'desc' } });
@@ -445,7 +448,7 @@ export class BranchPanelController {
         const b = await this.bctx(tx, ctx);
         const doc = await storeBranchDocument(tx, { tenantId: ctx.tenantId, userId: ctx.userId, businessId: b.businessId, branchId: b.branchId, userType: d.docType ?? null, note: d.note ?? null, ocrEnabled: this.config.OCR_ENABLED === 'on' }, file);
         const draft = await tx.expenseDraft.create({
-          data: { tenantId: ctx.tenantId, businessId: b.businessId, branchId: b.branchId, documentId: doc.id, createdById: ctx.userId, status: doc.ocrQueued ? 'READING' : 'MANUAL', readNote: doc.ocrQueued ? null : 'Belge okuma kapalı: tutarı ve gider başlığını girin' },
+          data: { tenantId: ctx.tenantId, businessId: b.businessId, branchId: b.branchId, documentId: doc.id, createdById: ctx.userId, status: doc.ocrQueued ? 'READING' : 'MANUAL', readNote: doc.ocrQueued ? null : 'Otomatik okuma kapalı' },
         });
         await this.audit(tx, ctx, 'expense_draft.create', draft.id, { ocr: doc.ocrQueued });
         return { draft: await this.draftView(tx, draft.id), document: doc };

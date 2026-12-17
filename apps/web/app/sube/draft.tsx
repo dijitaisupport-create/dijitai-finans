@@ -3,7 +3,7 @@ import { FormEvent, useEffect, useState } from 'react';
 import { api, ApiError, newKey } from '@/lib/api';
 import { useSubmit } from '@/lib/hooks';
 import { shrinkImage } from '@/lib/image';
-import { date } from '@/lib/format';
+import { date, sentences } from '@/lib/format';
 import { DocPicker } from '@/components/doc-picker';
 import { PaidFromPicker, type PaidFrom } from '@/components/paid-from';
 import { Alert, Button, Field, Loading, Money, MoneyInput, normalizeAmount, SearchSelect, type Tone, useConfirm } from '@/components/ui';
@@ -24,7 +24,7 @@ export interface Draft {
     paidFrom: 'CASH' | null; paidFromHint: string | null;
   };
 }
-interface Ctx { cash: { id: string } | null; today: string; categories: { id: string; name: string; parentId: string | null }[]; employees: { id: string; name: string }[] }
+interface Ctx { cash: { id: string } | null; today: string; categories: { id: string; name: string; parentId: string | null }[]; employees: { id: string; name: string }[]; recentCategoryIds?: string[] }
 type Done = (m: { tone: Tone; title: string; text?: string }) => Promise<void>;
 const trAmount = (v: string | null) => (v ? Number(v).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '');
 const addDays = (d: string, n: number) => new Date(Date.parse(`${d}T12:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
@@ -106,7 +106,7 @@ function DraftForm({ d, ctx, onDone, onDiscard }: { d: Draft; ctx: Ctx; onDone: 
       method: 'POST',
       json: { idempotencyKey: key, amount: normalizeAmount(amount), categoryId, description: description.trim(), paidFrom, ...(paidFrom === 'EMPLOYEE' ? { employeeId } : {}), date: day, ...(documentNo.trim() ? { documentNo: documentNo.trim() } : {}), useCounterparty: useCp },
     });
-    await onDone(r.autoApproved ? { tone: 'good', title: 'Masraf kaydedildi', text: 'Limit içinde olduğu için onaylandı.' } : { tone: 'info', title: 'Masraf merkez onayına gönderildi', text: fromRead ? 'Belgeden okunan masraflar merkez kontrol edip onaylayınca kasaya işlenir.' : r.reasons.join(' ') });
+    await onDone(r.autoApproved ? { tone: 'good', title: 'Masraf kaydedildi', text: 'Limit içinde olduğu için onaylandı.' } : { tone: 'info', title: 'Masraf merkez onayına gönderildi', text: fromRead ? 'Belgeden okunan masraflar merkez kontrol edip onaylayınca kasaya işlenir.' : sentences(...r.reasons) });
   });
   const discard = async () => {
     if (!(await confirm({ title: 'Bu taslaktan vazgeçilsin mi?', message: 'Fotoğraf ve okunan bilgiler masraf olarak gönderilmez.', undo: 'Gerekirse fotoğrafı yeniden çekebilirsiniz.', confirmLabel: 'Taslaktan vazgeç', danger: true }))) return;
@@ -121,13 +121,13 @@ function DraftForm({ d, ctx, onDone, onDiscard }: { d: Draft; ctx: Ctx; onDone: 
       {fromRead ? (
         <Alert tone="info" title="Belgeden okundu, lütfen kontrol edin">Okunan değerler öneridir. Yanlış olanı düzeltin; masraf merkez onayından sonra kasaya işlenir.</Alert>
       ) : (
-        <Alert tone="neutral" title="Bilgileri girin">{d.note ?? 'Belge okunamadı.'} Fotoğraf masrafa eklenecek.</Alert>
+        <Alert tone="neutral" title="Tutarı ve gider başlığını girin">{sentences(d.note ?? 'Belge okunamadı', 'Fotoğraf masrafa eklenecek')}</Alert>
       )}
       <Field label="Tutar" hint={read?.total.value ? read.total.reason : 'Fişteki genel toplam (KDV dahil)'}>{(id) => (
         <div className="dj-read-field"><MoneyInput id={id} value={amount} onChange={setAmount} required />{read ? <ConfidenceTag f={read.total} /> : null}</div>
       )}</Field>
       {amountChanged ? <p className="dj-small muted" style={{ margin: 0 }}>Okunan tutar <Money value={s!.amount} />. Değiştirdiğiniz tutar merkezde ayrıca görünür.</p> : null}
-      <Field label="Gider başlığı" hint={s?.category ? `Öneri: ${s.category.reason}` : 'Başlık önerilemedi; listeden seçin'}>{(id) => <SearchSelect id={id} value={categoryId} onChange={setCat} options={cats} placeholder="Başlık seçin" />}</Field>
+      <Field label="Gider başlığı" hint={s?.category ? `Öneri: ${s.category.reason}` : 'Başlık önerilemedi; listeden seçin'}>{(id) => <SearchSelect combobox id={id} value={categoryId} onChange={setCat} options={cats} recent={ctx.recentCategoryIds} placeholder="Yazın veya listeden seçin" />}</Field>
       <Field label="Ne için harcandı?">{(id) => <input id={id} value={description} onChange={(e) => setDesc(e.target.value)} required minLength={2} maxLength={300} placeholder="Örn. temizlik malzemesi" />}</Field>
       <div className="dj-field">
         <PaidFromPicker value={paidFrom} onChange={setPaidFrom} hasCash={!!ctx.cash} />
@@ -155,9 +155,11 @@ function DraftForm({ d, ctx, onDone, onDiscard }: { d: Draft; ctx: Ctx; onDone: 
         </div>
       </details>
       {save.error ? <Alert tone="critical" title="Gönderilemedi">{save.error.message}</Alert> : null}
-      <div className="dj-form-actions">
+      <div className="dj-sticky-footer">
+        <div className="dj-form-actions">
         <Button type="button" onClick={discard}>Taslaktan vazgeç</Button>
         <Button variant="primary" type="submit" busy={save.busy} disabled={!amount.trim() || !categoryId || description.trim().length < 2 || !paidFrom || (paidFrom === 'EMPLOYEE' && !employeeId)}>Masrafı gönder</Button>
+      </div>
       </div>
       {confirmEl}
     </form>

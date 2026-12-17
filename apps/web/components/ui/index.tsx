@@ -44,13 +44,13 @@ export function Card({ title, subtitle, children, actions, id }: { title?: strin
   );
 }
 
-export function Field({ label, optional, hint, error, children, id }: { label: string; optional?: boolean; hint?: string; error?: string; children: (id: string) => ReactNode; id?: string }) {
+export function Field({ label, optional, required, hint, error, children, id }: { label: string; optional?: boolean; required?: boolean; hint?: string; error?: string; children: (id: string) => ReactNode; id?: string }) {
   const auto = useId();
   const fid = id ?? auto;
   return (
     <div className="dj-field" data-invalid={!!error || undefined}>
       <label htmlFor={fid}>
-        {label} {optional ? <span className="dj-opt">(isteğe bağlı)</span> : null}
+        {label} {optional ? <span className="dj-opt">(isteğe bağlı)</span> : required ? <span className="dj-opt">(zorunlu)</span> : null}
       </label>
       {children(fid)}
       {hint && !error ? <span className="dj-hint" id={`${fid}-hint`}>{hint}</span> : null}
@@ -245,7 +245,81 @@ export function trMatch(text: string, query: string): boolean {
  * Seçici: 10 ve üzeri seçenekte arama kutusu açılır (Dijitai ortak kalıbı).
  * Seçili değer süzgeçte kaybolmaz; eşleşme yoksa sonraki adım yazılır.
  */
-export function SearchSelect({ id, value, onChange, options, placeholder = 'Seçin', label }: { id: string; value: string; onChange: (v: string) => void; options: { id: string; name: string }[]; placeholder?: string; label?: string }) {
+export function SearchSelect({ id, value, onChange, options, placeholder = 'Seçin', label, combobox, recent }: { id: string; value: string; onChange: (v: string) => void; options: { id: string; name: string }[]; placeholder?: string; label?: string; combobox?: boolean; recent?: string[] }) {
+  if (combobox) return <Combobox id={id} value={value} onChange={onChange} options={options} placeholder={placeholder} recent={recent} />;
+  return <SearchSelectNative id={id} value={value} onChange={onChange} options={options} placeholder={placeholder} label={label} />;
+}
+
+/**
+ * Arama destekli tek seçici (Paket 09; telefon öncelikli): tek kutu, yazdıkça süzülür, liste kutunun altında açılır.
+ * Klavye: ↓/↑ gezin, Enter seç, Esc kapat. "Son kullanılanlar" (recent) üstte. Erişilebilir combobox kalıbı (ARIA 1.2).
+ */
+export function Combobox({ id, value, onChange, options, placeholder = 'Seçin', recent }: { id: string; value: string; onChange: (v: string) => void; options: { id: string; name: string }[]; placeholder?: string; recent?: string[] }) {
+  const listId = `${id}-liste`;
+  const selected = options.find((o) => o.id === value) ?? null;
+  const [open, setOpen] = useState(false);
+  const [q, setQ] = useState('');
+  const [active, setActive] = useState(0);
+  const box = useRef<HTMLDivElement>(null);
+  const input = useRef<HTMLInputElement>(null);
+  const items = useMemo(() => {
+    if (q.trim()) return options.filter((o) => trMatch(o.name, q)).map((o) => ({ ...o, group: '' }));
+    const rec = (recent ?? []).map((r) => options.find((o) => o.id === r)).filter((o): o is { id: string; name: string } => !!o).slice(0, 3);
+    return [...rec.map((o) => ({ ...o, group: 'Son kullanılanlar' })), ...options.filter((o) => !rec.includes(o)).map((o, i) => ({ ...o, group: rec.length && i === 0 ? 'Tümü' : '' }))];
+  }, [options, q, recent]);
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: PointerEvent) => { if (box.current && !box.current.contains(e.target as Node)) { setOpen(false); setQ(''); } };
+    document.addEventListener('pointerdown', close);
+    return () => document.removeEventListener('pointerdown', close);
+  }, [open]);
+  useEffect(() => {
+    if (open) document.getElementById(`${id}-o${active}`)?.scrollIntoView({ block: 'nearest' });
+  }, [active, open, id]);
+  const pick = (o: { id: string }) => { onChange(o.id); setOpen(false); setQ(''); input.current?.focus(); };
+  const onKey = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'ArrowDown') { e.preventDefault(); setOpen(true); setActive((a) => Math.min(a + 1, items.length - 1)); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); setActive((a) => Math.max(a - 1, 0)); }
+    else if (e.key === 'Enter' && open) { e.preventDefault(); if (items[active]) pick(items[active]); }
+    else if (e.key === 'Escape' && open) { e.preventDefault(); e.stopPropagation(); setOpen(false); setQ(''); }
+  };
+  return (
+    <div className="dj-combobox" ref={box}>
+      <div className="dj-combobox-control">
+        <input
+          ref={input}
+          id={id}
+          role="combobox"
+          aria-expanded={open}
+          aria-controls={listId}
+          aria-autocomplete="list"
+          aria-activedescendant={open && items[active] ? `${id}-o${active}` : undefined}
+          autoComplete="off"
+          value={open ? q : selected?.name ?? ''}
+          placeholder={open && selected ? selected.name : placeholder}
+          onChange={(e) => { setQ(e.target.value); setActive(0); setOpen(true); }}
+          onFocus={() => setOpen(true)}
+          onClick={() => setOpen(true)}
+          onKeyDown={onKey}
+        />
+        <span className="dj-combobox-caret" aria-hidden>▾</span>
+      </div>
+      {open ? (
+        <ul className="dj-combobox-list" id={listId} role="listbox" aria-label="Seçenekler">
+          {items.length ? items.map((o, i) => (
+            <li key={`${o.group}-${o.id}`} id={`${id}-o${i}`} role="option" aria-selected={o.id === value} className={i === active ? 'is-active' : undefined}
+              onPointerDown={(e) => e.preventDefault()} onClick={() => pick(o)} onPointerEnter={() => setActive(i)}>
+              {o.group ? <span className="dj-combobox-group">{o.group}</span> : null}
+              <span>{o.name}</span>{o.id === value ? <span className="dj-combobox-check" aria-hidden>✓</span> : null}
+            </li>
+          )) : <li className="dj-combobox-empty" role="presentation">“{q}” bulunamadı. Daha kısa yazın veya listeden seçin.</li>}
+        </ul>
+      ) : null}
+    </div>
+  );
+}
+
+function SearchSelectNative({ id, value, onChange, options, placeholder = 'Seçin', label }: { id: string; value: string; onChange: (v: string) => void; options: { id: string; name: string }[]; placeholder?: string; label?: string }) {
   const [q, setQ] = useState('');
   const shown = useMemo(() => (q.trim() ? options.filter((o) => o.id === value || trMatch(o.name, q)) : options), [options, q, value]);
   const select = (

@@ -1,9 +1,9 @@
 'use client';
-import { FormEvent, useMemo, useState } from 'react';
+import { FormEvent, useEffect, useMemo, useState } from 'react';
 import { api, ApiError, newKey } from '@/lib/api';
 import { useApi, useSubmit } from '@/lib/hooks';
 import { shrinkImage } from '@/lib/image';
-import { date } from '@/lib/format';
+import { date, sentences } from '@/lib/format';
 import { Alert, Button, Field, Loading, Money, MoneyInput, normalizeAmount, StatusBadge, type Tone } from '@/components/ui';
 import { DocPicker } from '@/components/doc-picker';
 
@@ -21,6 +21,23 @@ const fmtTr = (v: string | null) => (v === null ? '' : Number(v).toLocaleString(
 const isNum = (v: string) => v.trim() !== '' && /^\d{1,15}([.,]\d{1,2})?$|^\d{1,3}(\.\d{3})+(,\d{1,2})?$/.test(v.trim().replace(/\s|₺/g, ''));
 const STEPS = ['Satışlar', 'Belgeler', 'Kasa sayımı', 'Kontrol et ve gönder'] as const;
 const STEPS_FIX = ['Satışlar', 'Belgeler', 'Kontrol et ve gönder'] as const;
+
+/**
+ * Yarım kalan gün sonu (Paket 09): girilen satış tutarları, cihaz satırları, belge gerekçeleri ve gönderim anahtarı bu
+ * cihazda saklanır; sayfa kapanır veya bağlantı koparsa kaldığı yerden sürer. Aynı anahtarla tekrar gönderim ikinci kayıt
+ * oluşturmaz. Kasa sayımı saklanmaz (sayım yeniden yapılır). Belgeler zaten sunucuda. Gönderince veya "Baştan başla" ile silinir.
+ */
+interface Saved { v: 1; key: string; step: number; cash: string; rows: PosRow[]; other: Partial<Record<Channel, string>>; onlineInPos: boolean; tracked: { returns: string; comps: string; discounts: string }; reasons: Record<string, string>; note: string; savedAt: string }
+const storeKey = (businessDate: string, correctionId: string | null, terminals: Terminal[]) => `dj-gunsonu:${correctionId ?? businessDate}:${terminals.map((t) => t.id.slice(0, 8)).join(',')}`;
+function loadSaved(k: string): Saved | null {
+  try {
+    const raw = window.localStorage.getItem(k);
+    const x = raw ? (JSON.parse(raw) as Saved) : null;
+    return x && x.v === 1 ? x : null;
+  } catch {
+    return null;
+  }
+}
 
 /**
  * Gün sonu: 1 satışları gir (nakit + her POS cihazı ayrı) → 2 belgeleri ekle → 3 kasayı say (kör) → 4 kontrol et ve
@@ -43,10 +60,13 @@ function Wizard({ onDone, correction, form, docs, reloadDocs }: { onDone: Done; 
   const terminals = (correction ?? form)!.terminals;
   const businessDate = correction?.date ?? form!.businessDate;
   const steps = correction ? STEPS_FIX : STEPS;
-  const [step, setStep] = useState(0);
-  const [key] = useState(newKey);
-  const [cash, setCash] = useState(correction?.cashSales ? fmtTr(correction.cashSales) : '');
+  const sk = storeKey(businessDate, correction?.id ?? null, terminals);
+  const [saved] = useState<Saved | null>(() => (typeof window === 'undefined' ? null : loadSaved(sk)));
+  const [step, setStep] = useState(() => Math.min(saved?.step ?? 0, steps.length - 1));
+  const [key] = useState(() => saved?.key ?? newKey());
+  const [cash, setCash] = useState(saved?.cash ?? (correction?.cashSales ? fmtTr(correction.cashSales) : ''));
   const [rows, setRows] = useState<PosRow[]>(() => {
+    if (saved && saved.rows.every((r) => terminals.some((t) => t.id === r.terminalId))) return saved.rows;
     if (correction) {
       const r = correction.pos.map((p) => ({ key: newKey(), terminalId: p.terminalId, closeRef: p.closeRef, amount: p.amount === null ? '' : fmtTr(p.amount), noActivity: p.noActivity }));
       for (const t of terminals) if (!r.some((x) => x.terminalId === t.id)) r.push({ key: newKey(), terminalId: t.id, closeRef: '', amount: '', noActivity: false });
@@ -54,12 +74,23 @@ function Wizard({ onDone, correction, form, docs, reloadDocs }: { onDone: Done; 
     }
     return terminals.map((t) => ({ key: newKey(), terminalId: t.id, closeRef: '', amount: '', noActivity: false }));
   });
-  const [other, setOther] = useState<Partial<Record<Channel, string>>>(() => Object.fromEntries((correction?.other ?? []).map((o) => [o.channel, fmtTr(o.amount)])));
-  const [onlineInPos, setOnlineInPos] = useState(!!correction?.other.find((o) => o.channel === 'ONLINE')?.includedInPos);
-  const [tracked, setTracked] = useState({ returns: fmtTr(correction?.returnsTotal ?? null), comps: fmtTr(correction?.compsTotal ?? null), discounts: fmtTr(correction?.discountsTotal ?? null) });
-  const [reasons, setReasons] = useState<Record<string, string>>(() => Object.fromEntries((correction?.missingDocs ?? []).map((m) => [m.key, m.reason])));
+  const [other, setOther] = useState<Partial<Record<Channel, string>>>(() => saved?.other ?? Object.fromEntries((correction?.other ?? []).map((o) => [o.channel, fmtTr(o.amount)])));
+  const [onlineInPos, setOnlineInPos] = useState(saved?.onlineInPos ?? !!correction?.other.find((o) => o.channel === 'ONLINE')?.includedInPos);
+  const [tracked, setTracked] = useState(saved?.tracked ?? { returns: fmtTr(correction?.returnsTotal ?? null), comps: fmtTr(correction?.compsTotal ?? null), discounts: fmtTr(correction?.discountsTotal ?? null) });
+  const [reasons, setReasons] = useState<Record<string, string>>(() => saved?.reasons ?? Object.fromEntries((correction?.missingDocs ?? []).map((m) => [m.key, m.reason])));
   const [counted, setCounted] = useState('');
-  const [note, setNote] = useState(correction?.note ?? '');
+  const [note, setNote] = useState(saved?.note ?? correction?.note ?? '');
+  const [resumed, setResumed] = useState(!!saved);
+  // Her değişiklikte kaydet (sayım hariç)
+  useEffect(() => {
+    try {
+      const x: Saved = { v: 1, key, step, cash, rows, other, onlineInPos, tracked, reasons, note, savedAt: new Date().toISOString() };
+      const empty = !cash.trim() && rows.every((r) => !r.amount.trim() && !r.noActivity) && !Object.values(other).some((v) => v?.trim());
+      if (empty && step === 0) window.localStorage.removeItem(sk);
+      else window.localStorage.setItem(sk, JSON.stringify(x));
+    } catch { /* depolama kapalıysa yalnız sürdürme çalışmaz */ }
+  }, [sk, key, step, cash, rows, other, onlineInPos, tracked, reasons, note]);
+  const clearSaved = () => { try { window.localStorage.removeItem(sk); } catch { /* yok */ } };
   const [fixReason, setFixReason] = useState('');
   const [upErr, setUpErr] = useState<string | null>(null);
 
@@ -126,10 +157,12 @@ function Wizard({ onDone, correction, form, docs, reloadDocs }: { onDone: Done; 
   const send = useSubmit(async () => {
     if (correction) {
       const r = await api<{ version: number }>(`/sube/gun-sonu/${correction.id}/duzelt`, { method: 'POST', json: { ...payload(), ...(fixReason.trim() ? { reason: fixReason.trim() } : {}) } });
+      clearSaved();
       await onDone({ tone: 'good', title: 'Düzeltilmiş gün sonu gönderildi', text: `Merkez yeniden kontrol edecek (sürüm ${r.version}).` });
       return;
     }
     const r = await api<{ missingDocs: string[] }>('/sube/gun-sonu', { method: 'POST', json: { ...payload(), counted: normalizeAmount(counted) } });
+    clearSaved();
     await onDone({ tone: 'good', title: 'Gün sonu merkeze gönderildi', text: `Vardiya kapandı. Satışlar merkez onayından sonra kesinleşir.${r.missingDocs.length ? ` Eksik belge: ${r.missingDocs.join(', ')}.` : ''}` });
   });
 
@@ -144,6 +177,12 @@ function Wizard({ onDone, correction, form, docs, reloadDocs }: { onDone: Done; 
         {steps.map((s, i) => <li key={s} data-state={i < step ? 'done' : i === step ? 'current' : 'todo'} aria-current={i === step ? 'step' : undefined}><span aria-hidden>{i < step ? '✓' : i + 1}</span> {s}</li>)}
       </ol>
       <p className="muted dj-small" style={{ margin: 0 }}>İş günü: {date(businessDate)}{correction ? ` · Düzeltme (sürüm ${correction.version + 1})` : ''}</p>
+      {resumed ? (
+        <Alert tone="info" title="Yarım kalan gün sonu açıldı" action={<button type="button" className="dj-linklike" onClick={() => { clearSaved(); window.location.reload(); }}>Baştan başla</button>}>
+          {sentences(`${saved ? new Date(saved.savedAt).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Istanbul' }) : ''} saatinde girdiğiniz bilgiler geri yüklendi`, !correction ? 'Kasa sayımını yeniden yapın' : null)}
+          {' '}<button type="button" className="dj-linklike" onClick={() => setResumed(false)}>Tamam</button>
+        </Alert>
+      ) : null}
       {correction?.correctionReason ? <Alert tone="warning" title="Merkezin düzeltme isteği">{correction.correctionReason}</Alert> : null}
 
       {name === 'Satışlar' ? (
@@ -192,14 +231,13 @@ function Wizard({ onDone, correction, form, docs, reloadDocs }: { onDone: Done; 
               <Field label="İndirim" optional>{(id) => <MoneyInput id={id} value={tracked.discounts} onChange={(v) => setTracked((x) => ({ ...x, discounts: v }))} />}</Field>
             </div>
           </details>
-          <Totals t={totals} />
           {salesProblems.length && (cash || rows.some((r) => r.amount)) ? <Alert tone="warning" title="Eksik bilgi">{salesProblems[0]}</Alert> : null}
         </>
       ) : null}
 
       {name === 'Belgeler' ? (
         <>
-          <p className="muted" style={{ margin: 0 }}>Z raporunun ve her cihazın gün sonu (kapanış) raporunun fotoğrafını ekleyin. Belge yoksa nedenini yazın; merkez takip eder.</p>
+          <p className="muted" style={{ margin: 0 }}>Her rapor için fotoğraf çekin veya galeriden seçin. Ekleyemediğiniz rapor için nedenini yazın; merkez takip eder.</p>
           {!needed.length ? <Alert tone="info" title="Belge gerekmiyor">Bugün satış girilmedi.</Alert> : null}
           <ul className="dj-doc-need">
             {needed.map((n) => {
@@ -219,7 +257,7 @@ function Wizard({ onDone, correction, form, docs, reloadDocs }: { onDone: Done; 
                   {!n.present ? (
                     <>
                       <DocPicker compact busy={upload.busy} onPick={(f) => void upload.run(f, { terminalId: n.terminalId, meal: n.meal, z: n.z })} />
-                      <Field label="Ekleyemiyorsanız nedeni" optional hint="Örn. cihazın kağıdı bitti, rapor yarın eklenecek">{(id) => <input id={id} value={reasons[n.key] ?? ''} maxLength={300} onChange={(e) => setReasons((r) => ({ ...r, [n.key]: e.target.value }))} />}</Field>
+                      <Field label="Ekleyemiyorsanız nedeni" required hint="Fotoğraf eklerseniz gerekmez. Örn. cihazın kağıdı bitti">{(id) => <input id={id} value={reasons[n.key] ?? ''} maxLength={300} onChange={(e) => setReasons((r) => ({ ...r, [n.key]: e.target.value }))} />}</Field>
                     </>
                   ) : null}
                 </li>
@@ -227,7 +265,6 @@ function Wizard({ onDone, correction, form, docs, reloadDocs }: { onDone: Done; 
             })}
           </ul>
           {upErr ? <Alert tone="critical" title="Belge yüklenemedi">{upErr}</Alert> : null}
-          <p className="muted dj-small" style={{ margin: 0 }}>Kamera izni vermediyseniz “Galeriden veya PDF seç” ile ekleyin. Bulanık veya kesik çıktıysa yeniden çekin.</p>
         </>
       ) : null}
 
@@ -261,13 +298,17 @@ function Wizard({ onDone, correction, form, docs, reloadDocs }: { onDone: Done; 
         </>
       ) : null}
 
-      <div className="dj-form-actions dj-step-actions">
-        {step > 0 ? <Button type="button" onClick={() => setStep((s) => s - 1)} disabled={send.busy}>Geri</Button> : <span />}
-        {name === 'Kontrol et ve gönder'
-          ? <Button variant="primary" type="submit" busy={send.busy}>{correction ? 'Düzeltmeyi gönder' : 'Günü kapat ve gönder'}</Button>
-          : <Button variant="primary" type="submit" disabled={!canNext}>Devam et</Button>}
+      {/* Ana işlem çubuğu ekran altında sabit; klavye açıkken normal akışa döner (Paket 09) */}
+      <div className="dj-sticky-footer">
+        {name === 'Satışlar' ? <Totals t={totals} /> : null}
+        {name === 'Belgeler' && docProblems.length ? <p className="muted dj-small dj-footer-hint" role="status">{docProblems[0]}</p> : null}
+        <div className="dj-form-actions dj-step-actions">
+          {step > 0 ? <Button type="button" onClick={() => setStep((s) => s - 1)} disabled={send.busy}>Geri</Button> : <span />}
+          {name === 'Kontrol et ve gönder'
+            ? <Button variant="primary" type="submit" busy={send.busy}>{correction ? 'Düzeltmeyi gönder' : 'Günü kapat ve gönder'}</Button>
+            : <Button variant="primary" type="submit" disabled={!canNext}>Devam et</Button>}
+        </div>
       </div>
-      {name === 'Belgeler' && docProblems.length ? <p className="muted dj-small" style={{ margin: 0 }}>{docProblems[0]}</p> : null}
     </form>
   );
 }

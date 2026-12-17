@@ -509,3 +509,26 @@ button.dj-info-drill:focus-visible { outline: 2px solid var(--dj-focus, var(--dj
 .dj-pos-row .dj-input-unit { flex: 1 1 100%; display: flex; }
 .dj-pos-row .dj-input-unit input, .dj-form > .dj-input-unit input { font: inherit; flex: 1; min-width: 0; min-height: var(--dj-touch); padding: 0 var(--dj-space-3); border: 1px solid var(--dj-border-strong); border-right: 0; border-radius: var(--dj-radius-sm) 0 0 var(--dj-radius-sm); background: var(--dj-surface-1); color: var(--dj-text); text-align: right; }
 .dj-pos-row .dj-input-unit > span, .dj-form > .dj-input-unit > span { display: flex; align-items: center; padding: 0 var(--dj-space-3); border: 1px solid var(--dj-border-strong); border-radius: 0 var(--dj-radius-sm) var(--dj-radius-sm) 0; background: var(--dj-surface-2); color: var(--dj-text-secondary); }
+
+/* Paket 09 — arama destekli tek seçici (Combobox) */
+.dj-combobox { position: relative; }
+.dj-combobox-control { position: relative; }
+.dj-combobox-control input { width: 100%; padding-right: 36px; }
+.dj-combobox-caret { position: absolute; right: 12px; top: 50%; transform: translateY(-50%); color: var(--dj-text-secondary); pointer-events: none; }
+.dj-combobox-list { position: absolute; z-index: 20; left: 0; right: 0; top: calc(100% + 4px); margin: 0; padding: 4px 0; list-style: none; background: var(--dj-surface-1); border: 1px solid var(--dj-border-strong); border-radius: var(--dj-radius-md, 8px); box-shadow: var(--dj-shadow-3); max-height: min(50vh, 320px); overflow-y: auto; overscroll-behavior: contain; }
+.dj-combobox-list [role="option"] { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-height: 44px; padding: 8px 12px; cursor: pointer; }
+.dj-combobox-list [role="option"].is-active { background: var(--dj-brand-soft); }
+.dj-combobox-list [role="option"][aria-selected="true"] { font-weight: 600; }
+.dj-combobox-group { flex-basis: 100%; font-size: 12px; font-weight: 600; color: var(--dj-text-secondary); text-transform: none; }
+.dj-combobox-check { margin-left: auto; color: var(--dj-brand); }
+.dj-combobox-empty { padding: 12px; color: var(--dj-text-secondary); }
+
+/* Paket 09 — uzun formlarda ana işlem çubuğu ekran altında sabit; klavye açıkken normal akışa döner */
+.dj-sticky-footer { position: sticky; bottom: 0; z-index: 2; display: flex; flex-direction: column; gap: var(--dj-space-2); margin: 0 calc(-1 * var(--dj-space-5)) calc(-1 * var(--dj-space-5)); padding: var(--dj-space-3) var(--dj-space-5) calc(var(--dj-space-3) + env(safe-area-inset-bottom, 0px)); background: var(--dj-surface-1); border-top: 1px solid var(--dj-border); box-shadow: 0 -6px 16px rgba(21, 24, 47, 0.06); }
+.dj-sticky-footer .dj-step-actions { margin-top: 0; }
+.dj-sticky-footer .dj-dayend-totals { position: static; }
+:root[data-kb="open"] .dj-sticky-footer { position: static; box-shadow: none; }
+.dj-sticky-footer .dj-footer-hint { margin: 0; }
+.dj-tabs[data-more~="end"] { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 40px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 40px), transparent); }
+.dj-tabs[data-more~="start"] { -webkit-mask-image: linear-gradient(to left, #000 calc(100% - 40px), transparent); mask-image: linear-gradient(to left, #000 calc(100% - 40px), transparent); }
+.dj-tabs[data-more~="start"][data-more~="end"] { -webkit-mask-image: linear-gradient(to right, transparent, #000 40px, #000 calc(100% - 40px), transparent); mask-image: linear-gradient(to right, transparent, #000 40px, #000 calc(100% - 40px), transparent); }

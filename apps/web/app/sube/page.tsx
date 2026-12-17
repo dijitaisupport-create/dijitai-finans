@@ -3,7 +3,7 @@ import { FormEvent, useState } from 'react';
 import { Brandmark, ThemeSelect } from '@/components/brand';
 import { api, ApiError, newKey } from '@/lib/api';
 import { useApi, useSubmit, type Me } from '@/lib/hooks';
-import { DOC_TYPE_LABEL, DOC_TYPES, date } from '@/lib/format';
+import { DOC_TYPE_LABEL, DOC_TYPES, date, sentences } from '@/lib/format';
 import { Alert, Button, Card, Dialog, EmptyState, ErrorState, Field, Loading, Money, MoneyInput, normalizeAmount, SearchSelect, Segmented, StatusBadge, type Tone, useConfirm } from '@/components/ui';
 import { DraftReview, PhotoStart, type Draft } from './draft';
 import { InstallHint } from '@/components/install-hint';
@@ -31,6 +31,7 @@ interface Durum {
   dayEnds: DayEndItem[];
   terminalCount: number;
   ocrOn?: boolean;
+  recentCategoryIds?: string[];
 }
 interface DayEndItem { id: string; date: string; status: 'SUBMITTED' | 'CORRECTION' | 'DONE'; statusLabel: string; correctionReason: string | null; version: number; totals: { cash: string; pos: string; other: string; total: string } }
 type Panel = 'open' | 'close' | 'dayend' | 'fix' | 'handover' | 'receive' | 'expense' | 'doc' | 'photo' | 'remit' | null;
@@ -360,15 +361,15 @@ function ExpenseForm({ d, onDone }: { d: Durum; onDone: (m: { tone: Tone; title:
     if (paidFrom === 'EMPLOYEE') f.set('employeeId', employeeId);
     if (file) { f.set('file', file); if (docType) f.set('docType', docType); }
     const r = await api<{ status: string; autoApproved: boolean; reasons: string[]; document: null | { docType: string; duplicateOf: unknown } }>('/sube/masraf', { method: 'POST', body: f });
-    const docNote = r.document ? ` Belge: ${DOC_TYPE_LABEL[r.document.docType] ?? 'Diğer'}.` : '';
-    await onDone(r.autoApproved ? { tone: 'good', title: 'Masraf kaydedildi', text: `Limit içinde olduğu için onaylandı.${docNote}` } : { tone: 'info', title: 'Masraf merkez onayına gönderildi', text: `${r.reasons.join(' ')}${docNote}` });
+    const docNote = r.document ? `Belge: ${DOC_TYPE_LABEL[r.document.docType] ?? 'Diğer'}` : '';
+    await onDone(r.autoApproved ? { tone: 'good', title: 'Masraf kaydedildi', text: sentences('Limit içinde olduğu için onaylandı', docNote) } : { tone: 'info', title: 'Masraf merkez onayına gönderildi', text: sentences(...r.reasons, docNote) });
   });
   const cats = d.categories.map((c) => ({ id: c.id, name: c.parentId ? `${d.categories.find((p) => p.id === c.parentId)?.name ?? ''} › ${c.name}` : c.name }));
   const needDoc = Number(normalizeAmount(amount) || 0) > Number(d.limits.documentRequiredAbove) && !file;
   return (
     <form className="dj-form dj-form-one" onSubmit={(e: FormEvent) => { e.preventDefault(); void save.run(); }}>
       <Field label="Tutar">{(id) => <MoneyInput id={id} value={amount} onChange={setAmount} required />}</Field>
-      <Field label="Gider başlığı">{(id) => <SearchSelect id={id} value={categoryId} onChange={setCat} options={cats} placeholder="Başlık seçin" />}</Field>
+      <Field label="Gider başlığı">{(id) => <SearchSelect combobox id={id} value={categoryId} onChange={setCat} options={cats} recent={d.recentCategoryIds} placeholder="Yazın veya listeden seçin" />}</Field>
       <Field label="Ne için harcandı?">{(id) => <input id={id} value={description} onChange={(e) => setDesc(e.target.value)} required minLength={2} maxLength={300} placeholder="Örn. temizlik malzemesi" />}</Field>
       <PaidFromPicker value={paidFrom} onChange={setPaidFrom} hasCash={!!d.cash} />
       {paidFrom === 'EMPLOYEE' ? (
@@ -377,7 +378,7 @@ function ExpenseForm({ d, onDone }: { d: Durum; onDone: (m: { tone: Tone; title:
       <FilePick file={file} setFile={setFile} docType={docType} setDocType={setDocType} />
       {needDoc ? <Alert tone="warning" title="Belge fotoğrafı eklenmedi">Bu tutarda belge gerekir. Belgesiz gönderirseniz masraf merkez onayına düşer.</Alert> : null}
       {save.error ? <Alert tone="critical" title="Kaydedilemedi">{save.error.message}</Alert> : null}
-      <div className="dj-form-actions"><Button variant="primary" type="submit" busy={save.busy} disabled={!amount.trim() || !categoryId || description.trim().length < 2 || (paidFrom === 'EMPLOYEE' && !employeeId)}>Masrafı kaydet</Button></div>
+      <div className="dj-sticky-footer"><div className="dj-form-actions"><Button variant="primary" type="submit" busy={save.busy} disabled={!amount.trim() || !categoryId || description.trim().length < 2 || (paidFrom === 'EMPLOYEE' && !employeeId)}>Masrafı gönder</Button></div></div>
     </form>
   );
 }

@@ -3,6 +3,7 @@ import '@fontsource-variable/inter/wght.css';
 import '@fontsource-variable/manrope/wght.css';
 import './globals.css';
 import { THEME_BOOT } from '@/components/brand';
+import { KEYBOARD_BOOT } from '@/components/ui/keyboard';
 
 export const metadata: Metadata = {
   title: 'Dijitai | Finans Kontrol Merkezi',
@@ -12,13 +13,15 @@ export const metadata: Metadata = {
   icons: { icon: [{ url: '/icons/icon-192.png', sizes: '192x192', type: 'image/png' }], apple: [{ url: '/icons/apple-touch-icon.png', sizes: '180x180' }] },
   formatDetection: { telephone: false },
 };
-export const viewport: Viewport = { width: 'device-width', initialScale: 1, themeColor: '#15182F' };
+// interactiveWidget: Android Chrome'da klavye açılınca düzen küçülür; sabit işlem çubuğu klavyenin altında kalmaz
+export const viewport: Viewport = { width: 'device-width', initialScale: 1, themeColor: '#15182F', interactiveWidget: 'resizes-content' };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="tr" data-theme="light" suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: THEME_BOOT }} />
+        <script dangerouslySetInnerHTML={{ __html: KEYBOARD_BOOT }} />
       </head>
       <body>{children}</body>
     </html>

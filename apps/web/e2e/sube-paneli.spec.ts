@@ -137,9 +137,12 @@ test('şube paneli: QR giriş, vardiya, masraf, kasa devri, gün sonu ve merkez 
   for (const [amount, desc] of [['120', `Deterjan ${tag}`], ['450', `Cam tamiri ${tag}`]]) {
     await page.getByRole('button', { name: 'Fişsiz masraf gir' }).click();
     await dialog.getByLabel('Tutar').fill(amount);
-    await dialog.getByLabel('Gider başlığı').selectOption({ index: 1 });
+    // Arama destekli tek seçici (combobox): yaz, listeden seç
+    await dialog.getByRole('combobox', { name: 'Gider başlığı' }).fill('Bakım');
+    await dialog.getByRole('option').first().click();
+    await expect(dialog.getByRole('combobox', { name: 'Gider başlığı' })).not.toHaveValue('');
     await dialog.getByLabel('Ne için harcandı?').fill(desc);
-    await dialog.getByRole('button', { name: 'Masrafı kaydet' }).click();
+    await dialog.getByRole('button', { name: 'Masrafı gönder' }).click();
     await expect(page.getByText(amount === '120' ? 'Masraf kaydedildi' : 'Masraf merkez onayına gönderildi')).toBeVisible();
   }
   await page.getByRole('group', { name: 'Gönderi türü' }).getByRole('button', { name: /^Masraf/ }).click();

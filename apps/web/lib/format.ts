@@ -58,3 +58,12 @@ export const CAL_TYPE: Record<string, string> = {
   RENT_INCOME: 'Kira geliri', COLLECTION: 'Tahsilat', OTHER_EXPENSE: 'Diğer ödeme', PEOPLE_TAX: 'Personel, SGK ve vergi',
 };
 
+
+/** Cümleleri tek metinde birleştirir: her biri nokta ile biter, boşlukla ayrılır (Paket 09: "…ister Belge eklenmedi" gibi birleşmeleri önler) */
+export function sentences(...parts: (string | null | undefined | false)[]): string {
+  return parts
+    .flatMap((p) => (p ? [p.trim()] : []))
+    .filter(Boolean)
+    .map((p) => (/[.!?…:]$/.test(p) ? p : `${p}.`))
+    .join(' ');
+}

@@ -1,6 +1,20 @@
 import { ArgumentsHost, Catch, ExceptionFilter, HttpException, HttpStatus, Logger } from '@nestjs/common';
 import { Response } from 'express';
-import { ZodError } from 'zod';
+import { z, ZodError } from 'zod';
+
+// Paket 09: doğrulama iletileri Türkçe (zod'un yerleşik tr dil paketi); alan adları kullanıcıya anlaşılır etiketle yazılır
+z.config(z.locales.tr());
+const FIELD_LABEL: Record<string, string> = {
+  amount: 'Tutar', categoryId: 'Gider başlığı', description: 'Açıklama', date: 'Tarih', counted: 'Sayılan tutar', cashSales: 'Nakit satış',
+  paidFrom: 'Ödeme kaynağı', employeeId: 'Personel', counterpartyId: 'Cari', businessId: 'İşletme', branchId: 'Şube', accountId: 'Hesap',
+  name: 'Ad', email: 'E-posta', password: 'Parola', note: 'Not', reason: 'Gerekçe', documentNo: 'Belge no', terminalNo: 'Terminal no',
+  startsAt: 'Başlangıç', endsAt: 'Bitiş', weekStart: 'Hafta', employee: 'Personel', role: 'Görev',
+};
+/** "pos.0.amount" → "Tutar"; bilinmeyen alan teknik adla değil "Bir alan" olarak yazılır */
+export function fieldLabel(path: (string | number | symbol)[]): string {
+  const last = [...path].reverse().find((p) => typeof p === 'string') as string | undefined;
+  return (last && FIELD_LABEL[last]) || 'Bir alan';
+}
 
 export class DomainError extends HttpException {
   constructor(message: string, code = 'DOMAIN_ERROR', status = HttpStatus.UNPROCESSABLE_ENTITY, details?: unknown) {
@@ -46,7 +60,9 @@ export class AllExceptionsFilter implements ExceptionFilter {
       return;
     }
     if (e instanceof ZodError) {
-      res.status(400).json({ statusCode: 400, code: 'VALIDATION', message: 'Girdi doğrulanamadı', details: e.issues.map((i) => ({ field: i.path.join('.'), message: i.message })) });
+      const first = e.issues[0];
+      const msg = first ? `Bilgileri kontrol edin. ${first.path.length ? `${fieldLabel(first.path)}: ` : ''}${first.message}` : 'Bilgileri kontrol edin.';
+      res.status(400).json({ statusCode: 400, code: 'VALIDATION', message: msg, details: e.issues.map((i) => ({ field: i.path.join('.'), label: fieldLabel(i.path), message: i.message })) });
       return;
     }
     const pg = findPgError(e);
