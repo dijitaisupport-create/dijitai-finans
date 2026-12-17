@@ -6,7 +6,7 @@ import { api, ApiError } from '@/lib/api';
 import type { Me } from '@/lib/hooks';
 import { LINK_KEY } from '@/lib/branch';
 import { Alert, Button, Field, Loading } from '@/components/ui';
-import { PasskeyLoginButton, useStartedAt } from '@/components/quick-login';
+import { CardPasskeyLogin, PasskeyLoginButton, usePasskeySupport, useStartedAt } from '@/components/quick-login';
 import { CardLogin } from '../card-login';
 
 
@@ -20,6 +20,8 @@ function BranchLogin() {
   const elapsed = useStartedAt();
   const [device, setDevice] = useState<{ trusted: boolean; branchName?: string } | null>(null);
   const [passwordMode, setPasswordMode] = useState(params.get('parola') === '1');
+  const passkey = usePasskeySupport();
+  const [cardPasskey, setCardPasskey] = useState(false);
   useEffect(() => {
     let alive = true;
     void api<{ trusted: boolean; branchName?: string }>('/auth/cihaz').then((d) => alive && setDevice(d), () => alive && setDevice({ trusted: false }));
@@ -92,6 +94,13 @@ function BranchLogin() {
             <Alert tone="warning" title={linkError === 'none' ? 'Bağlantı bulunamadı' : 'Bağlantı kullanılamıyor'}>
               {linkError === 'none' ? 'Şubedeki QR kodu telefon kamerasıyla okutun. QR kod yoksa merkez yöneticisinden şube bağlantısı isteyin.' : `${linkError} QR kodu yeniden okutun ya da merkez yöneticisine başvurun.`}
             </Alert>
+            {passkey ? (
+              <>
+                <p className="muted dj-small">Bu telefonda hızlı giriş ayarladıysanız şube bağlantısı olmadan da girebilirsiniz.</p>
+                {error ? <Alert tone="critical" title="Giriş yapılamadı">{error}</Alert> : null}
+                <PasskeyLoginButton elapsed={elapsed} onError={setError} />
+              </>
+            ) : null}
             <a className="dj-btn" href="/giris">Genel giriş ekranına git</a>
           </div>
         ) : null}
@@ -107,6 +116,13 @@ function BranchLogin() {
             <Field label="Parola">{(id) => <input id={id} type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} />}</Field>
             <Button variant="primary" type="submit" busy={busy}>Giriş yap</Button>
             <PasskeyLoginButton elapsed={elapsed} onError={setError} />
+            {!deviceMode && passkey ? (
+              cardPasskey ? (
+                <CardPasskeyLogin elapsed={elapsed} onError={setError} onClose={() => setCardPasskey(false)} />
+              ) : (
+                <Button type="button" onClick={() => { setError(null); setCardPasskey(true); }}>Kartımı okut ve geçiş anahtarıyla gir</Button>
+              )
+            ) : null}
             {deviceMode ? <Button type="button" variant="ghost" onClick={() => setPasswordMode(false)}>Kartla giriş ekranına dön</Button> : null}
           </form>
         ) : null}

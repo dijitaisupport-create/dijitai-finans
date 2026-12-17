@@ -1,4 +1,5 @@
 'use client';
+import { CardStateBadge } from '@/components/quick-login';
 import { FormEvent, useState } from 'react';
 import { api } from '@/lib/api';
 import { useApi, useSubmit } from '@/lib/hooks';
@@ -221,30 +222,31 @@ function AccessSection({ card, branches, onChanged }: { card: Card; branches: { 
 interface LoginCardInfo {
   eligible: string;
   canManage: boolean;
-  cards: { id: string; cardNo: string; status: string; statusLabel: string; needsActivation: boolean; lockedUntil: string | null; issuedAt: string; lastUsedAt: string | null; useCount: number; revokedAt: string | null }[];
-  recent: { at: string; methodLabel: string; result: 'OK' | 'FAIL'; reason: string | null; withinShift: boolean | null }[];
+  cards: { id: string; card: string; state: string; stateLabel: string; lockedUntil: string | null; issuedAt: string; lastUsedAt: string | null; useCount: number; revokedAt: string | null; revokeReason: string | null }[];
+  recent: { at: string; kindLabel: string; methodLabel: string | null; reason: string | null; withinShift: boolean | null }[];
 }
 
 function LoginCardSection({ employeeId }: { employeeId: string }) {
   const r = useApi<LoginCardInfo>(`/giris-kartlari/personel/${employeeId}`);
   if (r.error || !r.data) return null;
-  const active = r.data.cards.find((c) => c.status === 'ACTIVE');
-  const state = !active ? { tone: 'neutral' as const, label: 'Etkin kart yok' } : active.lockedUntil ? { tone: 'critical' as const, label: 'Kilitli' } : active.needsActivation ? { tone: 'warning' as const, label: 'Etkinleştirilmedi' } : { tone: 'good' as const, label: 'Etkin' };
+  const live = r.data.cards.find((c) => c.state !== 'REVOKED');
+  const old = r.data.cards.filter((c) => c.state === 'REVOKED');
   return (
     <section className="stack" aria-labelledby={`giris-karti-${employeeId}`} style={{ gap: 6, marginTop: "var(--dj-space-4)" }}>
-      <h3 id={`giris-karti-${employeeId}`} style={{ fontSize: "var(--dj-text-md)", margin: 0 }}>Giriş kartı</h3>
+      <h3 id={`giris-karti-${employeeId}`} style={{ fontSize: "var(--dj-text-md)", margin: 0 }}>Hızlı giriş</h3>
       <p className="dj-small" style={{ margin: 0 }}>
-        <StatusBadge tone={state.tone}>{state.label}</StatusBadge> {active ? ` ${active.cardNo} · ${active.useCount} giriş${active.lastUsedAt ? ` · son ${dateTime(active.lastUsedAt)}` : ''}` : ''}
+        {live ? <CardStateBadge state={live.state} label={live.lockedUntil ? 'Geçici kilitli' : live.stateLabel} /> : <StatusBadge tone="neutral">Kart yok</StatusBadge>}
+        {live ? ` Kart ${live.card} · ${live.useCount} giriş${live.lastUsedAt ? ` · son ${dateTime(live.lastUsedAt)}` : ''}` : ''}
       </p>
-      {r.data.eligible === 'NEEDS_ACCOUNT' ? <p className="dj-small muted">Sistem hesabı yok. Kart üretirken “yalnız kartla giriş yapabilen hesap aç” seçeneğiyle açılabilir.</p> : r.data.eligible === 'NOT_BRANCH_STAFF' ? <p className="dj-small muted">Merkez hesaplarına kart verilmez; geçiş anahtarı kullanılabilir.</p> : null}
-      {r.data.cards.length > 1 ? <p className="dj-small muted">{r.data.cards.length - 1} eski kart: {r.data.cards.filter((c) => c.status !== 'ACTIVE').map((c) => `${c.cardNo} (${c.statusLabel.toLocaleLowerCase('tr-TR')}, ${date(c.revokedAt ?? c.issuedAt)})`).join(', ')}</p> : null}
+      {r.data.eligible === 'NEEDS_ACCOUNT' ? <p className="dj-small muted">Giriş hesabı yok. Kart yalnız etkin şube personeli hesabına verilir; önce yukarıdan “Sisteme giriş yetkisi ver”i kullanın.</p> : r.data.eligible === 'NOT_BRANCH_STAFF' ? <p className="dj-small muted">Merkez, finans ve patron hesaplarına kart verilmez; geçiş anahtarı kullanılabilir.</p> : null}
+      {old.length ? <p className="dj-small muted">{old.length} iptal edilmiş kart: {old.map((c) => `${c.card} (${date(c.revokedAt ?? c.issuedAt)})`).join(', ')}</p> : null}
       {r.data.recent.length ? (
         <details>
-          <summary className="dj-small">Son girişler</summary>
-          <ul className="dj-plain-list dj-small">{r.data.recent.map((e, i) => <li key={i}>{dateTime(e.at)} · {e.methodLabel} · {e.result === 'OK' ? `başarılı${e.withinShift === false ? ' (vardiya dışı)' : ''}` : e.reason ?? 'başarısız'}</li>)}</ul>
+          <summary className="dj-small">Son giriş hareketleri</summary>
+          <ul className="dj-plain-list dj-small">{r.data.recent.map((e, i) => <li key={i}>{dateTime(e.at)} · {e.kindLabel}{e.methodLabel ? ` · ${e.methodLabel}` : ''}{e.reason ? ` · ${e.reason}` : ''}{e.withinShift === false ? ' · vardiya dışı' : ''}</li>)}</ul>
         </details>
       ) : null}
-      {r.data.canManage ? <a className="dj-btn" data-size="sm" href={`/personel/giris-kartlari?p=${employeeId}`}>Giriş kartını yönet</a> : null}
+      {r.data.canManage ? <a className="dj-btn" data-size="sm" href={`/personel/giris-kartlari?p=${employeeId}`}>Hızlı girişi yönet</a> : null}
     </section>
   );
 }

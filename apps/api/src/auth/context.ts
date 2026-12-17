@@ -22,6 +22,10 @@ export interface AuthContext {
   /** Paket 09.23: oturumun açılış yolu (kart, geçiş anahtarı, parola) ve yetkili şube cihazı */
   via?: 'PASSWORD' | 'CARD' | 'PASSKEY';
   deviceId?: string | null;
+  /** Paket 09.23: oturum kaydı, ekran kilidi ve kart oturumunda yönetici ek doğrulaması */
+  sessionId?: string | null;
+  locked?: boolean;
+  stepUpAvailable?: boolean;
 }
 
 /** Rol varsayılan izinleri. Patron rolüne hiçbir işlem izni otomatik verilmez. */

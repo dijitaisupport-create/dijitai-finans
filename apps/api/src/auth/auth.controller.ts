@@ -4,17 +4,22 @@ import { z } from 'zod';
 import { AppConfig, CONFIG } from '../config';
 import { AuthService, COOKIE_NAME, DEVICE_COOKIE } from './auth.service';
 import { QuickLoginService } from './quick-login.service';
-import { Auth, Public, Roles } from './decorators';
+import { AllowLocked, Auth, Public, Roles } from './decorators';
 import type { AuthContext } from './context';
 
 const durationMs = z.number().int().min(0).max(600000).optional();
+const key = z.string().regex(/^[A-Za-z0-9_-]{16,64}$/, 'Geçersiz istek anahtarı');
 const LoginDto = z.object({ email: z.string().email('Geçerli bir e-posta girin'), password: z.string().min(1, 'Parola gerekli'), branchLink: z.string().max(100).optional(), durationMs });
-const pin = z.string().regex(/^\d{4,6}$/, 'PIN 4–6 haneli rakam olmalı');
-const CardDto = z.object({ token: z.string().min(1).max(100), pin: pin.optional(), activationCode: z.string().regex(/^\d{6}$/, 'Etkinleştirme kodu 6 haneli').optional(), newPin: pin.optional(), durationMs }).strict();
-const PairDto = z.object({ token: z.string().min(1).max(100), platform: z.string().trim().max(40).optional() }).strict();
+const pin = z.string().regex(/^\d{6}$/, 'PIN 6 haneli rakam olmalı');
+const ScanDto = z.object({ card: z.string().min(1).max(200), scanKey: key, proof: z.object({ nonce: z.string().max(100), signature: z.string().max(200) }).strict() }).strict();
+const VerifyDto = z.object({ requestId: z.string().uuid(), attemptKey: key, pin: pin.optional(), activationCode: z.string().regex(/^\d{6}$/, 'Etkinleştirme kodu 6 haneli').optional(), newPin: pin.optional(), durationMs }).strict();
+const PairDto = z.object({ token: z.string().min(1).max(100), publicKey: z.string().min(1).max(400), platform: z.string().trim().max(40).optional() }).strict();
 const PasskeyRegDto = z.object({ challengeId: z.string().uuid(), label: z.string().trim().min(1, 'Ad girin').max(60), response: z.any() }).strict();
 const PasskeyLoginDto = z.object({ challengeId: z.string().uuid(), response: z.any(), durationMs }).strict();
 const PinChangeDto = z.object({ currentPin: pin, newPin: pin }).strict();
+const CardPasskeyStartDto = z.object({ card: z.string().min(1).max(200), scanKey: key }).strict();
+const CardPasskeyFinishDto = z.object({ requestId: z.string().uuid(), challengeId: z.string().uuid(), response: z.any(), durationMs }).strict();
+const StepUpDto = z.object({ password: z.string().min(1).max(200).optional(), challengeId: z.string().uuid().optional(), response: z.any().optional() }).strict();
 
 /** Rol bazlı açılış sayfası: Patron doğrudan /ozet */
 export function homePath(role: AuthContext['role']): string {
@@ -59,7 +64,7 @@ export class AuthController {
   async pair(@Body() body: unknown, @Req() req: Request, @Res({ passthrough: true }) res: Response) {
     this.quick.throttle(`ip:${req.ip ?? ''}`, this.config.QUICK_LOGIN_IP_PER_MIN);
     const d = PairDto.parse(body);
-    const r = await this.quick.pair(d.token, d.platform);
+    const r = await this.quick.pair(d.token, d.publicKey, d.platform);
     res.cookie(DEVICE_COOKIE, r.secret, { httpOnly: true, sameSite: 'lax', secure: this.config.COOKIE_SECURE === 'true', maxAge: 400 * 86400_000, path: '/' });
     // Cihazda açık bir kişisel oturum varsa kapatılır; cihaz artık ortak kullanımdadır
     res.clearCookie(COOKIE_NAME, { path: '/' });
@@ -78,24 +83,66 @@ export class AuthController {
 
   // ------------------------------------------------------------ Paket 09.23: kişisel kart
 
+  /** Cihaz sınaması (cihaz kendi anahtarıyla imzalar; tek kullanımlık, 60 sn) */
   @Public()
-  @Post('kart/kontrol')
+  @Post('cihaz/sinama')
   @HttpCode(200)
-  async cardPreview(@Body() body: unknown, @Req() req: Request) {
+  async deviceChallenge(@Req() req: Request) {
     this.quick.throttle(`ip:${req.ip ?? ''}`, this.config.QUICK_LOGIN_IP_PER_MIN);
-    const d = z.object({ token: z.string().min(1).max(100) }).strict().parse(body);
-    return this.quick.cardPreview(d.token, req.cookies?.[DEVICE_COOKIE]);
+    return this.quick.deviceChallenge(req.cookies?.[DEVICE_COOKIE]);
+  }
+
+  /** Kart okutma: kart içeriği yalnız POST gövdesinde gelir (adres ve günlüklerde yer almaz) */
+  @Public()
+  @Post('kart/okut')
+  @HttpCode(200)
+  async scan(@Body() body: unknown, @Req() req: Request) {
+    this.quick.throttle(`ip:${req.ip ?? ''}`, this.config.QUICK_LOGIN_IP_PER_MIN);
+    return this.quick.scan(ScanDto.parse(body), req.cookies?.[DEVICE_COOKIE]);
   }
 
   @Public()
-  @Post('kart')
+  @Post('kart/dogrula')
   @HttpCode(200)
-  async cardLogin(@Body() body: unknown, @Req() req: Request, @Res({ passthrough: true }) res: Response) {
+  async verify(@Body() body: unknown, @Req() req: Request, @Res({ passthrough: true }) res: Response) {
     this.quick.throttle(`ip:${req.ip ?? ''}`, this.config.QUICK_LOGIN_IP_PER_MIN);
-    const d = CardDto.parse(body);
-    const r = await this.quick.cardLogin(d, req.cookies?.[DEVICE_COOKIE]);
+    const r = await this.quick.verify(VerifyDto.parse(body), req.cookies?.[DEVICE_COOKIE]);
     this.setSession(res, r.token, this.config.CARD_SESSION_HOURS);
     return { user: publicUser(r.ctx), home: homePath(r.ctx.role), shift: r.shift, greeting: r.greeting };
+  }
+
+  @Public()
+  @Post('kart/vazgec')
+  @HttpCode(200)
+  async cancel(@Body() body: unknown, @Req() req: Request) {
+    this.quick.throttle(`ip:${req.ip ?? ''}`, this.config.QUICK_LOGIN_IP_PER_MIN);
+    const d = z.object({ requestId: z.string().uuid() }).strict().parse(body);
+    return this.quick.cancel(d.requestId, req.cookies?.[DEVICE_COOKIE]);
+  }
+
+  /** Kişisel telefon: kart + aynı hesaba bağlı geçiş anahtarı */
+  @Public()
+  @Post('kart/anahtar')
+  @HttpCode(200)
+  async cardPasskeyStart(@Body() body: unknown, @Req() req: Request) {
+    this.quick.throttle(`ip:${req.ip ?? ''}`, this.config.QUICK_LOGIN_IP_PER_MIN);
+    return this.quick.cardPasskeyStart(CardPasskeyStartDto.parse(body));
+  }
+
+  @Public()
+  @Post('kart/anahtar/giris')
+  @HttpCode(200)
+  async cardPasskeyFinish(@Body() body: unknown, @Req() req: Request, @Res({ passthrough: true }) res: Response) {
+    this.quick.throttle(`ip:${req.ip ?? ''}`, this.config.QUICK_LOGIN_IP_PER_MIN);
+    const r = await this.quick.cardPasskeyFinish(CardPasskeyFinishDto.parse(body));
+    this.setSession(res, r.token);
+    return { user: publicUser(r.ctx), home: homePath(r.ctx.role) };
+  }
+
+  @Roles('BRANCH_STAFF')
+  @Get('kartim')
+  myCard(@Auth() ctx: AuthContext) {
+    return this.quick.myCard(ctx);
   }
 
   @Roles('BRANCH_STAFF')
@@ -104,6 +151,48 @@ export class AuthController {
   changePin(@Auth() ctx: AuthContext, @Body() body: unknown) {
     const d = PinChangeDto.parse(body);
     return this.quick.changePin(ctx, d.currentPin, d.newPin);
+  }
+
+  /** İlk PIN'i kendi doğrulanmış hesabında belirleme (kişisel oturum) */
+  @Roles('BRANCH_STAFF')
+  @Post('kart/ilk-pin')
+  @HttpCode(200)
+  setInitialPin(@Auth() ctx: AuthContext, @Body() body: unknown) {
+    const d = z.object({ newPin: pin }).strict().parse(body);
+    return this.quick.setInitialPin(ctx, d.newPin);
+  }
+
+  // ------------------------------------------------------------ Paket 09.23: ortak cihaz oturumu
+
+  @Roles('CENTER_ADMIN', 'FINANCE_STAFF', 'OWNER', 'BRANCH_STAFF')
+  @AllowLocked()
+  @Post('kilitle')
+  @HttpCode(200)
+  lock(@Auth() ctx: AuthContext) {
+    return this.quick.lockScreen(ctx);
+  }
+
+  @Roles('BRANCH_STAFF')
+  @AllowLocked()
+  @Post('kilit-ac')
+  @HttpCode(200)
+  resume(@Auth() ctx: AuthContext, @Body() body: unknown) {
+    const d = z.object({ pin }).strict().parse(body);
+    return this.quick.resume(ctx, d.pin);
+  }
+
+  @Roles('BRANCH_STAFF')
+  @Post('yonetici-dogrula/secenekler')
+  @HttpCode(200)
+  stepUpOptions(@Auth() ctx: AuthContext) {
+    return this.quick.stepUpOptions(ctx);
+  }
+
+  @Roles('BRANCH_STAFF')
+  @Post('yonetici-dogrula')
+  @HttpCode(200)
+  stepUp(@Auth() ctx: AuthContext, @Body() body: unknown) {
+    return this.quick.stepUp(ctx, StepUpDto.parse(body));
   }
 
   // ------------------------------------------------------------ Paket 09.23: geçiş anahtarı
@@ -159,7 +248,8 @@ export class AuthController {
   @Public()
   @Post('cikis')
   @HttpCode(200)
-  logout(@Res({ passthrough: true }) res: Response) {
+  async logout(@Req() req: Request, @Res({ passthrough: true }) res: Response) {
+    await this.quick.logout(req.cookies?.[COOKIE_NAME]);
     res.clearCookie(COOKIE_NAME, { path: '/' });
     return { ok: true };
   }
@@ -203,12 +293,13 @@ export class AuthController {
   }
 
   @Roles('CENTER_ADMIN', 'FINANCE_STAFF', 'OWNER', 'BRANCH_STAFF')
+  @AllowLocked()
   @Get('ben')
-  me(@Auth() ctx: AuthContext) {
-    return { user: publicUser(ctx), home: homePath(ctx.role) };
+  async me(@Auth() ctx: AuthContext) {
+    return { user: publicUser(ctx), home: homePath(ctx.role), terminal: await this.quick.terminalSettings(ctx) };
   }
 }
 
 function publicUser(ctx: AuthContext) {
-  return { id: ctx.userId, name: ctx.name, role: ctx.role, permissions: ctx.permissions, via: ctx.via ?? 'PASSWORD', sharedDevice: !!ctx.deviceId, ...(ctx.role === 'BRANCH_STAFF' ? { branchId: ctx.branchId ?? null } : {}) };
+  return { id: ctx.userId, name: ctx.name, role: ctx.role, permissions: ctx.permissions, via: ctx.via ?? 'PASSWORD', sharedDevice: !!ctx.deviceId, locked: !!ctx.locked, stepUpAvailable: !!ctx.stepUpAvailable, ...(ctx.role === 'BRANCH_STAFF' ? { branchId: ctx.branchId ?? null } : {}) };
 }

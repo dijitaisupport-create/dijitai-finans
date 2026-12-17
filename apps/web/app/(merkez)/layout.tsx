@@ -74,7 +74,7 @@ const NAV: { group: string; collapsible?: boolean; items: NavItem[] }[] = [
       { href: '/personel/kim-nerede', label: 'Kim Nerede' },
       { href: '/personel/puantaj', label: 'Puantaj' },
       { href: '/personel/gorevler', label: 'Görev tanımları' },
-      { href: '/personel/giris-kartlari', label: 'Giriş kartları', adminOnly: true },
+      { href: '/personel/giris-kartlari', label: 'Hızlı giriş', adminOnly: true },
     ] },
   ] },
   { group: 'Kontrol', items: [

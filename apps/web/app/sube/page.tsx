@@ -11,7 +11,7 @@ import { PaidFromPicker, PAID_FROM_SHORT, type PaidFrom } from '@/components/pai
 import { DocPicker } from '@/components/doc-picker';
 import { DayEndWizard } from './day-end';
 import { ManagerSummary, MyShiftCard, RecordsView, ScheduleView, TeamView, type StaffView } from './staff';
-import { BranchAccount, IDLE_MINUTES, useIdleLogout } from './account';
+import { BranchAccount, QuickSetupHint, StepUpCard, switchUser, TerminalGuard } from './account';
 
 interface Expense { id: string; date: string; amount: string; category: string; description: string; paidFrom: PaidFrom; status: 'PENDING' | 'APPROVED' | 'REJECTED' | 'CANCELLED'; statusLabel: string; autoApproved: boolean; reason: string | null; documents: (string | null)[]; reimbursed: string | null }
 interface Durum {
@@ -63,13 +63,14 @@ export default function BranchPanel() {
   });
   const isManager = !!me.data?.user.permissions.includes('branch_manager');
   const shared = !!me.data?.user.sharedDevice;
-  // Paket 09.23: ortak şube cihazında hareketsizlikte oturum kapanır; sıradaki kişi kendi kartıyla girer
-  useIdleLogout(shared, () => { void api('/auth/cikis', { method: 'POST' }).finally(() => window.location.replace('/sube/giris')); });
+  const terminal = me.data?.terminal ?? null;
+  const [accountOpen, setAccountOpen] = useState(false);
   if (me.data && me.data.user.role !== 'BRANCH_STAFF') {
     if (typeof window !== 'undefined') window.location.replace(me.data.home);
     return <Loading label="Yönlendiriliyor…" />;
   }
-  const logout = async () => { await api('/auth/cikis', { method: 'POST' }); window.location.replace('/sube/giris'); };
+  // Paket 09.23: çıkış sunucu oturumunu kapatır, önbelleği temizler; ortak cihazda giriş ekranı yeniden yüklenir
+  const logout = () => switchUser(shared ? '/sube/giris' : '/sube/giris?parola=1');
   const finish = async (msg: { tone: Tone; title: string; text?: string }) => { setPanel(null); setDraftId(null); setFixId(null); setDone(msg); await Promise.all([d.reload(), drafts.reload()]); window.scrollTo({ top: 0, behavior: 'smooth' }); };
   const openDraft = (id: string) => { setDraftId(id); setPanel('photo'); };
   const closePhoto = () => { setPanel(null); setDraftId(null); void drafts.reload(); };
@@ -102,12 +103,14 @@ export default function BranchPanel() {
         </span>
         <div className="row" style={{ alignItems: 'center' }}>
           <span className="dj-branch-who">{me.data?.user.name}{shared ? <span className="dj-small muted"> · ortak cihaz</span> : null}</span>
-          <button className="dj-btn" data-size="sm" data-variant={shared ? 'primary' : undefined} onClick={logout}>Çıkış yap</button>
+          <button className="dj-btn" data-size="sm" data-variant={shared ? 'primary' : undefined} onClick={() => void logout()} data-testid="cikis">{shared ? 'Çıkış / Personel değiştir' : 'Çıkış yap'}</button>
         </div>
       </header>
+      {shared && terminal ? <TerminalGuard terminal={terminal} locked={me.data?.user.locked} /> : null}
       <main className={`main dj-branch${view === 'schedule' ? ' dj-branch-wide' : ''}`}>
         <ErrorState error={me.error ?? (branchRequired ? null : d.error)} onRetry={d.reload} />
-        {branchRequired ? <Alert tone="warning" title="Şube seçilemedi">Birden çok şubede yetkiniz var. Çalıştığınız şubedeki QR kodu okutarak yeniden giriş yapın. <button className="dj-linklike" onClick={logout}>Çıkış yap</button></Alert> : null}
+        {branchRequired ? <Alert tone="warning" title="Şube seçilemedi">Birden çok şubede yetkiniz var. Çalıştığınız şubedeki QR kodu okutarak yeniden giriş yapın. <button className="dj-linklike" onClick={() => void logout()}>Çıkış yap</button></Alert> : null}
+        {me.data?.user.stepUpAvailable ? <StepUpCard onDone={() => window.location.reload()} /> : null}
         {(me.loading || (d.loading && !data)) && !d.error ? <Loading /> : null}
         {data && view !== 'home' && isManager ? (
           <div className="stack">
@@ -127,7 +130,12 @@ export default function BranchPanel() {
               </div>
               <ShiftBadge d={data} />
             </section>
-            {shared ? <p className="dj-small muted" role="note" style={{ margin: 0 }}>Ortak şube cihazındasınız. İşiniz bitince “Çıkış yap”a dokunun; {IDLE_MINUTES} dakika işlem yapılmazsa oturum kendiliğinden kapanır.</p> : <InstallHint who="Şube paneli" />}
+            {shared ? <p className="dj-small muted" role="note" style={{ margin: 0 }}>Ortak şube cihazındasınız. İşiniz bitince “Çıkış / Personel değiştir”e dokunun. {terminal?.lockMinutes ?? 2} dakika işlem yapılmazsa ekran kilitlenir, {terminal?.closeMinutes ?? 15} dakikada oturum kapanır.</p> : (
+              <>
+                <QuickSetupHint onOpen={() => { setAccountOpen(true); window.setTimeout(() => document.getElementById('hesabim')?.scrollIntoView({ behavior: 'smooth' }), 50); }} />
+                <InstallHint who="Şube paneli" />
+              </>
+            )}
             {done ? <Alert tone={done.tone} title={done.title} action={<button className="dj-linklike" onClick={() => setDone(null)}>Kapat</button>}>{done.text}</Alert> : null}
             {!data.cash ? <Alert tone="warning" title="Şube kasası tanımlı değil">Vardiya ve kasadan masraf girişi için merkez yöneticisi şubenin kasasını seçmeli. Kendi cebinizden yaptığınız masrafı yine de girebilirsiniz.</Alert> : null}
 
@@ -220,7 +228,7 @@ export default function BranchPanel() {
 
             {phase(data) === 'evening' ? <MyShiftCard /> : null}
 
-            <details className="dj-branch-more">
+            <details className="dj-branch-more" id="hesabim" open={accountOpen || undefined} onToggle={(e) => setAccountOpen((e.target as HTMLDetailsElement).open)}>
               <summary>Hesabım ve görünüm</summary>
               <div className="stack">
                 <BranchAccount via={me.data?.user.via} sharedDevice={shared} />

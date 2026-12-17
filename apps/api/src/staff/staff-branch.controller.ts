@@ -8,6 +8,7 @@ import { AuthContext, isBranchManager } from '../auth/context';
 import { AppConfig, CONFIG } from '../config';
 import { branchCtx } from '../branchops/common';
 import { StaffService } from './staff.service';
+import { endSessionsTx, loginEventData } from '../auth/auth.service';
 
 const hm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Saat SS:DD biçiminde olmalı');
 const brk = z.number().int().min(0, 'Mola 0 veya daha büyük olmalı').max(240, 'Mola en çok 240 dakika');
@@ -95,7 +96,10 @@ export class StaffBranchController {
       const team = await this.staff.team(tx, b.branchId, b.today);
       const day = await this.staff.dayRecords(tx, b.branchId, b.today);
       // Paket 09.23: kart durumu (yalnız durum; belirteç, PIN, numara dışı ayrıntı yok)
-      const cards = await tx.staffLoginCard.findMany({ where: { employeeId: { in: team.map((e) => e.id) }, status: 'ACTIVE' }, select: { employeeId: true, pinHash: true, lockedUntil: true, cardNo: true } });
+      const cards = await tx.staffLoginCard.findMany({ where: { employeeId: { in: team.map((e) => e.id) }, status: { not: 'REVOKED' } }, select: { employeeId: true, status: true, pinHash: true, activationExpiresAt: true, lockedUntil: true, cardNo: true } });
+      // Yalnız kendi ekibinin son girişi (yöntem ve saat; cihaz, IP veya kart anahtarı yok)
+      const userIds = team.map((e) => e.userId).filter(Boolean) as string[];
+      const lastLogins = await tx.loginSession.groupBy({ by: ['userId'], where: { userId: { in: userIds } }, _max: { createdAt: true } });
       const now = new Date();
       return {
         branch: { id: b.branchId, name: b.branchName },
@@ -113,8 +117,11 @@ export class StaffBranchController {
             card: (() => {
               const c = cards.find((x) => x.employeeId === e.id);
               if (!c) return null;
-              return { cardNo: c.cardNo, state: c.lockedUntil && c.lockedUntil > now ? 'LOCKED' : c.pinHash ? 'ACTIVE' : 'AWAITING_ACTIVATION', stateLabel: c.lockedUntil && c.lockedUntil > now ? 'Kilitli' : c.pinHash ? 'Etkin' : 'Etkinleştirilmedi' };
+              const state = core.cardState(c, now);
+              const locked = state === 'ACTIVE' && !!c.lockedUntil && c.lockedUntil > now;
+              return { card: core.maskCardNo(c.cardNo), state, stateLabel: locked ? 'Geçici olarak kilitli' : core.CARD_STATE_LABEL[state], locked };
             })(),
+            lastLoginAt: e.userId ? (lastLogins.find((l) => l.userId === e.userId)?._max.createdAt?.toISOString() ?? null) : null,
             today: rows.map((r) => ({ kind: r.shift.kind, kindLabel: r.shift.kindLabel, start: r.shift.startsAt?.slice(11, 16) ?? null, end: r.shift.endsAt?.slice(11, 16) ?? null, branch: r.shift.branchName, status: r.record?.statusLabel ?? (r.shift.kind === 'WORK' ? 'Teyit edilmedi' : null) })),
           };
         }),
@@ -137,8 +144,11 @@ export class StaffBranchController {
       const e = await tx.employee.findUnique({ where: { id: employeeId }, select: { id: true, branchId: true } });
       if (!e || e.branchId !== b.branchId) throw new ForbiddenException({ message: 'Bu personel şubenizde değil', code: 'FORBIDDEN' });
       const c = await tx.staffLoginCard.findFirst({ where: { employeeId, status: 'ACTIVE' } });
-      if (!c) throw new ForbiddenException({ message: 'Bu personelin etkin kartı yok', code: 'NO_CARD' });
-      await tx.staffLoginCard.update({ where: { id: c.id }, data: { status: 'LOST', revokedAt: new Date(), revokedById: ctx.userId, revokeNote: d.note ?? 'Şube yöneticisi kayıp bildirdi' } });
+      if (!c) throw new ForbiddenException({ message: 'Bu personelin kullanılabilir kartı yok', code: 'NO_CARD' });
+      // Kayıp bildirimi kartı askıya alır ve açık kart oturumlarını kapatır. Kalıcı iptal ve yeni kart merkezdedir.
+      await tx.staffLoginCard.update({ where: { id: c.id }, data: { status: 'SUSPENDED', suspendedAt: new Date(), revokeNote: d.note ? d.note.slice(0, 300) : 'Şube yöneticisi kayıp bildirdi' } });
+      await tx.loginEvent.create({ data: loginEventData({ tenantId: ctx.tenantId, kind: 'ADMIN', reason: 'CARD_LOST', cardId: c.id, userId: c.userId, employeeId, branchId: b.branchId, actorId: ctx.userId }) });
+      await endSessionsTx(tx, { tenantId: ctx.tenantId, cardId: c.id }, 'CARD_SUSPENDED', ctx.userId);
       await tx.auditLog.create({ data: { tenantId: ctx.tenantId, userId: ctx.userId, action: 'login_card.lost', entity: 'staff_login_card', entityId: c.id, data: { by: 'branch_manager' } } });
       return { ok: true };
     });

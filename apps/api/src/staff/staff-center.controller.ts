@@ -12,6 +12,7 @@ import { branchHours, businessOfBranch } from '../branchops/common';
 import { StaffService } from './staff.service';
 import { NeedDto } from './staff-branch.controller';
 import { hashPassword } from '../auth/password';
+import { syncQuickLoginForEmployee } from '../auth/quick-login.service';
 import { randomBytes } from 'node:crypto';
 import { branchStaffRules, createInvite, PermissionEnum } from '../users/users.controller';
 
@@ -169,6 +170,8 @@ export class StaffCenterController {
           userId: d.userId,
         },
       });
+      // Paket 09.23: ayrılan personel, hesap veya şube değişikliğinde hızlı giriş uyumu
+      await syncQuickLoginForEmployee(tx, ctx.tenantId, e, after, ctx.userId);
       if (e.branchId !== after.branchId || e.jobRoleId !== after.jobRoleId || (e.department ?? null) !== (after.department ?? null)) {
         await tx.employeeAssignment.create({ data: { tenantId: ctx.tenantId, employeeId: id, effectiveFrom: dateOf(eff), businessId: after.businessId, branchId: after.branchId, jobRoleId: after.jobRoleId, department: after.department, reason: d.reason || null, changedById: ctx.userId } });
       }

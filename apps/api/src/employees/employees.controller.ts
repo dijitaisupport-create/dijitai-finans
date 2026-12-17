@@ -7,6 +7,7 @@ import { amount, dateOf, fmtDate, isoDate, month, uuid } from '../common/validat
 import { Auth, CenterStaff, RequirePermission } from '../auth/decorators';
 import { AuthContext, hasPermission, inScope } from '../auth/context';
 import { LedgerService } from '../ledger/ledger.service';
+import { syncQuickLoginForEmployee } from '../auth/quick-login.service';
 
 const PAYROLL_CATEGORY = 'Personel maaşı';
 
@@ -261,6 +262,8 @@ export class EmployeesController {
       });
       // Maaşla ilgili alan değiştiyse geçmişe yeni satır (eski değerler önceki satırda kalır)
       const after = await tx.employee.findUniqueOrThrow({ where: { id } });
+      // Paket 09.23: ayrılan/pasife alınan personelin hızlı giriş kartı ve oturumları kapanır
+      await syncQuickLoginForEmployee(tx, ctx.tenantId, e, after, ctx.userId);
       // Paket 09.8: şube değişikliği görev/şube tarihçesine
       if (e.branchId !== after.branchId) await tx.employeeAssignment.create({ data: { tenantId: ctx.tenantId, employeeId: id, effectiveFrom: dateOf(dto.effectiveFrom ?? core.todayInTz()), businessId: after.businessId, branchId: after.branchId, jobRoleId: after.jobRoleId, department: after.department, reason: dto.changeReason || null, changedById: ctx.userId } });
       const changed = PAY_FIELDS.filter((k) => String(e[k] ?? '') !== String(after[k] ?? ''));

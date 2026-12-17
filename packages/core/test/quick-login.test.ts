@@ -1,34 +1,47 @@
 import { describe, expect, it } from 'vitest';
-import { activationCodeFrom, attemptsLeft, cardLockMinutes, cardNoFrom, localNowIso, loginStats, pinProblem, withinShiftWindow } from '../src/quick-login';
+import { activationCodeFrom, attemptsLeft, cardNoFrom, cardPayload, cardState, isAbandoned, localNowIso, loginMovements, maskCardNo, parseCardPayload, pinProblem, shouldAlert, withinShiftWindow } from '../src/quick-login';
 
-describe('09.23 PIN kuralları', () => {
+describe('09.23 PIN kuralları (6 hane)', () => {
   it('geçerli PIN kabul edilir', () => {
-    for (const p of ['4826', '730915', '50817']) expect(pinProblem(p)).toBeNull();
+    for (const p of ['482697', '730915', '508174']) expect(pinProblem(p)).toBeNull();
   });
   it('zayıf veya biçimsiz PIN reddedilir', () => {
-    for (const p of ['1111', '1234', '4321', '987654', '1212', '1990', '2024', '123', '1234567', '12a4', '']) expect(pinProblem(p)).not.toBeNull();
+    for (const p of ['111111', '123456', '654321', '121212', '123123', '112233', '199001', '012024', '150390', '4826', '1234567', '12a456', '']) expect(pinProblem(p), p).not.toBeNull();
   });
 });
 
-describe('09.23 kilit', () => {
-  it('5. hatada 15 dk, 10. hatada 60 dk', () => {
-    expect([1, 2, 3, 4].map(cardLockMinutes)).toEqual([0, 0, 0, 0]);
-    expect(cardLockMinutes(5)).toBe(15);
-    expect(cardLockMinutes(6)).toBe(0);
-    expect(cardLockMinutes(10)).toBe(60);
-    expect(cardLockMinutes(15)).toBe(60);
+describe('09.23 deneme sınırı', () => {
+  it('10 dk içinde 5 hatada kilit, uyarı ikinci kilitte', () => {
     expect(attemptsLeft(0)).toBe(5);
     expect(attemptsLeft(4)).toBe(1);
-    expect(attemptsLeft(6)).toBe(4);
+    expect(attemptsLeft(5)).toBe(0);
+    expect(attemptsLeft(9)).toBe(0);
+    expect(shouldAlert(1)).toBe(false);
+    expect(shouldAlert(2)).toBe(true);
   });
 });
 
-describe('09.23 kart numarası ve etkinleştirme kodu', () => {
-  it('biçim', () => {
-    const n = cardNoFrom(new Uint8Array([0, 1, 2, 3, 4, 5, 6]));
-    expect(n).toMatch(/^DK-[2-9A-HJ-NP-Z]{4}-[2-9A-HJ-NP-Z]{2}$/);
+describe('09.23 kart içeriği, numara ve durum', () => {
+  const secret = 'A'.repeat(43);
+  it('kart içeriği sürümlü ve opak; başka biçimler reddedilir', () => {
+    expect(cardPayload(secret)).toBe(`DJF1.${secret}`);
+    expect(parseCardPayload(` DJF1.${secret}\n`)).toBe(`DJF1.${secret}`);
+    for (const t of [secret, `DJF2.${secret}`, `https://finans.dijitai.tr/sube/kart#k=${secret}`, `DJF1.${secret}x`, '']) expect(parseCardPayload(t)).toBeNull();
+    expect(() => cardPayload('kisa')).toThrow();
+  });
+  it('kart numarası, maskeleme ve etkinleştirme kodu', () => {
+    const n = cardNoFrom(new Uint8Array([0, 1, 2, 3, 4, 5, 6, 7]));
+    expect(n).toMatch(/^DK-[2-9A-HJ-NP-Z]{4}-[2-9A-HJ-NP-Z]{4}$/);
+    expect(maskCardNo('DK-ABCD-7KQ2')).toBe('•••• 7KQ2');
     expect(activationCodeFrom(new Uint8Array([0, 0, 0, 7]))).toBe('000007');
-    expect(activationCodeFrom(new Uint8Array([255, 255, 255, 255]))).toMatch(/^\d{6}$/);
+  });
+  it('durumlar', () => {
+    const now = new Date('2026-12-18T00:00:00Z');
+    expect(cardState({ status: 'ACTIVE', pinHash: null, activationExpiresAt: '2026-12-20T00:00:00Z' }, now)).toBe('AWAITING_ACTIVATION');
+    expect(cardState({ status: 'ACTIVE', pinHash: null, activationExpiresAt: '2026-12-10T00:00:00Z' }, now)).toBe('EXPIRED');
+    expect(cardState({ status: 'ACTIVE', pinHash: 'x', activationExpiresAt: null }, now)).toBe('ACTIVE');
+    expect(cardState({ status: 'SUSPENDED', pinHash: 'x', activationExpiresAt: null }, now)).toBe('SUSPENDED');
+    expect(cardState({ status: 'REVOKED', pinHash: 'x', activationExpiresAt: null }, now)).toBe('REVOKED');
   });
 });
 
@@ -40,32 +53,43 @@ describe('09.23 vardiya penceresi', () => {
     expect(withinShiftWindow(rows, '2026-12-17T18:00')).not.toBeNull();
     expect(withinShiftWindow(rows, '2026-12-17T18:01')).toBeNull();
   });
-  it('gece yarısını geçen vardiya', () => {
+  it('gece yarısını geçen vardiya ve yerel an', () => {
     const night = [{ startsAt: '2026-12-17T22:00', endsAt: '2026-12-18T06:00' }];
     expect(withinShiftWindow(night, '2026-12-18T03:00')).not.toBeNull();
     expect(withinShiftWindow(night, '2026-12-18T07:30')).toBeNull();
-  });
-  it('yerel an İstanbul saatiyle', () => {
     expect(localNowIso('Europe/Istanbul', new Date('2026-12-17T21:30:00Z'))).toBe('2026-12-18T00:30');
   });
 });
 
-describe('09.23 giriş istatistikleri', () => {
-  it('yöntem, oran, ortanca, şube ve neden', () => {
-    const s = loginStats([
-      { method: 'CARD', result: 'OK', reason: null, branchId: 'b1', withinShift: true, durationMs: 4000, day: '2026-12-17' },
-      { method: 'CARD', result: 'OK', reason: null, branchId: 'b1', withinShift: false, durationMs: 6000, day: '2026-12-17' },
-      { method: 'CARD', result: 'FAIL', reason: 'PIN_WRONG', branchId: 'b1', withinShift: null, durationMs: null, day: '2026-12-17' },
-      { method: 'PASSWORD', result: 'OK', reason: null, branchId: null, withinShift: null, durationMs: null, day: '2026-12-18' },
-    ]);
-    expect(s.total).toEqual({ ok: 3, fail: 1 });
-    expect(s.quickShare).toBeCloseTo(2 / 3);
-    const card = s.byMethod.find((m) => m.method === 'CARD')!;
-    expect(card).toMatchObject({ ok: 2, fail: 1, medianMs: 5000, timed: 2 });
-    expect(card.failRate).toBeCloseTo(1 / 3);
-    expect(s.byMethod.find((m) => m.method === 'PASSKEY')!.failRate).toBeNull();
-    expect(s.byBranch[0]).toMatchObject({ branchId: 'b1', ok: 2, fail: 1, card: 2, outsideShift: 1 });
-    expect(s.failReasons).toEqual([{ reason: 'PIN_WRONG', count: 1 }]);
-    expect(loginStats([]).quickShare).toBeNull();
+describe('09.23 giriş hareketi sayaçları (kabul senaryosu 1)', () => {
+  const now = new Date('2026-12-18T10:00:00Z');
+  const t = '2026-12-18T09:00:00Z';
+  it('2 okutma, 2 hatalı, 1 başarılı kart, 1 yarım; telefon girişi toplamı 2 yapar, okutma 2 kalır', () => {
+    const requests = [
+      { userId: 'u1', status: 'DONE' as const, expiresAt: t },
+      { userId: 'u1', status: 'ABANDONED' as const, expiresAt: t },
+    ];
+    const events = [
+      { kind: 'SCAN_ACCEPTED', method: 'CARD' as const, reason: null, userId: 'u1', durationMs: null, at: t },
+      { kind: 'VERIFY_FAIL', method: 'CARD' as const, reason: 'PIN_WRONG', userId: 'u1', durationMs: null, at: t },
+      { kind: 'VERIFY_FAIL', method: 'CARD' as const, reason: 'PIN_WRONG', userId: 'u1', durationMs: null, at: t },
+      { kind: 'LOGIN_OK', method: 'CARD' as const, reason: null, userId: 'u1', durationMs: 5000, at: t },
+      { kind: 'SCAN_ACCEPTED', method: 'CARD' as const, reason: null, userId: 'u1', durationMs: null, at: t },
+      { kind: 'ABANDONED', method: 'CARD' as const, reason: 'CANCELLED', userId: 'u1', durationMs: null, at: t },
+    ];
+    const sessions = [{ userId: 'u1', method: 'CARD' as const, fromCard: true, createdAt: t }];
+    const a = loginMovements({ requests, events, sessions, now });
+    expect(a.counters).toEqual({ scans: 2, cardLogins: 1, failedVerifications: 2, abandoned: 1, rejectedCards: 0, allLogins: 1 });
+    const b = loginMovements({ requests, events, sessions: [...sessions, { userId: 'u1', method: 'PASSKEY', fromCard: false, createdAt: '2026-12-18T09:30:00Z' }], now });
+    expect(b.counters.allLogins).toBe(2);
+    expect(b.counters.scans).toBe(2);
+    expect(b.passwordlessShare).toBe(1);
+    expect(b.people[0]).toMatchObject({ userId: 'u1', scans: 2, cardLogins: 1, failed: 2, abandoned: 1, otherLogins: 1, lastLoginAt: '2026-12-18T09:30:00.000Z' });
+    expect(a.cardMedianMs).toBe(5000);
+    expect(loginMovements({ requests: [], events: [], sessions: [] }).passwordlessShare).toBeNull();
+  });
+  it('süresi geçmiş bekleyen tarama yarım kalandır', () => {
+    expect(isAbandoned({ userId: 'u', status: 'PENDING', expiresAt: '2026-12-18T09:59:00Z' }, now)).toBe(true);
+    expect(isAbandoned({ userId: 'u', status: 'PENDING', expiresAt: '2026-12-18T10:01:00Z' }, now)).toBe(false);
   });
 });

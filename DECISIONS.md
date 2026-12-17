@@ -206,11 +206,21 @@ Kaynak: kullanıcının yüklediği `docs/DIJITAI-KURUMSAL-TASARIM-STANDARDI-V1.
 - OCR test sonuçlarında örnek kaynağı (REAL/SYNTHETIC) zorunlu; eski kayıtlar UNKNOWN bölümünde kalır ve gerçek orana katılmaz.
 
 
-## 2026-12-17 — Paket 09.23 kişisel QR kart ve hızlı giriş kararları
-- "Personel kartı kullanıcı hesabı açmaz" kuralı korunur: giriş kartı yalnız şube personeli hesabı bağlı personele verilir; hesap yalnız merkez yöneticisinin açık seçimiyle (yalnız kartla giriş, izinsiz, ana şube kapsamı) açılır. Merkez, finans ve patron hesaplarına kart verilmez; onlar için geçiş anahtarı.
-- Kart tek başına yetmez: kart (sahip olunan) + PIN (bilinen) + yetkili şube cihazı. Kartın anahtarı adres parçasında (#) taşınır, sunucu günlüğüne düşmez, sayfa açılınca adresten silinir.
-- PIN 4–6 hane; tekrar, sıralı, ikili tekrar ve yıl biçimi reddedilir. Kilit 5 hatada 15 dk, 10+ hatada 60 dk.
-- Geçiş anahtarı ortak şube cihazında eklenemez (kişisel cihaz içindir); ortak cihazda 10 dk hareketsizlikte çıkış.
-- Hız sınırı ve geçiş anahtarı sınamaları bellekte tutulur (tek API süreci). Birden çok süreç kurulursa paylaşılan depoya taşınmalı.
-- Giriş kaydında IP, PIN, anahtar ve kullanıcı aracısı tutulmaz; yalnız yöntem, sonuç, neden kodu, şube, vardiya içi/dışı ve süre.
-- Vardiya zorunluluğu şube bazında, varsayılan kapalı (iş kuralı kullanıcı kararı). Yalnız yayımlanmış vardiya sayılır.
+## 2026-12-17 — Paket 09.23 kişisel QR kart ve hızlı giriş kararları (2026-12-18 dosyaya göre güncellendi)
+- Kaynak: kullanıcının 09.23 dosyası (`docs/paket-09/09.23-QR-GIRIS-ISTEK.md`, 2026-12-18 01:25 TSİ). İlk sürümdeki (6942e52) farklı kararlar bu listeyle değişti.
+- "Personel kartı kullanıcı hesabı açmaz": giriş kartı yalnız etkin şube personeli giriş hesabı olan personele verilir. Kart üretimi hesap veya izin açmaz (ilk sürümdeki "yalnız kartla giriş hesabı aç" seçeneği kaldırıldı). Merkez, finans ve patron hesapları kartla açılmaz.
+- QR içeriği adres değildir: `DJF1.` + 32 rastgele baytın base64url hali (256 bit, sürümlü, opak). Ad, kullanıcı adı, şube, PIN veya otomatik giriş bağlantısı içermez. Yalnız sha256 özeti saklanır; içerik yalnız POST gövdesinde gider. Telefonun kamera uygulaması bir şey açamaz.
+- Kart yalnız ilk üretimde (ve yenilemede) gösterilir. Yeniden basım = eski kart kalıcı iptal (yenilendi) + yeni kart. İptal edilen kart bir daha açılmaz; geçmişi korunur.
+- Durumlar: etkinleştirme bekliyor, aktif, askıda, süresi doldu (14 gün içinde etkinleştirilmeyen), iptal (kayıp, yenilendi, işten ayrıldı, diğer). Geçici bekletme (10 dk'da 5 hata → 15 dk) ayrı alandır.
+- PIN tam 6 hane; aynı rakam, sıralı, tekrar eden kalıplar, yıl ve gün-ay biçimi reddedilir. Merkez PIN'i göremez, yalnız sıfırlar (yeni etkinleştirme kodu); sıfırlama kart oturumlarını kapatır.
+- Hata sınırı sunucuda: kart ve hesap birlikte (10 dk'da 5 → 15 dk), cihaz ayrıca (10 dk'da 15 → 15 dk). Yeniden okutma veya sayfa yenileme sınırı sıfırlamaz. 24 saatte ikinci bekletmede merkez yöneticilerine günde bir uyarı.
+- Yetkili cihaz: tarayıcı WebCrypto ile dışa aktarılamayan ECDSA P-256 anahtarı üretir (IndexedDB). Sunucu her okutmada 60 sn'lik tek kullanımlık sınamanın imzasını doğrular. Çerez yalnız cihazı tanıtır; çerez kopyası anahtar olmadan işe yaramaz.
+- Okutma → 3 dakikalık tek kullanımlık doğrulama isteği (cihaz, şube, müşteri, kart bağlı). Aynı tarama anahtarı (kamera kareleri, ağ tekrarı) aynı isteği döndürür; aynı deneme anahtarı aynı sonucu döndürür; eşzamanlı doğrulamalar satır kilidiyle sıralanır. Doğrulamadan önce kimlik gösterilmez (yalnız kartın son 4 karakteri).
+- Ortak cihaz oturumu sunucu kaydıdır (`login_session`): şube ayarıyla ekran kilidi (varsayılan 2 dk, 1–30) ve kapanış (varsayılan 15 dk, 5–240). Kilitte yalnız PIN ile devam veya "Çıkış / Personel değiştir". Çıkış sunucu oturumunu kapatır, istemci önbelleğini temizler.
+- Kart oturumunda şube yöneticisi izni kapalı gelir; parola veya geçiş anahtarıyla ek doğrulama açar, kilit veya çıkışla düşer.
+- Şube personelinin geçiş anahtarıyla girişi (QR zorunlu şubede de) ve kart okutma, şube ayarı `quickLoginEnabled` açıkken çalışır; varsayılan kapalı. Merkez/finans/patron geçiş anahtarları yalnız ortam anahtarı `QUICK_LOGIN` ile yönetilir.
+- Kart askıya alma acil işlem olduğundan merkez yöneticisinde kullanıcı yönetimi izni istemez; diğer kart ve cihaz işlemleri ister. Şube yöneticisi kendi ekibindeki kartı yalnız askıya alabilir (kayıp bildirimi).
+- Personel pasife alınınca/ayrılınca kart kalıcı iptal (işten ayrıldı); hesap kapatılınca veya rol şube personeli dışına çıkınca kart iptal; yetki veya parola değişince açık oturumlar sunucuda kapanır; şube değişince kart oturumları kapanır.
+- Giriş hareketleri sayaçları sunucu kayıtlarından: okutma = kabul edilen tekil tarama ("Uygulamada okutma"; dış kamera taramaları ölçülemez), başarılı kart girişi = kart sonrası yeni oturum (kilit açma hariç), başarısız doğrulama = her hatalı deneme, yarım kalan = vazgeçilen/süresi dolan/yeniden okutulan, reddedilen kart, tüm başarılı girişler (oturum başına bir kez). Dışa aktarım yok. Saklama süresi mevcut denetim kaydı politikasını izler; otomatik silme yok.
+- Giriş girişleri puantaj, vardiya, kasa veya teslim kaydı oluşturmaz. Çevrimdışı kimlik doğrulama yok.
+- Hız sınırı, cihaz sınamaları ve geçiş anahtarı sınamaları bellekte (tek API süreci). Birden çok süreçte paylaşılan depoya taşınmalı.

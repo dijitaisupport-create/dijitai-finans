@@ -1329,8 +1329,13 @@ model BranchSetting {
   /// Bu tutarın üstündeki masrafta belge zorunlu; 0 = her masrafta
   documentRequiredAbove Decimal  @default(0) @db.Decimal(18, 2)
   requireQr             Boolean  @default(false)
+  /// Paket 09.23: şube bazlı hızlı giriş anahtarı (varsayılan kapalı)
+  quickLoginEnabled     Boolean  @default(false)
   /// Paket 09.23: kartla giriş yalnız yayımlanmış vardiya penceresinde (60 dk önce – 60 dk sonra)
   cardShiftOnly         Boolean  @default(false)
+  /// Paket 09.23: ortak cihazda ekran kilidi ve sunucuda oturum kapanışı (dakika)
+  terminalLockMinutes   Int      @default(2)
+  terminalCloseMinutes  Int      @default(15)
   updatedById           String?  @db.Uuid
   updatedAt             DateTime @default(now())
 
@@ -1986,18 +1991,21 @@ model UserInvite {
   @@map("user_invite")
 }
 
-/// Paket 09.23: yetkili şube cihazı (eşleştirme belirteci ve cihaz çerezi yalnız sha256 özeti)
+/// Paket 09.23: yetkili şube cihazı (eşleştirme belirteci ve cihaz çerezi yalnız sha256 özeti; cihazın ECDSA açık anahtarı)
 model BranchDevice {
   id            String    @id @default(uuid()) @db.Uuid
   tenantId      String    @db.Uuid
   branchId      String    @db.Uuid
   label         String
   secretHash    String?   @unique(map: "bd_secret")
+  publicKey     String?
   pairHash      String?   @unique(map: "bd_pair")
   pairExpiresAt DateTime?
   pairedAt      DateTime?
   lastSeenAt    DateTime?
   platform      String?
+  lockedUntil   DateTime?
+  failResetAt   DateTime?
   revokedAt     DateTime?
   revokedById   String?   @db.Uuid
   createdById   String?   @db.Uuid
@@ -2008,7 +2016,7 @@ model BranchDevice {
   @@map("branch_device")
 }
 
-/// Paket 09.23: kişisel QR giriş kartı (belirteç sha256, PIN ve etkinleştirme kodu scrypt özeti)
+/// Paket 09.23: kişisel QR giriş kartı (opak kimliğin sha256 özeti, PIN ve etkinleştirme kodu scrypt özeti)
 model StaffLoginCard {
   id                  String    @id @default(uuid()) @db.Uuid
   tenantId            String    @db.Uuid
@@ -2016,20 +2024,24 @@ model StaffLoginCard {
   userId              String    @db.Uuid
   cardNo              String
   tokenHash           String    @unique(map: "slc_token")
-  /// ACTIVE, REVOKED, LOST, REPLACED
+  format              String    @default("DJF1")
+  /// ACTIVE, SUSPENDED, REVOKED
   status              String    @default("ACTIVE")
   pinHash             String?
   pinSetAt            DateTime?
   activationHash      String?
   activationExpiresAt DateTime?
-  failedCount         Int       @default(0)
   lockedUntil         DateTime?
   lockCount           Int       @default(0)
+  failResetAt         DateTime?
   lastUsedAt          DateTime?
   useCount            Int       @default(0)
   issuedById          String?   @db.Uuid
+  suspendedAt         DateTime?
   revokedAt           DateTime?
   revokedById         String?   @db.Uuid
+  /// LOST, REPLACED, LEFT, MANUAL
+  revokeReason        String?
   revokeNote          String?
   createdAt           DateTime  @default(now())
 
@@ -2060,20 +2072,70 @@ model PasskeyCredential {
   @@map("passkey_credential")
 }
 
-/// Paket 09.23: giriş olayı (IP, parola, PIN veya belirteç yazılmaz)
+/// Paket 09.23: oturum kaydı (her başarılı giriş tek satır; belirteç yalnız kimliğini taşır)
+model LoginSession {
+  id         String    @id @default(uuid()) @db.Uuid
+  tenantId   String    @db.Uuid
+  userId     String    @db.Uuid
+  /// PASSWORD, CARD, PASSKEY
+  method     String
+  branchId   String?   @db.Uuid
+  deviceId   String?   @db.Uuid
+  cardId     String?   @db.Uuid
+  requestId  String?   @db.Uuid
+  createdAt  DateTime  @default(now())
+  lastSeenAt DateTime  @default(now())
+  lockedAt   DateTime?
+  elevatedAt DateTime?
+  endedAt    DateTime?
+  endReason  String?
+
+  @@unique([tenantId, id], map: "ls_tenant_id")
+  @@map("login_session")
+}
+
+/// Paket 09.23: kart okutma isteği (tek tarama = tek satır; kısa ömürlü, tek kullanımlık)
+model QuickLoginRequest {
+  id             String    @id @default(uuid()) @db.Uuid
+  tenantId       String    @db.Uuid
+  cardId         String    @db.Uuid
+  userId         String    @db.Uuid
+  employeeId     String    @db.Uuid
+  branchId       String?   @db.Uuid
+  deviceId       String?   @db.Uuid
+  scanKey        String
+  /// PIN, ACTIVATE, PASSKEY
+  mode           String
+  /// PENDING, DONE, ABANDONED, EXPIRED, SUPERSEDED
+  status         String    @default("PENDING")
+  fails          Int       @default(0)
+  lastAttemptKey String?
+  lastAttemptOk  Boolean?
+  sessionId      String?   @db.Uuid
+  createdAt      DateTime  @default(now())
+  expiresAt      DateTime
+  finishedAt     DateTime?
+
+  @@unique([tenantId, id], map: "qlr_tenant_id")
+  @@unique([tenantId, scanKey], map: "qlr_scan")
+  @@map("quick_login_request")
+}
+
+/// Paket 09.23: giriş hareketi (IP, parola, PIN, ham QR veya belirteç yazılmaz)
 model LoginEvent {
   id          String   @id @default(uuid()) @db.Uuid
   tenantId    String   @db.Uuid
+  kind        String
+  method      String?
+  reason      String?
   userId      String?  @db.Uuid
   employeeId  String?  @db.Uuid
   branchId    String?  @db.Uuid
   deviceId    String?  @db.Uuid
   cardId      String?  @db.Uuid
-  /// PASSWORD, CARD, PASSKEY
-  method      String
-  /// OK, FAIL
-  result      String
-  reason      String?
+  requestId   String?  @db.Uuid
+  sessionId   String?  @db.Uuid
+  actorId     String?  @db.Uuid
   withinShift Boolean?
   durationMs  Int?
   at          DateTime @default(now())

@@ -6,6 +6,8 @@ import { uuid } from '../common/validate';
 import { Auth, Roles, RequirePermission } from '../auth/decorators';
 import { AuthContext } from '../auth/context';
 import { hashPassword } from '../auth/password';
+import { endSessionsTx } from '../auth/auth.service';
+import { closeQuickLoginForEmployee } from '../auth/quick-login.service';
 import { randomBytes } from 'node:crypto';
 import { linkHash } from '../auth/auth.service';
 
@@ -100,6 +102,13 @@ export class UsersController {
         await tx.userScope.createMany({ data: dto.scopes.map((s) => ({ tenantId: ctx.tenantId, userId: id, businessId: s.businessId ?? null, branchId: s.branchId ?? null })) });
       }
       await tx.user.update({ where: { id }, data: { name: dto.name, role: dto.role, permissions: dto.permissions ?? undefined, status: dto.status ?? undefined, scopeVersion: { increment: 1 } } });
+      // Paket 09.23: yetki değişikliği açık oturumları sunucuda da kapatır; kapatılan hesap veya
+      // şube personeli dışına çıkan rol için hızlı giriş kartı kalıcı iptal edilir.
+      await endSessionsTx(tx, { tenantId: ctx.tenantId, userId: id }, 'ROLE_CHANGED', ctx.userId);
+      if ((dto.status ?? u.status) !== 'ACTIVE' || (dto.role ?? u.role) !== 'BRANCH_STAFF') {
+        const emp = await tx.employee.findFirst({ where: { userId: id }, select: { id: true } });
+        if (emp) await closeQuickLoginForEmployee(tx, ctx.tenantId, emp.id, ctx.userId, 'MANUAL');
+      }
       await tx.auditLog.create({ data: { tenantId: ctx.tenantId, userId: ctx.userId, action: 'user.update', entity: 'user', entityId: id, data: dto } });
       return { ok: true };
     });
@@ -116,6 +125,7 @@ export class UsersController {
       const u = await tx.user.findUnique({ where: { id } });
       if (!u) throw new NotFoundException({ message: 'Kullanıcı bulunamadı', code: 'NOT_FOUND' });
       await tx.user.update({ where: { id }, data: { passwordHash: await hashPassword(password), scopeVersion: { increment: 1 } } });
+      await endSessionsTx(tx, { tenantId: ctx.tenantId, userId: id }, 'PASSWORD_RESET', ctx.userId);
       await tx.auditLog.create({ data: { tenantId: ctx.tenantId, userId: ctx.userId, action: 'user.password_reset', entity: 'user', entityId: id } });
       return { ok: true };
     });

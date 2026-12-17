@@ -1,5 +1,8 @@
 'use client';
 
+/** Ortak şube cihazında sunucu ekranı kilitlediğinde (423) yayımlanan olay */
+export const LOCKED_EVENT = 'dj:ekran-kilitlendi';
+
 export class ApiError extends Error {
   constructor(
     public status: number,
@@ -55,6 +58,7 @@ async function request<T>(path: string, init?: RequestInit & { json?: unknown })
     window.location.href = path.startsWith('/sube/') ? `/sube/giris` : `/giris${reason}`;
     throw new ApiError(401, data.code ?? 'UNAUTHORIZED', data.message ?? 'Oturum gerekli');
   }
+  if (res.status === 423 && typeof window !== 'undefined') window.dispatchEvent(new Event(LOCKED_EVENT));
   const ct = res.headers.get('content-type') ?? '';
   const data = ct.includes('application/json') ? await res.json() : await res.text();
   if (!res.ok) {

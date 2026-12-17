@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { Brandmark } from '@/components/brand';
 import { api, ApiError } from '@/lib/api';
 import { Alert, Button, Loading } from '@/components/ui';
+import { createDeviceKey, deviceKeySupported } from '@/lib/device-key';
 
 function platform() {
   const ua = navigator.userAgent;
@@ -33,9 +34,12 @@ export default function PairPage() {
     setBusy(true);
     setError(null);
     try {
-      setDone(await api<{ branchName: string; label: string }>('/auth/cihaz/eslestir', { method: 'POST', json: { token, platform: platform() } }));
+      if (!deviceKeySupported()) throw new Error('Bu tarayıcı güvenli cihaz anahtarı üretemiyor. Güncel Safari, Chrome veya Edge ile https adresinden açın.');
+      // Dışa aktarılamayan cihaz anahtarı bu tarayıcıda üretilir; sunucuya yalnız açık anahtar gider
+      const publicKey = await createDeviceKey();
+      setDone(await api<{ branchName: string; label: string }>('/auth/cihaz/eslestir', { method: 'POST', json: { token, publicKey, platform: platform() } }));
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : 'Sunucuya ulaşılamadı');
+      setError(e instanceof ApiError ? e.message : e instanceof Error ? e.message : 'Sunucuya ulaşılamadı');
     } finally {
       setBusy(false);
     }
@@ -53,7 +57,7 @@ export default function PairPage() {
         {token === undefined ? <Loading /> : done ? (
           <div className="stack dj-auth-form" role="status">
             <h1>Cihaz yetkilendirildi</h1>
-            <Alert tone="good" title={`${done.label} · ${done.branchName}`}>Bu cihazda personel artık kişisel kartını okutup PIN’ini girerek giriş yapabilir. Tarayıcı verilerini silerseniz cihazın yeniden eşleştirilmesi gerekir.</Alert>
+            <Alert tone="good" title={`${done.label} · ${done.branchName}`}>Bu cihazda personel artık kişisel kartını okutup PIN’ini girerek giriş yapabilir. Tarayıcı verilerini silerseniz veya gizli sekme kullanırsanız cihazın yeniden eşleştirilmesi gerekir.</Alert>
             <a className="dj-btn" data-variant="primary" href="/sube/giris">Kartla giriş ekranını aç</a>
             <p className="muted dj-small">İpucu: tarayıcının paylaş menüsünden “Ana ekrana ekle” ile giriş ekranını uygulama gibi açabilirsiniz.</p>
           </div>

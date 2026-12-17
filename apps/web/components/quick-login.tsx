@@ -190,38 +190,38 @@ export function PinPad({ id, label, value, onChange, onSubmit, length = 6, autoF
   );
 }
 
-/** QR kart okutmadan belirteci çıkarır: yalnız bu sitenin /sube/kart#k=… adresi kabul edilir */
-export function cardTokenFromText(text: string): string | null {
-  try {
-    const u = new URL(text, window.location.origin);
-    if (u.origin !== window.location.origin || u.pathname !== '/sube/kart') return null;
-    const k = new URLSearchParams(u.hash.slice(1)).get('k');
-    return k && /^[A-Za-z0-9_-]{32,64}$/.test(k) ? k : null;
-  } catch {
-    return null;
-  }
+/**
+ * Okunan QR metninden giriş kartı içeriğini alır: yalnız sürümlü opak kimlik (DJF1.<43 karakter>) kabul edilir.
+ * İçerik bir adres değildir; telefonun kamera uygulaması onu açamaz ve kimseyi otomatik giriş yaptırmaz.
+ */
+export function cardPayloadFromText(text: string): string | null {
+  const t = text.trim();
+  return /^DJF1\.[A-Za-z0-9_-]{43}$/.test(t) ? t : null;
 }
 
 type Detector = { detect: (src: CanvasImageSource) => Promise<{ rawValue: string }[]> };
 
 /**
  * Kamera ile QR okuma. Tarayıcının BarcodeDetector özelliği varsa o, yoksa jsQR kullanılır (görüntü cihazdan çıkmaz).
- * Kamera izni yoksa kullanıcı telefon kamerasıyla okutup bağlantıyı açabilir.
+ * Kamera izni yoksa kullanıcı adı ve parolayla giriş yapılır (kart içeriği bir bağlantı değildir).
  */
-export function QrScanner({ onToken, onCancel }: { onToken: (t: string) => void; onCancel: () => void }) {
+export function QrScanner({ onCard, onCancel }: { onCard: (payload: string) => void; onCancel: () => void }) {
   const video = useRef<HTMLVideoElement>(null);
   const [err, setErr] = useState<string | null>(null);
   const done = useRef(false);
+  const streamRef = useRef<MediaStream | null>(null);
   const handle = useCallback(
     (text: string) => {
       if (done.current) return;
-      const t = cardTokenFromText(text);
+      const t = cardPayloadFromText(text);
       if (t) {
         done.current = true;
-        onToken(t);
+        // Okutma bitince kamera hemen kapanır (görüntü tutulmaz, sunucuya gönderilmez)
+        streamRef.current?.getTracks().forEach((x) => x.stop());
+        onCard(t);
       } else setErr('Bu QR kod Dijitai Finans giriş kartı değil. Kartınızdaki QR kodu okutun.');
     },
-    [onToken],
+    [onCard],
   );
   useEffect(() => {
     let stream: MediaStream | null = null;
@@ -231,7 +231,12 @@ export function QrScanner({ onToken, onCancel }: { onToken: (t: string) => void;
       try {
         if (!navigator.mediaDevices?.getUserMedia) throw new Error('kamera yok');
         stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
+        streamRef.current = stream;
         const v = video.current;
+        if (stop || done.current) {
+          stream.getTracks().forEach((x) => x.stop());
+          return;
+        }
         if (!v || stop) return;
         v.srcObject = stream;
         await v.play();
@@ -260,7 +265,7 @@ export function QrScanner({ onToken, onCancel }: { onToken: (t: string) => void;
         };
         void tick();
       } catch {
-        if (!stop) setErr('Kamera açılamadı. Tarayıcıya kamera izni verin ya da kartı telefonun kamera uygulamasıyla okutun.');
+        if (!stop) setErr('Kamera açılamadı. Tarayıcıya kamera izni verin. Kamera kullanılamıyorsa kullanıcı adı ve parolayla giriş yapın.');
       }
     })();
     return () => {
@@ -283,6 +288,33 @@ export function QrScanner({ onToken, onCancel }: { onToken: (t: string) => void;
 }
 
 export function CardStateBadge({ state, label }: { state: string; label: string }) {
-  const tone: Tone = state === 'ACTIVE' ? 'good' : state === 'LOCKED' || state === 'LOST' || state === 'REVOKED' ? 'critical' : state === 'AWAITING_ACTIVATION' ? 'warning' : 'neutral';
+  const tone: Tone = state === 'ACTIVE' ? 'good' : state === 'REVOKED' ? 'critical' : state === 'AWAITING_ACTIVATION' || state === 'SUSPENDED' || state === 'EXPIRED' ? 'warning' : 'neutral';
   return <StatusBadge tone={tone}>{label}</StatusBadge>;
+}
+
+/**
+ * Kişisel telefonda kart + geçiş anahtarı: kart okutulur, aynı hesaba bağlı geçiş anahtarı (parmak izi, yüz, ekran
+ * kilidi) onaylanır. Ortak cihaz gerekmez; yalnız bu telefonda "hızlı giriş" ayarlanmışsa çalışır.
+ */
+export function CardPasskeyLogin({ elapsed, onError, onClose }: { elapsed: () => number; onError: (m: string | null) => void; onClose: () => void }) {
+  const [busy, setBusy] = useState(false);
+  async function go(card: string) {
+    setBusy(true);
+    onError(null);
+    try {
+      const a = new Uint8Array(16);
+      crypto.getRandomValues(a);
+      const scanKey = btoa(String.fromCharCode(...a)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+      const s = await api<{ requestId: string; challengeId: string; options: Parameters<typeof startAuthentication>[0]['optionsJSON'] }>('/auth/kart/anahtar', { method: 'POST', json: { card, scanKey } });
+      const response = await startAuthentication({ optionsJSON: s.options });
+      const r = await api<Me>('/auth/kart/anahtar/giris', { method: 'POST', json: { requestId: s.requestId, challengeId: s.challengeId, response, durationMs: elapsed() } });
+      window.location.replace(r.home);
+    } catch (e) {
+      onError(cancelled(e) ? 'Geçiş anahtarı onaylanmadı. Kartı yeniden okutun ya da parolayla giriş yapın.' : e instanceof ApiError ? e.message : 'Giriş yapılamadı. Parolayla giriş yapın.');
+      setBusy(false);
+      onClose();
+    }
+  }
+  if (busy) return <Loading label="Geçiş anahtarı bekleniyor…" />;
+  return <QrScanner onCard={(c) => void go(c)} onCancel={onClose} />;
 }
