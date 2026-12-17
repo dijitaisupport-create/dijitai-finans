@@ -50,6 +50,10 @@ pnpm --filter @dijitai-finans/api db:reset-dev
 | `AI_SCHEDULE` | Dijitai AI denetçilerinin günlük özet saatinde çalışması (`on`/`off`, varsayılan `on`). Harici yapay zekâ çağrısı ekrandan açılır ve varsayılan kapalıdır |
 | `AI_PROVIDER_CLIENTS` | Gerçek AI sağlayıcı istemcisini kaydeder (`on`/`off`, varsayılan kapalı). Kapalıyken dışarı istek çıkmaz; açmak ayrı onay ister |
 | `OPS_STATUS_DIR` | (isteğe bağlı) yedek/geri yükleme/kaynak durum dosyalarının dizini; Sistem durumu ekranı buradan okur |
+| `QUICK_LOGIN` | Kişisel QR kart, şube cihazı ve geçiş anahtarıyla hızlı giriş (`on`/`off`, varsayılan `on`) |
+| `CARD_SESSION_HOURS` | Kartla açılan şube oturumunun süresi (saat, varsayılan 12) |
+| `QUICK_LOGIN_IP_PER_MIN` | Hızlı giriş uçlarında IP başına dakikalık istek sınırı (varsayılan 120) |
+| `WEBAUTHN_RP_ID`, `WEBAUTHN_ORIGIN` | (isteğe bağlı) geçiş anahtarı alan adı ve kökeni; boşsa `PUBLIC_URL`'den türetilir. İkisi de yoksa üretimde geçiş anahtarı kapalıdır |
 | `SEED_PASSWORD` | (isteğe bağlı) sentetik kullanıcıların parolası |
 
 Web: `API_INTERNAL_URL` (varsayılan `http://127.0.0.1:4000`). Tarayıcı yalnız aynı kökene konuşur.

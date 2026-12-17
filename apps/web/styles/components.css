@@ -432,6 +432,7 @@ button.dj-info-drill:focus-visible { outline: 2px solid var(--dj-focus); outline
 
 /* Finansal planlama (Paket 07) */
 .dj-plan-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(190px, 100%), 1fr)); gap: var(--dj-space-3); margin-bottom: var(--dj-space-3); }
+.dj-plan-grid[data-compact] { grid-template-columns: repeat(auto-fill, minmax(min(140px, 100%), 1fr)); }
 .dj-plan-cell { display: flex; flex-direction: column; gap: 2px; padding: var(--dj-space-3); border: 1px solid var(--dj-border); border-radius: var(--dj-radius-sm); background: var(--dj-surface-2); min-width: 0; }
 .dj-plan-cell[data-status='critical'] { border-color: var(--dj-critical-line, var(--dj-critical)); }
 .dj-plan-label { font-size: var(--dj-text-sm); color: var(--dj-text-secondary); }
@@ -607,3 +608,63 @@ button.dj-chip:hover, button.dj-chip:focus-visible { border-color: var(--dj-bran
 .dj-kn-people li { display: flex; flex-direction: column; gap: 4px; padding: var(--dj-space-2) 0; border-top: 1px solid var(--dj-border); }
 .dj-card .dj-kn-people { padding: 0; }
 @media (max-width: 760px) { .dj-kn-cards { display: flex; } .dj-kn-table { display: none; } }
+/* Paket 09.23: hızlı giriş (kart + PIN, geçiş anahtarı), giriş kartları yönetimi */
+.dj-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.dj-list-row { display: flex; justify-content: space-between; align-items: center; gap: var(--dj-space-3); padding: var(--dj-space-2) 0; border-top: 1px solid var(--dj-border); flex-wrap: wrap; }
+.dj-list-row:first-child { border-top: 0; }
+.dj-inline-form { display: flex; gap: var(--dj-space-3); align-items: flex-end; flex-wrap: wrap; }
+.dj-inline-form .dj-field { flex: 1 1 200px; max-width: 320px; }
+.dj-row-actions { display: flex; gap: var(--dj-space-2); flex-wrap: wrap; justify-content: flex-end; }
+.dj-nowrap { white-space: nowrap; }
+.dj-col-check { width: 44px; text-align: center; }
+.dj-col-check input { width: 20px; height: 20px; }
+.dj-cards-table tr[data-focus] td { background: var(--dj-brand-soft); }
+.dj-bulkbar { position: sticky; top: 0; z-index: 2; display: flex; flex-wrap: wrap; gap: var(--dj-space-3); align-items: center; padding: var(--dj-space-3) var(--dj-space-4); background: var(--dj-surface-1); border: 1px solid var(--dj-border); border-radius: var(--dj-radius-md); }
+.dj-bulkbar .dj-check { flex: 1 1 260px; }
+.dj-pinpad { display: flex; flex-direction: column; gap: var(--dj-space-2); }
+.dj-pinpad-label { font-weight: var(--dj-weight-medium); }
+.dj-pin-input { font-size: 1.5rem; letter-spacing: 0.5em; text-align: center; min-height: 52px; font-variant-numeric: tabular-nums; }
+.dj-pin-keys { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--dj-space-2); }
+.dj-pin-keys button { font: inherit; font-size: 1.375rem; font-weight: 600; min-height: 56px; border-radius: var(--dj-radius-md); border: 1px solid var(--dj-border-strong); background: var(--dj-surface-1); color: var(--dj-text); cursor: pointer; touch-action: manipulation; }
+.dj-pin-keys button:hover:not(:disabled) { background: var(--dj-brand-soft); }
+.dj-pin-keys button:active:not(:disabled) { transform: scale(0.97); }
+.dj-pin-keys button:disabled { opacity: 0.45; cursor: default; }
+.dj-pin-keys button:focus-visible { outline: 2px solid var(--dj-focus); outline-offset: 2px; }
+@media (pointer: fine) and (min-width: 900px) { .dj-pin-keys { display: none; } }
+.dj-scan { position: relative; aspect-ratio: 1; width: 100%; max-width: 360px; border-radius: var(--dj-radius-lg); overflow: hidden; background: var(--dj-navy); }
+.dj-scan video { width: 100%; height: 100%; object-fit: cover; }
+.dj-scan-frame { position: absolute; inset: 18%; border: 3px solid var(--dj-purple-light); border-radius: var(--dj-radius-md); box-shadow: 0 0 0 999px rgba(21, 24, 47, 0.35); }
+
+/* Yazdırılabilir personel giriş kartı: ISO/IEC 7810 ID-1 (85,6 × 54 mm) ve ayrı etkinleştirme kâğıdı */
+.dj-cardprint { position: fixed; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; border: 0; color: inherit; overflow: auto; background: var(--dj-surface-0); padding: var(--dj-space-4); }
+.dj-cardprint::backdrop { background: var(--dj-surface-0); }
+.dj-cardprint-bar { display: flex; flex-wrap: wrap; gap: var(--dj-space-3); align-items: center; margin-bottom: var(--dj-space-4); }
+.dj-cardprint-grid { display: grid; grid-template-columns: repeat(auto-fill, 85.6mm); gap: 6mm; justify-content: center; }
+.dj-cardprint[data-mode='slips'] .dj-cardprint-grid { grid-template-columns: repeat(auto-fill, 90mm); }
+.dj-idcard { width: 85.6mm; height: 54mm; box-sizing: border-box; border-radius: 3.2mm; overflow: hidden; background: #fff; color: #15182f; border: 0.2mm solid #c9cad6; display: grid; grid-template-rows: 11mm 1fr 7mm; font-family: var(--dj-font); break-inside: avoid; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.dj-idcard-top { background: var(--dj-nav-bg-gradient); display: flex; align-items: center; justify-content: space-between; gap: 2mm; padding: 0 3.5mm; color: #f6f5fa; }
+.dj-idcard-top .dj-logo { width: 17mm; height: auto; }
+.dj-idcard-kind { font-size: 6.5pt; letter-spacing: 0.02em; color: #d9d2f7; text-align: right; }
+.dj-idcard-body { display: grid; grid-template-columns: 1fr 25mm; gap: 3mm; padding: 3mm 3.5mm 1.5mm; align-items: center; min-height: 0; }
+.dj-idcard-info { display: flex; flex-direction: column; gap: 1mm; min-width: 0; font-size: 7.5pt; color: #5d6173; }
+.dj-idcard-name { font-family: var(--dj-font-heading); font-size: 11.5pt; line-height: 1.15; color: #15182f; font-weight: 800; overflow-wrap: anywhere; }
+.dj-idcard-branch { color: #7044d7; font-weight: 600; }
+.dj-idcard-qr { width: 25mm; height: 25mm; display: block; image-rendering: pixelated; }
+.dj-idcard-foot { display: flex; justify-content: space-between; align-items: center; gap: 2mm; padding: 0 3.5mm; font-size: 5.8pt; color: #5d6173; border-top: 0.3mm solid #7044d7; }
+.dj-idcard-foot b { color: #15182f; letter-spacing: 0.04em; }
+.dj-slip { width: 90mm; min-height: 62mm; box-sizing: border-box; padding: 4mm 5mm; background: #fff; color: #15182f; border: 0.3mm dashed #85899c; break-inside: avoid; font-size: 8.5pt; }
+.dj-slip-head { display: flex; justify-content: space-between; align-items: center; gap: 2mm; color: #5d6173; font-size: 7pt; }
+.dj-slip-head .dj-logo { width: 18mm; height: auto; }
+.dj-slip-name { margin: 2.5mm 0 1mm; }
+.dj-slip-code { font-family: var(--dj-font-heading); font-size: 22pt; font-weight: 800; letter-spacing: 0.12em; margin: 1mm 0; color: #7044d7; font-variant-numeric: tabular-nums; }
+.dj-slip-meta { margin: 0 0 2mm; color: #5d6173; font-size: 7.5pt; }
+.dj-slip-steps { margin: 0; padding-left: 4.5mm; font-size: 7.5pt; line-height: 1.45; }
+@media print {
+  @page { size: A4; margin: 10mm; }
+  body.dj-printing-cards > *:not(.dj-cardprint) { display: none !important; }
+  body.dj-printing-cards .dj-cardprint { position: static; width: auto; height: auto; padding: 0; background: #fff; overflow: visible; }
+  body.dj-printing-cards .dj-cardprint-grid { gap: 4mm 6mm; grid-template-columns: repeat(2, 85.6mm); justify-content: start; }
+  body.dj-printing-cards .dj-cardprint[data-mode='slips'] .dj-cardprint-grid { grid-template-columns: repeat(2, 90mm); }
+}
+.dj-check { display: inline-flex; align-items: center; gap: var(--dj-space-2); min-height: var(--dj-touch); }
+.dj-check input { width: 20px; height: 20px; flex: none; }

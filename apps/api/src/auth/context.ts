@@ -19,6 +19,9 @@ export interface AuthContext {
   scope: Scope;
   /** Şube personelinin oturumdaki şubesi (QR bağlantısından veya tek şubesinden) */
   branchId?: string | null;
+  /** Paket 09.23: oturumun açılış yolu (kart, geçiş anahtarı, parola) ve yetkili şube cihazı */
+  via?: 'PASSWORD' | 'CARD' | 'PASSKEY';
+  deviceId?: string | null;
 }
 
 /** Rol varsayılan izinleri. Patron rolüne hiçbir işlem izni otomatik verilmez. */

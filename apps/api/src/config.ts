@@ -54,6 +54,15 @@ const schema = z.object({
   MEM_WARN_AVAIL_MB: z.coerce.number().min(0).max(65536).default(500),
   /** Bildirim bağlantılarında kullanılacak adres (ör. https://finans.dijitai.tr) */
   PUBLIC_URL: z.string().optional(),
+  /** Paket 09.23: kişisel kartla açılan oturumun en uzun süresi (saat). Ortak cihazda ayrıca 10 dk hareketsizlikte çıkış yapılır. */
+  CARD_SESSION_HOURS: z.coerce.number().min(1).max(24).default(12),
+  /** Paket 09.23: geçiş anahtarı (WebAuthn) alan adı ve kökeni. Boşsa PUBLIC_URL'den, o da yoksa localhost:3000'den türetilir. */
+  WEBAUTHN_RP_ID: z.string().optional(),
+  WEBAUTHN_ORIGIN: z.string().optional(),
+  /** Paket 09.23: hızlı giriş (kart, yetkili cihaz, geçiş anahtarı). off iken bu uçlar kapalıdır; parola girişi etkilenmez. */
+  QUICK_LOGIN: z.enum(['on', 'off']).default('on'),
+  /** Paket 09.23: hızlı giriş uçlarında IP başına dakikalık üst sınır (şubeler ortak çıkış IP'si kullanabilir) */
+  QUICK_LOGIN_IP_PER_MIN: z.coerce.number().int().min(10).max(100000).default(120),
 });
 
 export type AppConfig = z.infer<typeof schema>;

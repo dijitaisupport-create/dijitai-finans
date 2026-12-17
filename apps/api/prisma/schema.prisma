@@ -1329,6 +1329,8 @@ model BranchSetting {
   /// Bu tutarın üstündeki masrafta belge zorunlu; 0 = her masrafta
   documentRequiredAbove Decimal  @default(0) @db.Decimal(18, 2)
   requireQr             Boolean  @default(false)
+  /// Paket 09.23: kartla giriş yalnız yayımlanmış vardiya penceresinde (60 dk önce – 60 dk sonra)
+  cardShiftOnly         Boolean  @default(false)
   updatedById           String?  @db.Uuid
   updatedAt             DateTime @default(now())
 
@@ -1982,4 +1984,100 @@ model UserInvite {
 
   @@unique([tenantId, id], map: "ui_tenant_id")
   @@map("user_invite")
+}
+
+/// Paket 09.23: yetkili şube cihazı (eşleştirme belirteci ve cihaz çerezi yalnız sha256 özeti)
+model BranchDevice {
+  id            String    @id @default(uuid()) @db.Uuid
+  tenantId      String    @db.Uuid
+  branchId      String    @db.Uuid
+  label         String
+  secretHash    String?   @unique(map: "bd_secret")
+  pairHash      String?   @unique(map: "bd_pair")
+  pairExpiresAt DateTime?
+  pairedAt      DateTime?
+  lastSeenAt    DateTime?
+  platform      String?
+  revokedAt     DateTime?
+  revokedById   String?   @db.Uuid
+  createdById   String?   @db.Uuid
+  createdAt     DateTime  @default(now())
+
+  @@unique([tenantId, id], map: "bd_tenant_id")
+  @@index([tenantId, branchId], map: "bd_branch_idx")
+  @@map("branch_device")
+}
+
+/// Paket 09.23: kişisel QR giriş kartı (belirteç sha256, PIN ve etkinleştirme kodu scrypt özeti)
+model StaffLoginCard {
+  id                  String    @id @default(uuid()) @db.Uuid
+  tenantId            String    @db.Uuid
+  employeeId          String    @db.Uuid
+  userId              String    @db.Uuid
+  cardNo              String
+  tokenHash           String    @unique(map: "slc_token")
+  /// ACTIVE, REVOKED, LOST, REPLACED
+  status              String    @default("ACTIVE")
+  pinHash             String?
+  pinSetAt            DateTime?
+  activationHash      String?
+  activationExpiresAt DateTime?
+  failedCount         Int       @default(0)
+  lockedUntil         DateTime?
+  lockCount           Int       @default(0)
+  lastUsedAt          DateTime?
+  useCount            Int       @default(0)
+  issuedById          String?   @db.Uuid
+  revokedAt           DateTime?
+  revokedById         String?   @db.Uuid
+  revokeNote          String?
+  createdAt           DateTime  @default(now())
+
+  @@unique([tenantId, id], map: "slc_tenant_id")
+  @@unique([tenantId, cardNo], map: "slc_card_no")
+  @@index([tenantId, userId], map: "slc_user_idx")
+  @@map("staff_login_card")
+}
+
+/// Paket 09.23: geçiş anahtarı (WebAuthn). Yalnız açık anahtar ve sayaç.
+model PasskeyCredential {
+  id           String    @id @default(uuid()) @db.Uuid
+  tenantId     String    @db.Uuid
+  userId       String    @db.Uuid
+  credentialId String    @unique(map: "pk_credential")
+  publicKey    Bytes
+  counter      BigInt    @default(0)
+  transports   String[]  @default([])
+  deviceType   String?
+  backedUp     Boolean   @default(false)
+  label        String
+  lastUsedAt   DateTime?
+  revokedAt    DateTime?
+  createdAt    DateTime  @default(now())
+
+  @@unique([tenantId, id], map: "pk_tenant_id")
+  @@index([tenantId, userId], map: "pk_user_idx")
+  @@map("passkey_credential")
+}
+
+/// Paket 09.23: giriş olayı (IP, parola, PIN veya belirteç yazılmaz)
+model LoginEvent {
+  id          String   @id @default(uuid()) @db.Uuid
+  tenantId    String   @db.Uuid
+  userId      String?  @db.Uuid
+  employeeId  String?  @db.Uuid
+  branchId    String?  @db.Uuid
+  deviceId    String?  @db.Uuid
+  cardId      String?  @db.Uuid
+  /// PASSWORD, CARD, PASSKEY
+  method      String
+  /// OK, FAIL
+  result      String
+  reason      String?
+  withinShift Boolean?
+  durationMs  Int?
+  at          DateTime @default(now())
+
+  @@index([tenantId, at], map: "le_at_idx")
+  @@map("login_event")
 }

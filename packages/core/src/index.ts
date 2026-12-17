@@ -19,3 +19,4 @@ export * from './staff-schedule';
 export * from './ocr-validate';
 export * from './counterparty-ledger';
 export * from './staffing';
+export * from './quick-login';

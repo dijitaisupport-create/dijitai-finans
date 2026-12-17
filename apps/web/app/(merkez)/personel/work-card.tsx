@@ -2,7 +2,7 @@
 import { FormEvent, useState } from 'react';
 import { api } from '@/lib/api';
 import { useApi, useSubmit } from '@/lib/hooks';
-import { date } from '@/lib/format';
+import { date, dateTime } from '@/lib/format';
 import { Alert, Button, Field, Loading, ErrorState, SelectOptions, StatusBadge, useConfirm } from '@/components/ui';
 import { PERMS, type Perm } from '@/lib/permissions';
 import { useMeta } from '@/components/shell/meta';
@@ -34,6 +34,7 @@ export function WorkCardForm({ id, roles, people, canEdit, onDone }: { id: strin
     <>
       <Form key={c.data.id} card={c.data} roles={roles} people={people.filter((p) => p.id !== id)} users={userList} canEdit={canEdit} onDone={onDone} branches={branches} />
       {canCreate ? <AccessSection key={c.data.id} card={c.data} branches={branches} onChanged={async () => { await c.reload(); users.reload(); }} /> : null}
+      {meta.role === 'CENTER_ADMIN' ? <LoginCardSection employeeId={id} /> : null}
     </>
   );
 }
@@ -211,6 +212,39 @@ function AccessSection({ card, branches, onChanged }: { card: Card; branches: { 
       ) : null}
       {linkBox}
       {confirmEl}
+    </section>
+  );
+}
+
+// ------------------------------------------------------------------ Paket 09.23: giriş kartı
+
+interface LoginCardInfo {
+  eligible: string;
+  canManage: boolean;
+  cards: { id: string; cardNo: string; status: string; statusLabel: string; needsActivation: boolean; lockedUntil: string | null; issuedAt: string; lastUsedAt: string | null; useCount: number; revokedAt: string | null }[];
+  recent: { at: string; methodLabel: string; result: 'OK' | 'FAIL'; reason: string | null; withinShift: boolean | null }[];
+}
+
+function LoginCardSection({ employeeId }: { employeeId: string }) {
+  const r = useApi<LoginCardInfo>(`/giris-kartlari/personel/${employeeId}`);
+  if (r.error || !r.data) return null;
+  const active = r.data.cards.find((c) => c.status === 'ACTIVE');
+  const state = !active ? { tone: 'neutral' as const, label: 'Etkin kart yok' } : active.lockedUntil ? { tone: 'critical' as const, label: 'Kilitli' } : active.needsActivation ? { tone: 'warning' as const, label: 'Etkinleştirilmedi' } : { tone: 'good' as const, label: 'Etkin' };
+  return (
+    <section className="stack" aria-labelledby={`giris-karti-${employeeId}`} style={{ gap: 6, marginTop: "var(--dj-space-4)" }}>
+      <h3 id={`giris-karti-${employeeId}`} style={{ fontSize: "var(--dj-text-md)", margin: 0 }}>Giriş kartı</h3>
+      <p className="dj-small" style={{ margin: 0 }}>
+        <StatusBadge tone={state.tone}>{state.label}</StatusBadge> {active ? ` ${active.cardNo} · ${active.useCount} giriş${active.lastUsedAt ? ` · son ${dateTime(active.lastUsedAt)}` : ''}` : ''}
+      </p>
+      {r.data.eligible === 'NEEDS_ACCOUNT' ? <p className="dj-small muted">Sistem hesabı yok. Kart üretirken “yalnız kartla giriş yapabilen hesap aç” seçeneğiyle açılabilir.</p> : r.data.eligible === 'NOT_BRANCH_STAFF' ? <p className="dj-small muted">Merkez hesaplarına kart verilmez; geçiş anahtarı kullanılabilir.</p> : null}
+      {r.data.cards.length > 1 ? <p className="dj-small muted">{r.data.cards.length - 1} eski kart: {r.data.cards.filter((c) => c.status !== 'ACTIVE').map((c) => `${c.cardNo} (${c.statusLabel.toLocaleLowerCase('tr-TR')}, ${date(c.revokedAt ?? c.issuedAt)})`).join(', ')}</p> : null}
+      {r.data.recent.length ? (
+        <details>
+          <summary className="dj-small">Son girişler</summary>
+          <ul className="dj-plain-list dj-small">{r.data.recent.map((e, i) => <li key={i}>{dateTime(e.at)} · {e.methodLabel} · {e.result === 'OK' ? `başarılı${e.withinShift === false ? ' (vardiya dışı)' : ''}` : e.reason ?? 'başarısız'}</li>)}</ul>
+        </details>
+      ) : null}
+      {r.data.canManage ? <a className="dj-btn" data-size="sm" href={`/personel/giris-kartlari?p=${employeeId}`}>Giriş kartını yönet</a> : null}
     </section>
   );
 }

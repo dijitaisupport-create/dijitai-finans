@@ -11,6 +11,7 @@ import { PaidFromPicker, PAID_FROM_SHORT, type PaidFrom } from '@/components/pai
 import { DocPicker } from '@/components/doc-picker';
 import { DayEndWizard } from './day-end';
 import { ManagerSummary, MyShiftCard, RecordsView, ScheduleView, TeamView, type StaffView } from './staff';
+import { BranchAccount, IDLE_MINUTES, useIdleLogout } from './account';
 
 interface Expense { id: string; date: string; amount: string; category: string; description: string; paidFrom: PaidFrom; status: 'PENDING' | 'APPROVED' | 'REJECTED' | 'CANCELLED'; statusLabel: string; autoApproved: boolean; reason: string | null; documents: (string | null)[]; reimbursed: string | null }
 interface Durum {
@@ -61,6 +62,9 @@ export default function BranchPanel() {
     return b === 'vardiya' ? 'schedule' : b === 'ekip' ? 'team' : b === 'calisma' ? 'records' : 'home';
   });
   const isManager = !!me.data?.user.permissions.includes('branch_manager');
+  const shared = !!me.data?.user.sharedDevice;
+  // Paket 09.23: ortak şube cihazında hareketsizlikte oturum kapanır; sıradaki kişi kendi kartıyla girer
+  useIdleLogout(shared, () => { void api('/auth/cikis', { method: 'POST' }).finally(() => window.location.replace('/sube/giris')); });
   if (me.data && me.data.user.role !== 'BRANCH_STAFF') {
     if (typeof window !== 'undefined') window.location.replace(me.data.home);
     return <Loading label="Yönlendiriliyor…" />;
@@ -97,8 +101,8 @@ export default function BranchPanel() {
           <span className="apptop-sub">{data?.branch.name ?? 'Şube paneli'}</span>
         </span>
         <div className="row" style={{ alignItems: 'center' }}>
-          <span className="dj-branch-who">{me.data?.user.name}</span>
-          <button className="dj-btn" data-size="sm" onClick={logout}>Çıkış yap</button>
+          <span className="dj-branch-who">{me.data?.user.name}{shared ? <span className="dj-small muted"> · ortak cihaz</span> : null}</span>
+          <button className="dj-btn" data-size="sm" data-variant={shared ? 'primary' : undefined} onClick={logout}>Çıkış yap</button>
         </div>
       </header>
       <main className={`main dj-branch${view === 'schedule' ? ' dj-branch-wide' : ''}`}>
@@ -123,7 +127,7 @@ export default function BranchPanel() {
               </div>
               <ShiftBadge d={data} />
             </section>
-            <InstallHint who="Şube paneli" />
+            {shared ? <p className="dj-small muted" role="note" style={{ margin: 0 }}>Ortak şube cihazındasınız. İşiniz bitince “Çıkış yap”a dokunun; {IDLE_MINUTES} dakika işlem yapılmazsa oturum kendiliğinden kapanır.</p> : <InstallHint who="Şube paneli" />}
             {done ? <Alert tone={done.tone} title={done.title} action={<button className="dj-linklike" onClick={() => setDone(null)}>Kapat</button>}>{done.text}</Alert> : null}
             {!data.cash ? <Alert tone="warning" title="Şube kasası tanımlı değil">Vardiya ve kasadan masraf girişi için merkez yöneticisi şubenin kasasını seçmeli. Kendi cebinizden yaptığınız masrafı yine de girebilirsiniz.</Alert> : null}
 
@@ -217,8 +221,11 @@ export default function BranchPanel() {
             {phase(data) === 'evening' ? <MyShiftCard /> : null}
 
             <details className="dj-branch-more">
-              <summary>Görünüm</summary>
-              <ThemeSelect />
+              <summary>Hesabım ve görünüm</summary>
+              <div className="stack">
+                <BranchAccount via={me.data?.user.via} sharedDevice={shared} />
+                <ThemeSelect />
+              </div>
             </details>
           </div>
         ) : null}

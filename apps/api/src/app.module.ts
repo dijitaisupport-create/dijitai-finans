@@ -22,6 +22,8 @@ import { AllExceptionsFilter } from './common/errors';
 import { AuthService } from './auth/auth.service';
 import { AuthGuard } from './auth/auth.guard';
 import { AuthController } from './auth/auth.controller';
+import { QuickLoginService } from './auth/quick-login.service';
+import { LoginCardsController } from './staff/login-cards.controller';
 import { LedgerService } from './ledger/ledger.service';
 import { OrgController } from './org/org.controller';
 import { AccountsController } from './accounts/accounts.controller';
@@ -76,11 +78,12 @@ export class AppModule {
     return {
       module: AppModule,
       controllers: [HealthController, AuthController, OrgController, AccountsController, TransactionsController, TransfersController, ReconciliationController, PeriodsController, StockController, UsersController, ReportsController, SummaryController, ImportsController, SetupController,
-    GoLiveController, CounterpartiesController, ExpensesController, EInvoicesController, LeasesController, EmployeesController, DocumentsController, ForecastController, LoansController, BudgetController, ProfitabilityController, DayEndController, IntercoController, CorrectionsController, BriefController, CashBookController, BillsController, ControlSettingsController, NotificationsController, PayrollController, ReceiptsController, IntegrationSettingsController, BranchPanelController, BranchCenterController, DayEndCenterController, IntegrationsController, OpsController, UatController, AiController, PartnersController, PlanningController, OcrLabController, StaffBranchController, StaffCenterController],
+    GoLiveController, CounterpartiesController, ExpensesController, EInvoicesController, LeasesController, EmployeesController, DocumentsController, ForecastController, LoansController, BudgetController, ProfitabilityController, DayEndController, IntercoController, CorrectionsController, BriefController, CashBookController, BillsController, ControlSettingsController, NotificationsController, PayrollController, ReceiptsController, IntegrationSettingsController, BranchPanelController, BranchCenterController, DayEndCenterController, IntegrationsController, OpsController, UatController, AiController, PartnersController, PlanningController, OcrLabController, StaffBranchController, StaffCenterController, LoginCardsController],
       providers: [
         { provide: CONFIG, useValue: config },
         PrismaService,
         AuthService,
+        QuickLoginService,
         LedgerService,
         ReportService,
         DataHealthService,

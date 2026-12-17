@@ -94,6 +94,9 @@ export class StaffBranchController {
       const roles = await this.staff.jobRoles(tx, ctx.tenantId);
       const team = await this.staff.team(tx, b.branchId, b.today);
       const day = await this.staff.dayRecords(tx, b.branchId, b.today);
+      // Paket 09.23: kart durumu (yalnız durum; belirteç, PIN, numara dışı ayrıntı yok)
+      const cards = await tx.staffLoginCard.findMany({ where: { employeeId: { in: team.map((e) => e.id) }, status: 'ACTIVE' }, select: { employeeId: true, pinHash: true, lockedUntil: true, cardNo: true } });
+      const now = new Date();
       return {
         branch: { id: b.branchId, name: b.branchName },
         today: b.today,
@@ -107,11 +110,37 @@ export class StaffBranchController {
             department: e.department,
             weeklyTargetMinutes: e.weeklyTargetMinutes,
             hasAccess: !!e.userId,
+            card: (() => {
+              const c = cards.find((x) => x.employeeId === e.id);
+              if (!c) return null;
+              return { cardNo: c.cardNo, state: c.lockedUntil && c.lockedUntil > now ? 'LOCKED' : c.pinHash ? 'ACTIVE' : 'AWAITING_ACTIVATION', stateLabel: c.lockedUntil && c.lockedUntil > now ? 'Kilitli' : c.pinHash ? 'Etkin' : 'Etkinleştirilmedi' };
+            })(),
             today: rows.map((r) => ({ kind: r.shift.kind, kindLabel: r.shift.kindLabel, start: r.shift.startsAt?.slice(11, 16) ?? null, end: r.shift.endsAt?.slice(11, 16) ?? null, branch: r.shift.branchName, status: r.record?.statusLabel ?? (r.shift.kind === 'WORK' ? 'Teyit edilmedi' : null) })),
           };
         }),
         jobRoles: roles.filter((r) => r.active).map((r) => ({ id: r.id, name: r.name })),
       };
+    });
+  }
+
+  /**
+   * Paket 09.23: şube yöneticisi kendi şubesindeki personelin kartını kayıp bildirebilir (yalnız erişimi azaltır;
+   * kart üretme, PIN sıfırlama ve kilit açma merkez yöneticisindedir).
+   */
+  @Post('ekip/:employeeId/kart-kayip')
+  @HttpCode(200)
+  cardLost(@Auth() ctx: AuthContext, @Param('employeeId') employeeId: string, @Body() body: unknown) {
+    uuid.parse(employeeId);
+    const d = z.object({ note: z.string().trim().max(300).optional() }).strict().parse(body ?? {});
+    return this.db.tx(ctx, async (tx) => {
+      const b = await this.mgr(tx, ctx);
+      const e = await tx.employee.findUnique({ where: { id: employeeId }, select: { id: true, branchId: true } });
+      if (!e || e.branchId !== b.branchId) throw new ForbiddenException({ message: 'Bu personel şubenizde değil', code: 'FORBIDDEN' });
+      const c = await tx.staffLoginCard.findFirst({ where: { employeeId, status: 'ACTIVE' } });
+      if (!c) throw new ForbiddenException({ message: 'Bu personelin etkin kartı yok', code: 'NO_CARD' });
+      await tx.staffLoginCard.update({ where: { id: c.id }, data: { status: 'LOST', revokedAt: new Date(), revokedById: ctx.userId, revokeNote: d.note ?? 'Şube yöneticisi kayıp bildirdi' } });
+      await tx.auditLog.create({ data: { tenantId: ctx.tenantId, userId: ctx.userId, action: 'login_card.lost', entity: 'staff_login_card', entityId: c.id, data: { by: 'branch_manager' } } });
+      return { ok: true };
     });
   }
 

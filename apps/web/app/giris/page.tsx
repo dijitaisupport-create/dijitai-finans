@@ -5,16 +5,20 @@ import { useSearchParams } from 'next/navigation';
 import { api, ApiError } from '@/lib/api';
 import type { Me } from '@/lib/hooks';
 import { Alert, Button, Field } from '@/components/ui';
+import { PasskeyLoginButton, useStartedAt } from '@/components/quick-login';
 
 const REASONS: Record<string, string> = {
   SCOPE_CHANGED: 'Yetkileriniz değiştiği için oturumunuz kapatıldı. Lütfen tekrar giriş yapın.',
   SESSION_EXPIRED: 'Oturum süreniz doldu. Lütfen tekrar giriş yapın.',
+  CARD_REVOKED: 'Giriş kartınız iptal edildi. Merkez yöneticisine başvurun.',
+  DEVICE_REVOKED: 'Şube cihazının yetkisi kaldırıldı. Tekrar giriş yapın.',
   ACCOUNT_DISABLED: 'Hesabınız kapalı. Merkez yöneticisine başvurun.',
 };
 
 function LoginForm() {
   const params = useSearchParams();
   const reason = params.get('neden');
+  const elapsed = useStartedAt();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
@@ -25,7 +29,7 @@ function LoginForm() {
     setBusy(true);
     setError(null);
     try {
-      const r = await api<Me>('/auth/giris', { method: 'POST', json: { email, password } });
+      const r = await api<Me>('/auth/giris', { method: 'POST', json: { email, password, durationMs: elapsed() } });
       window.location.replace(r.home);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Sunucuya ulaşılamadı');
@@ -54,6 +58,7 @@ function LoginForm() {
           <Field label="E-posta">{(id) => <input id={id} type="email" autoComplete="username" required value={email} onChange={(e) => setEmail(e.target.value)} />}</Field>
           <Field label="Parola">{(id) => <input id={id} type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} />}</Field>
           <Button variant="primary" type="submit" busy={busy}>Giriş yap</Button>
+          <PasskeyLoginButton elapsed={elapsed} onError={setError} />
         </form>
       </section>
     </main>

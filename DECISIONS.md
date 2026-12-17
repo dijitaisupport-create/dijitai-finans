@@ -205,3 +205,12 @@ Kaynak: kullanıcının yüklediği `docs/DIJITAI-KURUMSAL-TASARIM-STANDARDI-V1.
 - Personel kartından hesap: varsayılan ilk giriş tek kullanımlık davet bağlantısıdır (72 saat, yalnız sha256 özeti saklanır, yeni davet eskisini geçersiz kılar). Bağlantı uygulamadan e-postayla gönderilmez; yönetici kendisi iletir (dışarı veri gönderimi yok). Yalnız `manage_users` izinli merkez yöneticisi açar; sınırlı kapsamlı yönetici merkez yöneticisi hesabı açamaz.
 - OCR test sonuçlarında örnek kaynağı (REAL/SYNTHETIC) zorunlu; eski kayıtlar UNKNOWN bölümünde kalır ve gerçek orana katılmaz.
 
+
+## 2026-12-17 — Paket 09.23 kişisel QR kart ve hızlı giriş kararları
+- "Personel kartı kullanıcı hesabı açmaz" kuralı korunur: giriş kartı yalnız şube personeli hesabı bağlı personele verilir; hesap yalnız merkez yöneticisinin açık seçimiyle (yalnız kartla giriş, izinsiz, ana şube kapsamı) açılır. Merkez, finans ve patron hesaplarına kart verilmez; onlar için geçiş anahtarı.
+- Kart tek başına yetmez: kart (sahip olunan) + PIN (bilinen) + yetkili şube cihazı. Kartın anahtarı adres parçasında (#) taşınır, sunucu günlüğüne düşmez, sayfa açılınca adresten silinir.
+- PIN 4–6 hane; tekrar, sıralı, ikili tekrar ve yıl biçimi reddedilir. Kilit 5 hatada 15 dk, 10+ hatada 60 dk.
+- Geçiş anahtarı ortak şube cihazında eklenemez (kişisel cihaz içindir); ortak cihazda 10 dk hareketsizlikte çıkış.
+- Hız sınırı ve geçiş anahtarı sınamaları bellekte tutulur (tek API süreci). Birden çok süreç kurulursa paylaşılan depoya taşınmalı.
+- Giriş kaydında IP, PIN, anahtar ve kullanıcı aracısı tutulmaz; yalnız yöntem, sonuç, neden kodu, şube, vardiya içi/dışı ve süre.
+- Vardiya zorunluluğu şube bazında, varsayılan kapalı (iş kuralı kullanıcı kararı). Yalnız yayımlanmış vardiya sayılır.

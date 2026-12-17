@@ -7,7 +7,8 @@ import { api } from '@/lib/api';
 import { useApi, type Me } from '@/lib/hooks';
 import { OwnerPlanSection } from '@/components/plan/owner-plan';
 import { date } from '@/lib/format';
-import { Alert, Card, EmptyState, ErrorState, Field, KpiTile, Loading, Money, Segmented } from '@/components/ui';
+import { Alert, Card, Dialog, EmptyState, ErrorState, Field, KpiTile, Loading, Money, Segmented } from '@/components/ui';
+import { PasskeyManager } from '@/components/quick-login';
 import { HBarList } from '@/components/ui/charts';
 
 type K = { value: string | null; previous: string | null; percent: string | null; status: string; measure: string; note: string | null };
@@ -33,6 +34,7 @@ const prevMonth = () => { const d = new Date(); d.setUTCDate(1); d.setUTCMonth(d
 export default function OwnerSummary() {
   const me = useApi<Me>('/auth/ben');
   const [mode, setMode] = useState<'mtd' | 'full_month'>('mtd');
+  const [keys, setKeys] = useState(false);
   const [month, setMonth] = useState(prevMonth());
   const [businessId, setBiz] = useState('');
   const [branchId, setBranch] = useState('');
@@ -58,9 +60,13 @@ export default function OwnerSummary() {
         <div className="row" style={{ alignItems: 'center' }}>
           {me.data?.user.role === 'CENTER_ADMIN' ? <Link className="dj-btn" data-size="sm" href="/panel">Panele dön</Link> : null}
           <span style={{ fontSize: 'var(--dj-text-sm)' }}>{me.data?.user.name}</span>
+          <button className="dj-btn" data-size="sm" onClick={() => setKeys(true)}>Geçiş anahtarı</button>
           <button className="dj-btn" data-size="sm" onClick={logout}>Çıkış yap</button>
         </div>
       </header>
+      <Dialog open={keys} onClose={() => setKeys(false)} title="Parolasız giriş">
+        {keys ? <PasskeyManager /> : null}
+      </Dialog>
       <main className="main" style={{ margin: '0 auto' }}>
         <h1 style={{ fontSize: 'var(--dj-text-2xl)', marginBottom: 'var(--dj-space-2)' }}>Grup özeti</h1>
         <p className="muted" style={{ marginTop: 0 }}>Yönetimsel toplamlar. Yasal konsolidasyon değildir.</p>

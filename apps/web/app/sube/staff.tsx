@@ -108,19 +108,34 @@ export function ManagerSummary({ onOpen, onDayEnd }: { onOpen: (v: StaffView) =>
 // ------------------------------------------------------------------ Ekibim
 
 export function TeamView() {
-  const r = useApi<{ today: string; people: { id: string; name: string; jobRole: string | null; extraRoles: string[]; department: string | null; weeklyTargetMinutes: number | null; hasAccess: boolean; today: { kind: Kind; kindLabel: string; start: string | null; end: string | null; branch: string; status: string | null }[] }[] }>('/sube/ekip');
+  const r = useApi<{ today: string; people: { id: string; name: string; jobRole: string | null; extraRoles: string[]; department: string | null; weeklyTargetMinutes: number | null; hasAccess: boolean; card: { cardNo: string; state: string; stateLabel: string } | null; today: { kind: Kind; kindLabel: string; start: string | null; end: string | null; branch: string; status: string | null }[] }[] }>('/sube/ekip');
+  const [confirmEl, confirm] = useConfirm();
+  const [msg, setMsg] = useState<{ tone: 'good' | 'critical'; text: string } | null>(null);
   if (r.error) return <ErrorState error={r.error} onRetry={r.reload} />;
   if (!r.data) return <Loading />;
+  // Paket 09.23: şube yöneticisi kayıp kartı bildirir (yalnız erişimi kapatır; yeni kartı merkez üretir)
+  const lost = async (p: { id: string; name: string; card: { cardNo: string } | null }) => {
+    if (!p.card) return;
+    if (!(await confirm({ title: 'Kart kayıp bildirilsin mi?', message: `${p.name} (${p.card.cardNo}) kartıyla artık giriş yapılamaz.`, undo: 'Geri alınmaz. Yeni kartı merkez yöneticisi üretir.', confirmLabel: 'Kayıp bildir', danger: true }))) return;
+    try { await api(`/sube/ekip/${p.id}/kart-kayip`, { method: 'POST', json: {} }); setMsg({ tone: 'good', text: `${p.name} kartı kayıp bildirildi. Merkeze yeni kart için haber verin.` }); r.reload(); }
+    catch (e) { setMsg({ tone: 'critical', text: e instanceof ApiError ? e.message : 'Bildirilemedi' }); }
+  };
   return (
     <Card title="Ekibim" subtitle={`Bugün ${date(r.data.today)}. Maaş ve özlük bilgileri burada yer almaz.`}>
+      {confirmEl}
+      {msg ? <Alert tone={msg.tone} title={msg.tone === 'good' ? 'Tamam' : 'Yapılamadı'}>{msg.text}</Alert> : null}
       {!r.data.people.length ? <EmptyState title="Şubede kayıtlı personel yok" reason="Personel kartlarını merkez açar. Kart açıldığında burada görünür." /> : (
         <ul className="dj-draft-list">
           {r.data.people.map((p) => (
             <li key={p.id}>
               <span><strong>{p.name}</strong>{p.jobRole ? ` · ${p.jobRole}` : ''}{p.extraRoles.length ? <span className="dj-small muted"> (+{p.extraRoles.join(', ')})</span> : null}<br />
-                <span className="dj-small muted">{p.today.length ? p.today.map((t) => (t.kind === 'WORK' ? `${t.start}–${t.end}${t.status ? ` · ${t.status}` : ''}` : t.kindLabel)).join(' / ') : 'Bugün planlanmadı'}{p.weeklyTargetMinutes ? ` · haftalık hedef ${dur(p.weeklyTargetMinutes)}` : ''}</span>
+                <span className="dj-small muted">{p.today.length ? p.today.map((t) => (t.kind === 'WORK' ? `${t.start}–${t.end}${t.status ? ` · ${t.status}` : ''}` : t.kindLabel)).join(' / ') : 'Bugün planlanmadı'}{p.weeklyTargetMinutes ? ` · haftalık hedef ${dur(p.weeklyTargetMinutes)}` : ''}</span><br />
+                <span className="dj-small muted">Giriş kartı: {p.card ? `${p.card.stateLabel} · ${p.card.cardNo}` : 'yok'}</span>
               </span>
-              {p.today.some((t) => t.kind !== 'WORK') ? <StatusBadge tone="neutral">İzinli</StatusBadge> : p.today.length ? <StatusBadge tone={p.today.some((t) => t.status === 'İşe başladı' || t.status === 'Çalıştı') ? 'good' : 'warning'}>{p.today.find((t) => t.status)?.status ?? 'Teyit edilmedi'}</StatusBadge> : <StatusBadge tone="neutral">Planlanmadı</StatusBadge>}
+              <span className="dj-row-actions">
+                {p.today.some((t) => t.kind !== 'WORK') ? <StatusBadge tone="neutral">İzinli</StatusBadge> : p.today.length ? <StatusBadge tone={p.today.some((t) => t.status === 'İşe başladı' || t.status === 'Çalıştı') ? 'good' : 'warning'}>{p.today.find((t) => t.status)?.status ?? 'Teyit edilmedi'}</StatusBadge> : <StatusBadge tone="neutral">Planlanmadı</StatusBadge>}
+                {p.card ? <Button size="sm" variant="ghost" onClick={() => lost(p)}>Kartı kayıp bildir</Button> : null}
+              </span>
             </li>
           ))}
         </ul>

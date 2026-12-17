@@ -74,6 +74,7 @@ const NAV: { group: string; collapsible?: boolean; items: NavItem[] }[] = [
       { href: '/personel/kim-nerede', label: 'Kim Nerede' },
       { href: '/personel/puantaj', label: 'Puantaj' },
       { href: '/personel/gorevler', label: 'Görev tanımları' },
+      { href: '/personel/giris-kartlari', label: 'Giriş kartları', adminOnly: true },
     ] },
   ] },
   { group: 'Kontrol', items: [
@@ -216,6 +217,7 @@ export default function CenterLayout({ children }: { children: React.ReactNode }
             </summary>
             <div className="who-menu">
               <ThemeSelect />
+              <Link className="dj-btn" data-size="sm" href="/hesabim" onClick={() => setOpen(false)}>Geçiş anahtarlarım</Link>
               <button className="dj-btn" data-size="sm" onClick={logout}>Çıkış yap</button>
             </div>
           </details>
