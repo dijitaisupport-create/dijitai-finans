@@ -3,7 +3,8 @@ import { FormEvent, useState } from 'react';
 import { api } from '@/lib/api';
 import { useApi, useSubmit } from '@/lib/hooks';
 import { date } from '@/lib/format';
-import { Alert, Button, Field, Loading, ErrorState, SelectOptions, StatusBadge } from '@/components/ui';
+import { Alert, Button, Field, Loading, ErrorState, SelectOptions, StatusBadge, useConfirm } from '@/components/ui';
+import { PERMS, type Perm } from '@/lib/permissions';
 import { useMeta } from '@/components/shell/meta';
 
 interface Card {
@@ -27,7 +28,14 @@ export function WorkCardForm({ id, roles, people, canEdit, onDone }: { id: strin
   if (c.error) return <ErrorState error={c.error} onRetry={c.reload} />;
   if (!c.data) return <Loading />;
   const userList = users.data ? (Array.isArray(users.data) ? users.data : users.data.items) : null;
-  return <Form key={c.data.id} card={c.data} roles={roles} people={people.filter((p) => p.id !== id)} users={userList} canEdit={canEdit} onDone={onDone} branches={meta.branches.filter((b) => b.businessId === c.data!.businessId)} />;
+  const branches = meta.branches.filter((b) => b.businessId === c.data!.businessId);
+  const canCreate = canEdit && meta.role === 'CENTER_ADMIN' && meta.permissions.includes('manage_users');
+  return (
+    <>
+      <Form key={c.data.id} card={c.data} roles={roles} people={people.filter((p) => p.id !== id)} users={userList} canEdit={canEdit} onDone={onDone} branches={branches} />
+      {canCreate ? <AccessSection key={c.data.id} card={c.data} branches={branches} onChanged={async () => { await c.reload(); users.reload(); }} /> : null}
+    </>
+  );
 }
 
 function Form({ card, roles, people, users, canEdit, onDone, branches }: { card: Card; roles: RolesData; people: { id: string; name: string }[]; users: { id: string; name: string; email: string; role: string }[] | null; canEdit: boolean; onDone: () => Promise<void>; branches: { id: string; name: string }[] }) {
@@ -96,7 +104,7 @@ function Form({ card, roles, people, users, canEdit, onDone, branches }: { card:
         <section className="stack" aria-label="Sistem erişimi" style={{ gap: 6 }}>
           <strong>Sistem erişimi</strong>
           {users ? (
-            <Field label="Bağlı kullanıcı hesabı" optional hint="Kart hesap açmaz. Hesap Kullanıcılar ekranında açılır; burada personel kartına bağlanır (Vardiyam ve bildirim için).">{(id) => <select id={id} value={userId} onChange={(e) => setUser(e.target.value)}><SelectOptions items={users.filter((u) => u.role !== 'OWNER').map((u) => ({ id: u.id, name: `${u.name} · ${u.email}` }))} placeholder="Erişimi yok" /></select>}</Field>
+            <Field label="Bağlı kullanıcı hesabı" optional hint={card.access ? "Kartın bağlı olduğu hesap (Vardiyam ve bildirim için)." : "Var olan bir hesabı bu karta bağlar. Yeni hesap için aşağıdaki “Sisteme giriş yetkisi ver” seçeneğini kullanın."}>{(id) => <select id={id} value={userId} onChange={(e) => setUser(e.target.value)}><SelectOptions items={users.filter((u) => u.role !== 'OWNER').map((u) => ({ id: u.id, name: `${u.name} · ${u.email}` }))} placeholder="Erişimi yok" /></select>}</Field>
           ) : <p className="dj-small muted" style={{ margin: 0 }}>{card.access ? `${card.access.name} hesabına bağlı.` : 'Kullanıcı hesabına bağlı değil.'} Bağlantıyı kullanıcı yönetimi izni olan yönetici yapar.</p>}
           {card.access ? <p className="dj-small" style={{ margin: 0 }}><StatusBadge tone={card.access.status === 'ACTIVE' ? 'good' : 'neutral'}>{card.access.status === 'ACTIVE' ? 'Etkin' : 'Kapalı'}</StatusBadge> {ROLE_LABEL[card.access.role] ?? card.access.role}{card.access.permissions.includes('branch_manager') ? ' · Şube yöneticisi' : ''}. Yetkiler Kullanıcılar ekranından değiştirilir.</p> : null}
         </section>
@@ -109,5 +117,100 @@ function Form({ card, roles, people, users, canEdit, onDone, branches }: { card:
         <p className="dj-small muted">Ücret değişiklikleri “Maaş geçmişi”nde, yalnız bordro izniyle görünür.</p>
       </details>
     </form>
+  );
+}
+
+/**
+ * Paket 09.19: personel kartından kullanıcı hesabı (yalnız kullanıcı yönetimi izni olan merkez yöneticisi). Hesap ve kart
+ * bağlantısı sunucuda tek işlemde oluşur; aynı karta ikinci hesap ve aynı e-postayla ikinci hesap açılmaz. Varsayılan
+ * güvenli ilk giriş tek kullanımlık davet bağlantısıdır (72 saat); bağlantı yalnız bir kez gösterilir.
+ */
+function AccessSection({ card, branches, onChanged }: { card: Card; branches: { id: string; name: string }[]; onChanged: () => Promise<void> }) {
+  const meta = useMeta();
+  const [open, setOpen] = useState(false);
+  const [email, setEmail] = useState('');
+  const [role, setRole] = useState<'BRANCH_STAFF' | 'FINANCE_STAFF' | 'CENTER_ADMIN'>(card.branchId ? 'BRANCH_STAFF' : 'FINANCE_STAFF');
+  const [manager, setManager] = useState(false);
+  const [branchId, setBranch] = useState(card.branchId ?? '');
+  const [scopeBranch, setScopeBranch] = useState('');
+  const [perms, setPerms] = useState<Perm[]>(['import']);
+  const [mode, setMode] = useState<'INVITE' | 'PASSWORD'>('INVITE');
+  const [password, setPassword] = useState('');
+  const [link, setLink] = useState<{ url: string; expiresAt: string } | null>(null);
+  const [created, setCreated] = useState<string | null>(null);
+  const [confirmEl, confirm] = useConfirm();
+  const showInvite = (inv: { path: string; expiresAt: string } | null) => setLink(inv ? { url: `${window.location.origin}${inv.path}`, expiresAt: inv.expiresAt } : null);
+  const create = useSubmit(async (e: FormEvent) => {
+    e.preventDefault();
+    const scopes = role === 'BRANCH_STAFF' ? (branchId ? [{ branchId }] : []) : role === 'FINANCE_STAFF' ? [scopeBranch ? { branchId: scopeBranch } : { businessId: card.businessId }] : [];
+    const r = await api<{ email: string; invite: { path: string; expiresAt: string } | null }>(`/personel/${card.id}/kullanici`, {
+      method: 'POST',
+      json: { email: email.trim(), role, ...(role === 'BRANCH_STAFF' ? { branchManager: manager } : {}), permissions: role === 'FINANCE_STAFF' ? perms : [], scopes, mode, ...(mode === 'PASSWORD' ? { password } : {}) },
+    });
+    setCreated(r.email); setPassword(''); showInvite(r.invite);
+    await onChanged();
+  });
+  const reinvite = useSubmit(async () => {
+    if (!(await confirm({ title: 'Yeni davet bağlantısı oluşturulsun mu?', message: 'Önceki bağlantılar geçersiz olur. Kişi yeni bağlantıyla kendi parolasını belirler; mevcut parolası bu bağlantı kullanıldığında değişir.', undo: 'Bağlantı kullanılmazsa hesap değişmez; yeniden bağlantı oluşturabilirsiniz.', confirmLabel: 'Bağlantı oluştur' }))) return;
+    const r = await api<{ invite: { path: string; expiresAt: string } }>(`/personel/${card.id}/davet`, { method: 'POST' });
+    showInvite(r.invite);
+  });
+  const toggle = (p: Perm) => setPerms(perms.includes(p) ? perms.filter((x) => x !== p) : [...perms, p]);
+  const linkBox = link ? (
+    <Alert tone="good" title={created ? `${created} hesabı açıldı` : 'Davet bağlantısı hazır'}>
+      <p style={{ margin: '0 0 6px' }}>Bağlantıyı kişiye kendiniz iletin; yalnız bir kez kullanılabilir ve {new Date(link.expiresAt).toLocaleString('tr-TR', { timeZone: 'Europe/Istanbul', dateStyle: 'short', timeStyle: 'short' })} tarihine kadar geçerlidir. Bu ekrandan çıkınca bağlantı yeniden gösterilmez.</p>
+      <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+        <input aria-label="Davet bağlantısı" readOnly value={link.url} onFocus={(e) => e.target.select()} style={{ flex: '1 1 240px', minWidth: 0 }} />
+        <Button size="sm" type="button" onClick={() => void navigator.clipboard?.writeText(link.url)}>Bağlantıyı kopyala</Button>
+      </div>
+    </Alert>
+  ) : created ? <Alert tone="good" title={`${created} hesabı açıldı`}>Geçici parolayı kişiye güvenli bir yoldan iletin.</Alert> : null;
+  if (card.access) {
+    return (
+      <section className="stack" aria-label="Giriş bağlantısı" style={{ gap: 6 }}>
+        {linkBox}
+        {card.access.status === 'ACTIVE' ? <div><Button size="sm" type="button" busy={reinvite.busy} onClick={() => reinvite.run()}>Yeni davet bağlantısı oluştur</Button></div> : null}
+        {reinvite.error ? <Alert tone="critical" title="Bağlantı oluşturulamadı">{reinvite.error.message}</Alert> : null}
+        {confirmEl}
+      </section>
+    );
+  }
+  if (!card.active) return null;
+  return (
+    <section className="stack" aria-label="Sisteme giriş yetkisi" style={{ gap: 8 }}>
+      <label className="dj-check-inline"><input type="checkbox" checked={open} onChange={(e) => setOpen(e.target.checked)} /> Sisteme giriş yetkisi ver (yeni kullanıcı hesabı)</label>
+      {open ? (
+        <form className="stack" onSubmit={create.run}>
+          <Field label="E-posta" required hint="Giriş adı olur">{(id) => <input id={id} type="email" required autoComplete="off" value={email} onChange={(e) => setEmail(e.target.value)} />}</Field>
+          <div className="dj-form-row">
+            <Field label="Yetki profili" required>{(id) => (
+              <select id={id} value={role} onChange={(e) => setRole(e.target.value as typeof role)}>
+                <option value="BRANCH_STAFF">Şube personeli</option>
+                <option value="FINANCE_STAFF">Finans çalışanı (merkez)</option>
+                <option value="CENTER_ADMIN">Merkez yöneticisi</option>
+              </select>
+            )}</Field>
+            {role === 'BRANCH_STAFF' ? <Field label="Şube kapsamı" required>{(id) => <select id={id} required value={branchId} onChange={(e) => setBranch(e.target.value)}><SelectOptions items={branches} placeholder="Şube seçin" /></select>}</Field> : null}
+            {role === 'FINANCE_STAFF' ? <Field label="Kapsam" required hint="Boşsa kartın işletmesinin tamamı">{(id) => <select id={id} value={scopeBranch} onChange={(e) => setScopeBranch(e.target.value)}><SelectOptions items={branches} placeholder={`${meta.businesses.find((b) => b.id === card.businessId)?.name ?? 'İşletme'} (tümü)`} /></select>}</Field> : null}
+          </div>
+          {role === 'BRANCH_STAFF' ? <label className="dj-check-inline"><input type="checkbox" checked={manager} onChange={(e) => setManager(e.target.checked)} /> Şube yöneticisi (ekip, vardiya ve gün sonu yönetimi; maaş ve merkez onayı yok)</label> : null}
+          {role === 'FINANCE_STAFF' ? (
+            <fieldset className="dj-checks"><legend>İşlem izinleri</legend>
+              {PERMS.map((p) => <label key={p.id} className="dj-check-inline" title={p.hint}><input type="checkbox" checked={perms.includes(p.id)} onChange={() => toggle(p.id)} /> {p.label}</label>)}
+            </fieldset>
+          ) : null}
+          {role === 'CENTER_ADMIN' ? <Alert tone="warning" title="Tam yetki">Merkez yöneticisi tüm işletmeleri ve izinleri görür. Yalnız gerçekten gerekiyorsa seçin.</Alert> : null}
+          <fieldset className="dj-checks"><legend>İlk giriş</legend>
+            <label className="dj-check-inline"><input type="radio" name={`mode-${card.id}`} checked={mode === 'INVITE'} onChange={() => setMode('INVITE')} /> Davet bağlantısı (önerilen; kişi kendi parolasını belirler)</label>
+            <label className="dj-check-inline"><input type="radio" name={`mode-${card.id}`} checked={mode === 'PASSWORD'} onChange={() => setMode('PASSWORD')} /> Geçici parola</label>
+          </fieldset>
+          {mode === 'PASSWORD' ? <Field label="Geçici parola" required hint="En az 10 karakter; kişiye güvenli bir yoldan iletin">{(id) => <input id={id} type="password" autoComplete="new-password" minLength={10} required value={password} onChange={(e) => setPassword(e.target.value)} />}</Field> : null}
+          {create.error ? <Alert tone="critical" title="Hesap açılamadı">{create.error.message}</Alert> : null}
+          <Button type="submit" variant="primary" busy={create.busy} disabled={!email.trim() || (role === 'BRANCH_STAFF' && !branchId) || (mode === 'PASSWORD' && password.length < 10)}>Hesabı oluştur</Button>
+        </form>
+      ) : null}
+      {linkBox}
+      {confirmEl}
+    </section>
   );
 }

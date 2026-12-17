@@ -32,7 +32,8 @@ export const TYPE_LABEL: Record<string, string> = {
   SALE: 'Satış', CREDIT_SALE: 'Vadeli satış', RETURN: 'İade/indirim', EXPENSE: 'Gider', EXPENSE_ACCRUAL: 'Vadeli gider', COST: 'Maliyet', COST_ACCRUAL: 'Vadeli maliyet', PAYMENT: 'Borç ödemesi',
   RENT_ACCRUAL: 'Kira tahakkuku', COLLECTION: 'Tahsilat', TRANSFER: 'Hesaplar arası transfer', INTERCO_TRANSFER: 'İşletmeler arası transfer', OPENING: 'Açılış bakiyesi', OPENING_PAYABLE: 'Açılış borcu', OPENING_RECEIVABLE: 'Açılış alacağı',
   POS_SETTLEMENT: 'POS banka geçişi', CASH_COUNT_DIFF: 'Kasa sayım farkı', REVERSAL: 'Ters kayıt', EMPLOYEE_ADVANCE: 'Personel avansı', ADVANCE_REPAYMENT: 'Avans iadesi', LOAN_DISBURSEMENT: 'Kredi kullanımı', LOAN_PAYMENT: 'Kredi taksiti', OWNER_DRAW: 'Elden nakit çıkışı', OWNER_CONTRIBUTION: 'Elden nakit girişi',
-  PARTNER_CAPITAL: 'Sermaye girişi', PARTNER_DEPOSIT: 'Ortaktan para girişi', PARTNER_WITHDRAWAL: 'Ortağa para çıkışı', PROFIT_DISTRIBUTION: 'Kâr dağıtımı kararı',
+  PARTNER_CAPITAL: 'Sermaye girişi', PARTNER_DEPOSIT: 'Şirkete para yatırma', PARTNER_WITHDRAWAL: 'Şirketten para çekişi', PROFIT_DISTRIBUTION: 'Kâr dağıtımı kararı',
+  PARTNER_DEBT_REPAYMENT: 'Ortağa borç geri ödemesi', PAID_FOR_PARTNER: 'Ortak adına üçüncü kişiye ödeme', PARTNER_PAID_FOR_COMPANY: 'Ortağın şirket adına ödemesi', EXPENSE_REIMBURSEMENT: 'Ortağa masraf iadesi', PARTNER_ADVANCE: 'Ortağa avans', DIVIDEND_PAYMENT: 'Kâr payı ödemesi',
 };
 export const KIND_LABEL: Record<string, string> = {
   CASH: 'Kasa', BANK: 'Banka', POS_PENDING: 'Bekleyen POS', BLOCKED: 'Bloke', RECEIVABLE: 'Alacak', PAYABLE: 'Borç', INTERCO: 'Grup içi cari', LOAN: 'Kredi', ADVANCE: 'Personel avansı',

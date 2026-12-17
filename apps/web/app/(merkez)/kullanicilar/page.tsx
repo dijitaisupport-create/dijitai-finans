@@ -5,21 +5,10 @@ import { useApi, useSubmit, type Me } from '@/lib/hooks';
 import { ROLE_LABEL } from '@/lib/format';
 import { Alert, Button, Card, Dialog, EmptyState, ErrorState, Field, Loading, PageHeader, ProcedureNote, StatusBadge, useConfirm } from '@/components/ui';
 import { bizName, branchName, useMeta } from '@/components/shell/meta';
+import { type Perm, PERMS, PERM_LABEL } from '@/lib/permissions';
 
 type Role = 'CENTER_ADMIN' | 'FINANCE_STAFF' | 'OWNER' | 'BRANCH_STAFF';
-type Perm = 'approve' | 'payroll' | 'import' | 'period_close' | 'manage_users' | 'documents' | 'informal_cash' | 'partners' | 'branch_manager';
 interface User { id: string; name: string; email: string; role: Role; status: 'ACTIVE' | 'DISABLED'; permissions: Perm[]; scopes: { businessId: string | null; branchId: string | null }[] }
-
-const PERMS: { id: Perm; label: string; hint: string }[] = [
-  { id: 'import', label: 'İçe aktarma', hint: 'CSV/Excel ve e-Fatura yükleme, onaylı aktarım' },
-  { id: 'approve', label: 'Onay', hint: 'Grup içi transfer doğrulama, inceleme kapatma' },
-  { id: 'documents', label: 'Belgeler', hint: 'Fatura ve dekont ekleme, görüntüleme, eksik belge listesi' },
-  { id: 'payroll', label: 'Bordro', hint: 'Maaş tutarlarını görme, personel kartı, maaş ödemesi' },
-  { id: 'period_close', label: 'Dönem kapanışı', hint: 'Ayı kilitleme' },
-  { id: 'informal_cash', label: 'Belgesiz kasalar', hint: 'Faturasız nakit kasalarının defteri, hareketleri ve kayıt girişi' },
-  { id: 'partners', label: 'Ortaklar ve sermaye', hint: 'Ortak kartları, sermaye, ortak cari ve kâr dağıtımı' },
-];
-const PERM_LABEL = Object.fromEntries(PERMS.map((p) => [p.id, p.label])) as Record<Perm, string>;
 
 export default function UsersPage() {
   const meta = useMeta();

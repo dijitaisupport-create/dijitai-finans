@@ -146,6 +146,8 @@ export default function PanelPage() {
 
           {scope.branchId ? null : <PlanStatusCard businessId={scope.businessId || undefined} />}
 
+          {meta.permissions.includes('partners') && !scope.branchId && !scope.activityId ? <PartnerFlowCard from={data.period.current.from} to={data.period.current.to} businessId={scope.businessId} /> : null}
+
           <DataHealthCard query={q.replace('/panel?', '/panel/veri-sagligi?')} />
 
           <div className="grid-2">
@@ -342,5 +344,29 @@ function HealthChecks({ checks }: { checks: HealthCheck[] }) {
       {ok.length ? <p className="dj-health-ok"><span aria-hidden>✓ </span>Tamam: {ok.map((c) => c.label).join(', ')}</p> : null}
       {na.length ? <p className="dj-health-ok muted">Uygulanmaz: {na.map((c) => `${c.label} (${c.detail.replace(/\.$/, '')})`).join(', ')}</p> : null}
     </>
+  );
+}
+
+/**
+ * Ortak para hareketleri (Paket 09.17). Hassas finansal veri: yalnız "Ortaklar ve sermaye" izni olan kullanıcıya gösterilir,
+ * sunucu da aynı izni ister. Ortak adı yoktur; yalnız dönem toplamları. Ortak hareketleri faaliyet sonucuna girmez.
+ */
+function PartnerFlowCard({ from, to, businessId }: { from: string; to: string; businessId: string }) {
+  const q = new URLSearchParams({ from, to });
+  if (businessId) q.set('businessId', businessId);
+  const d = useApi<{ partners: number; paidToPartners: string; receivedFromPartners: string; netCashOut: string }>(`/ortaklar/ozet?${q}`);
+  if (d.error?.status === 403) return null;
+  return (
+    <Card title="Ortak para hareketleri" subtitle={`${date(from)}–${date(to)} dönem toplamı. Faaliyet sonucuna girmez, nakdi etkiler.`} actions={<Link href="/ortaklar">Ayrıntı →</Link>}>
+      {d.loading && !d.data ? <Loading /> : d.error ? <ErrorState error={d.error} onRetry={d.reload} /> : d.data ? (
+        d.data.partners === 0 ? <EmptyState title="Ortak kartı yok" reason="Ortaklara ödemeleri izlemek için önce ortak kartı açın." /> : (
+          <div className="dj-plan-grid">
+            <div className="dj-plan-cell"><span className="dj-plan-label">Ortaklara toplam ödeme</span><span className="dj-plan-value"><Money value={d.data.paidToPartners} /></span></div>
+            <div className="dj-plan-cell"><span className="dj-plan-label">Ortaklardan gelen para</span><span className="dj-plan-value"><Money value={d.data.receivedFromPartners} /></span></div>
+            <div className="dj-plan-cell"><span className="dj-plan-label">Net nakit çıkışı</span><span className="dj-plan-value"><Money value={d.data.netCashOut} /></span></div>
+          </div>
+        )
+      ) : null}
+    </Card>
   );
 }

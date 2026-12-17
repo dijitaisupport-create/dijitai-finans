@@ -592,3 +592,6 @@ button.dj-chip:hover, button.dj-chip:focus-visible { border-color: var(--dj-bran
   .dj-branch, .dj-branch-wide { max-width: none; }
   .dj-card { box-shadow: none; border: 0; }
 }
+/* Paket 09.18: vardiya ekranında personel ihtiyacı karşılaması (masaüstü tablonun altında) */
+.dj-sched-cov { display: flex; flex-direction: column; gap: var(--dj-space-3); padding-top: var(--dj-space-3); }
+@media print { .dj-sched-cov { display: none; } }

@@ -8,10 +8,14 @@ import { Alert, Button, Card, Dialog, EmptyState, ErrorState, Field, Loading, Se
 /** Paket 09.10–09.13: Vardiyam, şube yöneticisi özeti, ekip, haftalık vardiya ve gerçekleşen çalışma. Maaş bilgisi yok. */
 
 type Kind = 'WORK' | 'WEEKLY_OFF' | 'ANNUAL_LEAVE' | 'OTHER_LEAVE';
-interface ShiftRow { id: string; employeeId: string; employeeName: string; branchId: string; branchName: string; temporary: boolean; workDate: string; kind: Kind; kindLabel: string; startsAt: string | null; endsAt: string | null; breakMinutes: number; netMinutes: number | null; jobRoleId: string | null; jobRole: string | null; note: string | null; editable: boolean }
+interface ShiftRow { id: string; employeeId: string; employeeName: string; branchId: string; branchName: string; temporary: boolean; workDate: string; kind: Kind; kindLabel: string; startsAt: string | null; endsAt: string | null; breakMinutes: number; breakStart?: string | null; netMinutes: number | null; jobRoleId: string | null; jobRole: string | null; note: string | null; editable: boolean }
 interface Person { id: string; name: string; jobRole: string | null; jobRoleId: string | null; guest: boolean; homeBranch: string | null; targetMinutes: number | null; offDayPrefs: number[]; week: { minutes: number; days: number; leaveDays: number; target: number | null; overTarget: number | null } }
 interface Template { id: string; name: string; kind: Kind; kindLabel: string; startTime: string | null; endTime: string | null; breakMinutes: number; netMinutes: number | null }
-interface Program { branch: { id: string; name: string }; today: string; weekStart: string; dates: string[]; status: 'DRAFT' | 'PUBLISHED'; statusLabel: string; publishedAt: string | null; people: Person[]; shifts: ShiftRow[]; unplanned: string[]; templates: Template[]; jobRoles: { id: string; name: string }[]; branches: { id: string; name: string; own: boolean }[] }
+interface Program { branch: { id: string; name: string }; today: string; weekStart: string; dates: string[]; status: 'DRAFT' | 'PUBLISHED'; statusLabel: string; publishedAt: string | null; people: Person[]; shifts: ShiftRow[]; unplanned: string[]; templates: Template[]; jobRoles: { id: string; name: string }[]; branches: { id: string; name: string; own: boolean }[]; coverage?: Coverage }
+interface CovRange { jobRoleId: string; jobRole: string; start: string; end: string; need: number; planned: number; gap: number; status: 'SHORT' | 'UNPLANNED' | 'OVER' | 'OK'; breakCaused: boolean }
+interface CovDay { date: string; scope: string | null; ranges: CovRange[]; shortages: CovRange[]; overstaffed: CovRange[]; unplanned: CovRange[]; estimatedBreaks: number; missingTotal: number }
+interface Coverage { defined: boolean; days: CovDay[] }
+interface Need { id: string; scope: 'WEEKDAY' | 'WEEKEND' | 'DOW' | 'DATE'; weekday: number | null; date: string | null; label: string | null; jobRoleId: string; jobRole: string; start: string; end: string; count: number }
 interface MySchedule { linked: boolean; today: string; employeeName?: string; shifts: Omit<ShiftRow, 'editable'>[]; unread: number }
 interface Summary { today: string; team: { headcount: number; planned: number; confirmed: number; unconfirmed: number; absent: number; onLeave: number; notPlanned: number }; weeks: { weekStart: string; status: string; label: string; shifts: number }[]; pending: { expenses: number; dayEnds: number; corrections: number }; missingDocs: number; dayEnd: { status: string; label: string } }
 interface DayRecords { date: string; today: string; rows: { shift: ShiftRow & { published: boolean }; record: WorkRec | null }[]; unplanned: { employeeId: string; employeeName: string; record: WorkRec | null }[]; team: { id: string; name: string }[] }
@@ -136,6 +140,7 @@ export function ScheduleView() {
   const [assign, setAssign] = useState<AssignPreset | null>(null);
   const [edit, setEdit] = useState<ShiftRow | null>(null);
   const [msg, setMsg] = useState<{ tone: Tone; title: string; text?: string } | null>(null);
+  const [needsOpen, setNeedsOpen] = useState(false);
   const [confirmEl, confirm] = useConfirm();
   const copy = useSubmit(async () => {
     const x = await api<{ copied: number; skipped: { employeeId: string; date: string; reason: string }[] }>('/sube/program/kopyala', { method: 'POST', json: { weekStart: r.data!.weekStart } });
@@ -173,6 +178,7 @@ export function ScheduleView() {
             <Button size="sm" variant="primary" onClick={() => setAssign({ employeeIds: [], dates: [] })}>Vardiya ata</Button>
             <Button size="sm" busy={copy.busy} onClick={() => copy.run()}>Geçen haftayı kopyala</Button>
             <Button size="sm" busy={publish.busy} disabled={!hasShifts} onClick={doPublish}>{p.status === 'PUBLISHED' ? 'Yeniden yayımla' : 'Programı yayımla'}</Button>
+            <Button size="sm" variant="ghost" onClick={() => setNeedsOpen(true)}>Personel ihtiyacı</Button>
             <Button size="sm" variant="ghost" onClick={() => window.print()} disabled={!hasShifts}>Yazdır / PDF</Button>
           </span>
         </div>
@@ -183,7 +189,7 @@ export function ScheduleView() {
             {/* Masaüstü ve yazdırma: kişiler × günler */}
             <div className="dj-table-wrap dj-sched-grid">
               <table className="dj-table dj-sched-table">
-                <thead><tr><th>Personel</th>{p.dates.map((d, i) => <th key={d} data-today={d === p.today || undefined}>{DAY[i]} {dayMonth(d)}</th>)}<th className="num">Toplam</th></tr></thead>
+                <thead><tr><th>Personel</th>{p.dates.map((d, i) => <th key={d} data-today={d === p.today || undefined}>{DAY[i]} {dayMonth(d)}<CovBadge day={p.coverage?.days.find((c) => c.date === d)} /></th>)}<th className="num">Toplam</th></tr></thead>
                 <tbody>
                   {p.people.map((x) => (
                     <tr key={x.id}>
@@ -202,10 +208,15 @@ export function ScheduleView() {
                   ))}
                 </tbody>
               </table>
+              <div className="dj-sched-cov">
+                <div className="dj-seg-scroll"><Segmented label="Karşılama günü" value={String(curDay)} onChange={(v) => setDay(Number(v))} options={p.dates.map((d, i) => ({ value: String(i), label: `${DAY[i]} ${d.slice(8, 10)}` }))} /></div>
+                <CoverageDetail day={p.coverage?.days[curDay]} defined={!!p.coverage?.defined} onEdit={() => setNeedsOpen(true)} />
+              </div>
             </div>
             {/* Mobil: günler üstte, seçilen günün sabah / ara / akşam, izinli ve planlanmamış personeli */}
             <div className="dj-sched-day dj-noprint">
               <div className="dj-seg-scroll"><Segmented label="Gün" value={String(curDay)} onChange={(v) => setDay(Number(v))} options={p.dates.map((d, i) => ({ value: String(i), label: `${DAY[i]} ${d.slice(8, 10)}` }))} /></div>
+              <CoverageDetail day={p.coverage?.days[curDay]} defined={!!p.coverage?.defined} onEdit={() => setNeedsOpen(true)} />
               {(['Sabah', 'Ara', 'Akşam'] as const).map((g) => {
                 const rows = dayRows(p.dates[curDay]).filter((s) => s.kind === 'WORK' && bucket(s) === g);
                 return (
@@ -239,6 +250,101 @@ export function ScheduleView() {
       <Dialog open={!!edit} onClose={() => setEdit(null)} title={edit ? `${edit.employeeName} · ${DAY_LONG[p.dates.indexOf(edit.workDate)] ?? ''} ${dayMonth(edit.workDate)}` : ''}>
         {edit ? <EditShift s={edit} p={p} onDone={async (t) => { setEdit(null); setMsg({ tone: 'good', title: t }); await r.reload(); }} /> : null}
       </Dialog>
+      <Dialog open={needsOpen} onClose={() => setNeedsOpen(false)} title="Personel ihtiyacı">
+        {needsOpen ? <NeedsEditor onChanged={r.reload} /> : null}
+      </Dialog>
+      {confirmEl}
+    </div>
+  );
+}
+
+const RANGE_TONE: Record<CovRange['status'], Tone> = { SHORT: 'critical', UNPLANNED: 'critical', OVER: 'info', OK: 'good' };
+const RANGE_LABEL: Record<CovRange['status'], string> = { SHORT: 'Eksik', UNPLANNED: 'Kimse planlanmadı', OVER: 'Fazla', OK: 'Karşılandı' };
+
+/** Gün başlığında karşılama özeti: ihtiyaç tanımı yoksa hiçbir şey gösterilmez (rastgele uyarı yok) */
+function CovBadge({ day }: { day?: CovDay }) {
+  if (!day?.scope) return null;
+  const short = day.shortages.length + day.unplanned.length;
+  return <div className="dj-small">{short ? <StatusBadge tone="critical">{day.missingTotal} kişi eksik</StatusBadge> : <StatusBadge tone="good">İhtiyaç karşılandı</StatusBadge>}</div>;
+}
+
+/** Seçilen günün görev × saat karşılaması: eksik, plansız ve fazla aralıklar; mola kaynaklı eksikler ayrıca belirtilir */
+function CoverageDetail({ day, defined, onEdit }: { day?: CovDay; defined: boolean; onEdit: () => void }) {
+  if (!defined) return <section className="dj-sched-group" aria-label="Personel ihtiyacı"><h3>Personel ihtiyacı</h3><p className="dj-small muted" style={{ margin: 0 }}>Bu şube için görev ve saat bazında asgari personel tanımlanmadı; eksik personel uyarısı üretilmez. <button className="dj-linklike" onClick={onEdit}>İhtiyaç tanımla</button></p></section>;
+  if (!day) return null;
+  if (!day.scope) return <section className="dj-sched-group" aria-label="Personel ihtiyacı"><h3>Personel ihtiyacı</h3><p className="dj-small muted" style={{ margin: 0 }}>Bu gün için ihtiyaç tanımı yok.</p></section>;
+  const issues = day.ranges.filter((x) => x.status !== 'OK');
+  return (
+    <section className="dj-sched-group" aria-label="Personel ihtiyacı">
+      <h3>Personel ihtiyacı <span className="muted">({day.missingTotal ? `${day.missingTotal} kişi eksik` : 'karşılandı'})</span></h3>
+      {issues.length ? (
+        <ul className="dj-draft-list">
+          {issues.map((x, i) => (
+            <li key={`${x.jobRoleId}${x.start}${i}`}>
+              <span><strong>{x.jobRole}</strong> · {x.start}–{x.end} · gereken {x.need}, planlanan {x.planned}{x.breakCaused ? <span className="dj-small muted"> · mola nedeniyle</span> : null}</span>
+              <StatusBadge tone={x.breakCaused ? 'warning' : RANGE_TONE[x.status]}>{x.status === 'OVER' ? `${-x.gap} fazla` : x.status === 'SHORT' ? `${x.gap} eksik` : RANGE_LABEL[x.status]}</StatusBadge>
+            </li>
+          ))}
+        </ul>
+      ) : <p className="dj-small muted" style={{ margin: 0 }}>Tüm görev ve saat aralıklarında ihtiyaç karşılandı.</p>}
+      {day.estimatedBreaks ? <p className="dj-small muted" style={{ margin: 0 }}>{day.estimatedBreaks} vardiyada mola saati girilmediği için mola vardiyanın ortasına yerleştirilerek hesaplandı.</p> : null}
+    </section>
+  );
+}
+
+const SCOPE_LABEL: Record<Need['scope'], string> = { WEEKDAY: 'Hafta içi', WEEKEND: 'Hafta sonu', DOW: 'Belirli gün', DATE: 'Özel gün / tarih' };
+function needWhen(n: Need) { return n.scope === 'DOW' ? DAY_LONG[(n.weekday ?? 1) - 1] : n.scope === 'DATE' ? `${date(n.date)}${n.label ? ` · ${n.label}` : ''}` : SCOPE_LABEL[n.scope]; }
+
+/** Şube yöneticisi: görev × saat asgari personel tanımları. Özel tarih > belirli gün > hafta içi/sonu (gün bazında) */
+function NeedsEditor({ onChanged }: { onChanged: () => void }) {
+  const r = useApi<{ items: Need[]; jobRoles: { id: string; name: string }[] }>('/sube/program/ihtiyac');
+  const [scope, setScope] = useState<Need['scope']>('WEEKDAY');
+  const [weekday, setWeekday] = useState('6');
+  const [day, setDay] = useState('');
+  const [label, setLabel] = useState('');
+  const [role, setRole] = useState('');
+  const [start, setStart] = useState('16:00');
+  const [end, setEnd] = useState('00:00');
+  const [count, setCount] = useState('1');
+  const [confirmEl, confirm] = useConfirm();
+  const save = useSubmit(async (e: FormEvent) => {
+    e.preventDefault();
+    await api('/sube/program/ihtiyac', { method: 'POST', json: { scope, weekday: scope === 'DOW' ? Number(weekday) : null, date: scope === 'DATE' ? day : null, label: scope === 'DATE' && label.trim() ? label.trim() : null, jobRoleId: role, start, end, count: Number(count) } });
+    await r.reload(); onChanged();
+  });
+  const del = useSubmit(async (n: Need) => {
+    if (!(await confirm({ title: 'İhtiyaç kaldırılsın mı?', message: `${needWhen(n)} ${n.start}–${n.end} ${n.jobRole} (${n.count} kişi) kaldırılır.`, undo: 'Gerekirse yeniden tanımlayabilirsiniz.', confirmLabel: 'İhtiyacı kaldır' }))) return;
+    await api(`/sube/program/ihtiyac/${n.id}`, { method: 'DELETE' });
+    await r.reload(); onChanged();
+  });
+  if (r.error && !r.data) return <ErrorState error={r.error} onRetry={r.reload} />;
+  if (!r.data) return <Loading />;
+  return (
+    <div className="stack">
+      <p className="dj-small muted" style={{ margin: 0 }}>Belirli saat aralığında her görevde en az kaç kişi çalışması gerektiğini girin. Mola saatleri çalışmıyor sayılır; bir kişi aynı anda tek görevi karşılar. Özel tarih tanımı, o gün için diğer tanımların yerine geçer.</p>
+      {r.data.items.length ? (
+        <div className="dj-table-wrap"><table className="dj-table"><thead><tr><th>Ne zaman</th><th>Saat</th><th>Görev</th><th className="num">Kişi</th><th></th></tr></thead>
+          <tbody>{r.data.items.map((n) => <tr key={n.id}><td>{needWhen(n)}</td><td>{n.start}–{n.end === '00:00' ? '24:00' : n.end}</td><td>{n.jobRole}</td><td className="num">{n.count}</td><td><Button size="sm" variant="ghost" busy={del.busy} onClick={() => del.run(n)}>Kaldır</Button></td></tr>)}</tbody></table></div>
+      ) : <EmptyState title="İhtiyaç tanımı yok" reason="Tanım girilene kadar vardiya ekranında eksik personel uyarısı gösterilmez." />}
+      <form className="stack" onSubmit={save.run}>
+        <h3 style={{ margin: 0, fontSize: 'var(--dj-text-md)' }}>Yeni ihtiyaç</h3>
+        <Field label="Ne zaman">{(id) => <select id={id} value={scope} onChange={(e) => setScope(e.target.value as Need['scope'])}>{(Object.keys(SCOPE_LABEL) as Need['scope'][]).map((k) => <option key={k} value={k}>{SCOPE_LABEL[k]}</option>)}</select>}</Field>
+        {scope === 'DOW' ? <Field label="Gün">{(id) => <select id={id} value={weekday} onChange={(e) => setWeekday(e.target.value)}>{DAY_LONG.map((d, i) => <option key={d} value={String(i + 1)}>{d}</option>)}</select>}</Field> : null}
+        {scope === 'DATE' ? (
+          <div className="dj-form-row">
+            <Field label="Tarih" required>{(id) => <input id={id} type="date" required value={day} onChange={(e) => setDay(e.target.value)} />}</Field>
+            <Field label="Açıklama" optional hint="Örn. Yılbaşı">{(id) => <input id={id} maxLength={60} value={label} onChange={(e) => setLabel(e.target.value)} />}</Field>
+          </div>
+        ) : null}
+        <Field label="Görev" required>{(id) => <select id={id} required value={role} onChange={(e) => setRole(e.target.value)}><SelectOptions items={r.data!.jobRoles} placeholder="Görev seçin" /></select>}</Field>
+        <div className="dj-form-row">
+          <Field label="Başlangıç" required>{(id) => <input id={id} type="time" step={900} required value={start} onChange={(e) => setStart(e.target.value)} />}</Field>
+          <Field label="Bitiş" required hint="00.00 gece yarısı demektir">{(id) => <input id={id} type="time" step={900} required value={end} onChange={(e) => setEnd(e.target.value)} />}</Field>
+          <Field label="Kişi sayısı" required>{(id) => <input id={id} inputMode="numeric" required value={count} onChange={(e) => setCount(e.target.value.replace(/\D/g, '').slice(0, 2))} />}</Field>
+        </div>
+        {save.error || del.error ? <Alert tone="critical" title="Kaydedilemedi">{(save.error ?? del.error)!.message}</Alert> : null}
+        <Button type="submit" variant="primary" busy={save.busy} disabled={!role || !count || (scope === 'DATE' && !day)}>İhtiyacı kaydet</Button>
+      </form>
       {confirmEl}
     </div>
   );
@@ -259,6 +365,7 @@ function AssignForm({ p, preset, onDone }: { p: Program; preset: AssignPreset; o
   const [start, setStart] = useState('09:00');
   const [end, setEnd] = useState('17:00');
   const [brk, setBrk] = useState('');
+  const [brkAt, setBrkAt] = useState('');
   const [role, setRole] = useState('');
   const [where, setWhere] = useState('');
   const [split, setSplit] = useState(false);
@@ -273,6 +380,7 @@ function AssignForm({ p, preset, onDone }: { p: Program; preset: AssignPreset; o
     dates: [...days].sort(),
     ...(tpl === 'custom' ? { start, end } : { templateId: tpl }),
     ...(isWork && brk !== '' ? { breakMinutes: Number(brk) } : {}),
+    ...(isWork && brkAt ? { breakStart: brkAt } : {}),
     ...(isWork && role ? { jobRoleId: role } : {}),
     ...(isWork && where ? { workBranchId: where } : {}),
     ...(isWork && split ? { addSegment: true } : {}),
@@ -320,6 +428,7 @@ function AssignForm({ p, preset, onDone }: { p: Program; preset: AssignPreset; o
           <summary>Mola, görev, şube ve bölünmüş vardiya</summary>
           <div className="stack">
             <Field label="Mola (dakika)" optional hint={t ? `Şablonda ${t.breakMinutes} dk` : undefined}>{(id) => <input id={id} inputMode="numeric" value={brk} onChange={(e) => setBrk(e.target.value.replace(/\D/g, '').slice(0, 3))} placeholder={t ? String(t.breakMinutes) : '0'} />}</Field>
+            <Field label="Mola başlangıcı" optional hint="Boşsa personel ihtiyacı hesabında mola vardiyanın ortasında sayılır">{(id) => <input id={id} type="time" step={900} value={brkAt} onChange={(e) => setBrkAt(e.target.value)} />}</Field>
             <Field label="Vardiya görevi" optional hint="Personelin kartındaki görevden farklıysa">{(id) => <select id={id} value={role} onChange={(e) => setRole(e.target.value)}><SelectOptions items={p.jobRoles} placeholder="Kartındaki görev" /></select>}</Field>
             <Field label="Çalışacağı şube" optional hint="Başka şube seçilirse geçici görevlendirme olur; işveren değişmez">{(id) => <select id={id} value={where} onChange={(e) => setWhere(e.target.value)}><SelectOptions items={p.branches.filter((b) => !b.own)} placeholder={`${p.branch.name} (kendi şubesi)`} /></select>}</Field>
             <label className="dj-check-inline"><input type="checkbox" checked={split} onChange={(e) => setSplit(e.target.checked)} /> Bölünmüş vardiya: o günkü vardiyaya ikinci parça olarak ekle</label>
@@ -338,12 +447,13 @@ function EditShift({ s, p, onDone }: { s: ShiftRow; p: Program; onDone: (title: 
   const [start, setStart] = useState(hm(s.startsAt));
   const [end, setEnd] = useState(hm(s.endsAt));
   const [brk, setBrk] = useState(String(s.breakMinutes));
+  const [brkAt, setBrkAt] = useState(s.breakStart ?? '');
   const [role, setRole] = useState(s.jobRoleId ?? '');
   const [note, setNote] = useState(s.note ?? '');
   const [confirmEl, confirm] = useConfirm();
   const save = useSubmit(async (e: FormEvent) => {
     e.preventDefault();
-    await api(`/sube/program/satir/${s.id}`, { method: 'PUT', json: s.kind === 'WORK' ? { start, end, breakMinutes: Number(brk || 0), jobRoleId: role || null, note: note.trim() || null } : { note: note.trim() || null } });
+    await api(`/sube/program/satir/${s.id}`, { method: 'PUT', json: s.kind === 'WORK' ? { start, end, breakMinutes: Number(brk || 0), breakStart: brkAt || null, jobRoleId: role || null, note: note.trim() || null } : { note: note.trim() || null } });
     await onDone('Vardiya değiştirildi');
   });
   const del = useSubmit(async () => {
@@ -360,7 +470,10 @@ function EditShift({ s, p, onDone }: { s: ShiftRow; p: Program; onDone: (title: 
             <Field label="Başlangıç" required>{(id) => <input id={id} type="time" value={start} onChange={(e) => setStart(e.target.value)} required />}</Field>
             <Field label="Bitiş" required>{(id) => <input id={id} type="time" value={end} onChange={(e) => setEnd(e.target.value)} required />}</Field>
           </div>
-          <Field label="Mola (dakika)">{(id) => <input id={id} inputMode="numeric" value={brk} onChange={(e) => setBrk(e.target.value.replace(/\D/g, '').slice(0, 3))} />}</Field>
+          <div className="dj-form-row">
+            <Field label="Mola (dakika)">{(id) => <input id={id} inputMode="numeric" value={brk} onChange={(e) => setBrk(e.target.value.replace(/\D/g, '').slice(0, 3))} />}</Field>
+            <Field label="Mola başlangıcı" optional>{(id) => <input id={id} type="time" step={900} value={brkAt} onChange={(e) => setBrkAt(e.target.value)} />}</Field>
+          </div>
           <Field label="Vardiya görevi" optional>{(id) => <select id={id} value={role} onChange={(e) => setRole(e.target.value)}><SelectOptions items={p.jobRoles} placeholder="Kartındaki görev" /></select>}</Field>
         </>
       ) : <p style={{ margin: 0 }}><StatusBadge tone="neutral">{s.kindLabel}</StatusBadge> İzni çalışmaya çevirmek için satırı kaldırıp vardiya atayın.</p>}

@@ -7,9 +7,10 @@ import { date, monthName, TYPE_LABEL } from '@/lib/format';
 import { Alert, Button, Card, Dialog, EmptyState, ErrorState, Field, Loading, Money, MoneyInput, normalizeAmount, PageHeader, SearchSelect, Segmented, SelectOptions, StatusBadge, useConfirm } from '@/components/ui';
 import { bizName, useMeta } from '@/components/shell/meta';
 import { Aging, AgingBar, AgingTable, CP_KIND_LABEL } from '@/components/aging';
+import { CounterpartyPeriods, CounterpartyTransactions } from './islemler';
 
 interface Detail {
-  id: string; name: string; kind: 'CUSTOMER' | 'SUPPLIER' | 'BOTH'; taxId: string | null; note: string | null; active: boolean; asOf: string;
+  id: string; name: string; kind: 'CUSTOMER' | 'SUPPLIER' | 'BOTH'; partyClass: PartyClass; partyClassLabel: string; taxId: string | null; note: string | null; active: boolean; asOf: string;
   receivable: Aging; payable: Aging;
   statement: { journalId: string; date: string; dueDate: string | null; type: string; memo: string | null; documentNo: string | null; waybillNo: string | null; side: 'RECEIVABLE' | 'PAYABLE'; businessId: string; increase: string | null; decrease: string | null; balance: string; reversed: boolean; isReversal: boolean }[];
   months: { current: string; previous: string };
@@ -23,9 +24,10 @@ interface Detail {
   waybills: { waybillNo: string; date: string; businessId: string; invoiceNo: string | null; source: 'E_INVOICE' | 'MANUAL'; ref: string }[];
   documents: { id: string; kind: string; fileName: string; size: number; createdAt: string; journalId: string | null; eInvoiceId: string | null; businessId: string }[] | null;
 }
-type Section = 'genel' | 'ekstre' | 'urunler' | 'faturalar' | 'irsaliyeler' | 'odemeler' | 'fiyat' | 'belgeler';
+type PartyClass = 'TRADE' | 'BANK' | 'PUBLIC' | 'OTHER';
+type Section = 'genel' | 'islemler' | 'donemler' | 'ekstre' | 'urunler' | 'faturalar' | 'irsaliyeler' | 'odemeler' | 'fiyat' | 'belgeler';
 const SECTIONS: { value: Section; label: string }[] = [
-  { value: 'genel', label: 'Genel bakış' }, { value: 'ekstre', label: 'Ekstre' }, { value: 'urunler', label: 'Alınan ürünler' }, { value: 'faturalar', label: 'Faturalar' },
+  { value: 'genel', label: 'Genel bakış' }, { value: 'islemler', label: 'İşlemler ve ödeme durumu' }, { value: 'donemler', label: 'Aylık ve yıllık' }, { value: 'ekstre', label: 'Ekstre' }, { value: 'urunler', label: 'Alınan ürünler' }, { value: 'faturalar', label: 'Faturalar' },
   { value: 'irsaliyeler', label: 'İrsaliyeler' }, { value: 'odemeler', label: 'Ödemeler' }, { value: 'fiyat', label: 'Fiyat geçmişi' }, { value: 'belgeler', label: 'Belgeler' },
 ];
 interface Flow { increase: string; decrease: string; net: string }
@@ -38,10 +40,10 @@ export default function CounterpartyDetail({ params }: { params: Promise<{ id: s
   const [section, setSection] = useState<Section>('genel');
   const [paying, setPaying] = useState(false);
   const d = useApi<Detail>(`/cariler/${id}${businessId ? `?businessId=${businessId}` : ''}`);
-  const [edit, setEdit] = useState<{ name: string; kind: Detail['kind']; taxId: string; note: string } | null>(null);
+  const [edit, setEdit] = useState<{ name: string; kind: Detail['kind']; partyClass: PartyClass; taxId: string; note: string } | null>(null);
   const [confirmEl, confirm] = useConfirm();
   const save = useSubmit(async () => {
-    await api(`/cariler/${id}`, { method: 'PUT', json: { name: edit!.name, kind: edit!.kind, taxId: edit!.taxId || null, note: edit!.note || null } });
+    await api(`/cariler/${id}`, { method: 'PUT', json: { name: edit!.name, kind: edit!.kind, partyClass: edit!.partyClass, taxId: edit!.taxId || null, note: edit!.note || null } });
     setEdit(null);
     await d.reload();
   });
@@ -58,7 +60,7 @@ export default function CounterpartyDetail({ params }: { params: Promise<{ id: s
     <>
       <PageHeader
         title={c.name}
-        description={<>{CP_KIND_LABEL[c.kind]}{c.taxId ? ` · Vergi no ${c.taxId}` : ''} · {date(c.asOf)} itibarıyla {!c.active ? <StatusBadge tone="neutral">Pasif</StatusBadge> : null}</>}
+        description={<>{CP_KIND_LABEL[c.kind]}{c.partyClass !== 'TRADE' ? ` · ${c.partyClassLabel}` : ''}{c.taxId ? ` · Vergi no ${c.taxId}` : ''} · {date(c.asOf)} itibarıyla {!c.active ? <StatusBadge tone="neutral">Pasif</StatusBadge> : null}</>}
         actions={<div className="row" style={{ flexWrap: 'wrap' }}><Link className="dj-btn" href="/cariler">← Cariler</Link>{c.kind !== 'CUSTOMER' ? <Link className="dj-btn" href={`/hareketler/yeni?type=EXPENSE_ACCRUED&counterpartyId=${c.id}`}>Fatura / alım gir</Link> : null}<Button variant="primary" onClick={() => setPaying(true)}>{c.kind === 'CUSTOMER' ? 'Tahsilat kaydet' : 'Ödeme kaydet'}</Button></div>}
       />
       <div className="stack">
@@ -121,6 +123,7 @@ export default function CounterpartyDetail({ params }: { params: Promise<{ id: s
             <form className="dj-form" onSubmit={(e: FormEvent) => { e.preventDefault(); void save.run(); }}>
               <Field label="Cari adı / unvanı">{(fid) => <input id={fid} value={edit.name} onChange={(e) => setEdit({ ...edit, name: e.target.value })} required minLength={2} maxLength={120} />}</Field>
               <Field label="Türü">{(fid) => <select id={fid} value={edit.kind} onChange={(e) => setEdit({ ...edit, kind: e.target.value as Detail['kind'] })}><option value="CUSTOMER">Müşteri (alacak)</option><option value="SUPPLIER">Tedarikçi (borç)</option><option value="BOTH">Müşteri ve tedarikçi</option></select>}</Field>
+              <Field label="Kurum türü" hint="Personel, ortak ve grup şirketleri için cari açılmaz; kendi kartlarından izlenir">{(fid) => <select id={fid} value={edit.partyClass} onChange={(e) => setEdit({ ...edit, partyClass: e.target.value as PartyClass })}><option value="TRADE">Ticari (tedarikçi / müşteri)</option><option value="BANK">Banka</option><option value="PUBLIC">Kamu kurumu</option><option value="OTHER">Diğer kişi / kurum</option></select>}</Field>
               <Field label="Vergi numarası" optional hint="10 hane, yalnız belgeden">{(fid) => <input id={fid} value={edit.taxId} onChange={(e) => setEdit({ ...edit, taxId: e.target.value.replace(/\D/g, '').slice(0, 10) })} inputMode="numeric" />}</Field>
               <Field label="Not" optional>{(fid) => <input id={fid} value={edit.note} onChange={(e) => setEdit({ ...edit, note: e.target.value })} maxLength={300} />}</Field>
               {save.error ? <div style={{ gridColumn: '1 / -1' }}><Alert tone="critical" title="Kaydedilemedi">{save.error.message}</Alert></div> : null}
@@ -129,7 +132,7 @@ export default function CounterpartyDetail({ params }: { params: Promise<{ id: s
           ) : (
             <div className="row" style={{ flexWrap: 'wrap', gap: 8 }}>
               <span>{c.note ?? <span className="muted">Not yok</span>}</span>
-              <Button onClick={() => setEdit({ name: c.name, kind: c.kind, taxId: c.taxId ?? '', note: c.note ?? '' })}>Cariyi düzenle</Button>
+              <Button onClick={() => setEdit({ name: c.name, kind: c.kind, partyClass: c.partyClass ?? 'TRADE', taxId: c.taxId ?? '', note: c.note ?? '' })}>Cariyi düzenle</Button>
               {c.active ? (
                 <Button variant="ghost" busy={toggle.busy} onClick={async () => {
                   if (await confirm({ title: 'Cariyi pasife al', confirmLabel: 'Cariyi pasife al', message: <p style={{ margin: 0 }}><strong>{c.name}</strong> yeni kayıtlarda seçilemeyecek. Mevcut hareketler ve bakiye değişmez.</p>, undo: 'Aynı ekrandan “Cariyi yeniden etkinleştir” ile geri alabilirsiniz.' })) void toggle.run(false);
@@ -141,6 +144,8 @@ export default function CounterpartyDetail({ params }: { params: Promise<{ id: s
         </Card>
           </>
         ) : null}
+        {section === 'islemler' ? <CounterpartyTransactions id={c.id} businessId={businessId} kind={c.kind} /> : null}
+        {section === 'donemler' ? <CounterpartyPeriods id={c.id} businessId={businessId} kind={c.kind} /> : null}
         {section === 'ekstre' ? (
           <>
         <Card title="Cari ekstresi" subtitle="Ödemeler en eski açık kaleme mahsup edilir (FIFO). Yaşlandırma vade tarihine, vade yoksa kayıt tarihine göredir.">
