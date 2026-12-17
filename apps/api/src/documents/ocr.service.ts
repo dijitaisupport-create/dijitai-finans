@@ -1,3 +1,4 @@
+import { checkDayEndSources } from '../branchops/day-end.service';
 import { Inject, Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import * as core from '@dijitai-finans/core';
 import { PrismaService } from '../common/prisma.service';
@@ -169,7 +170,13 @@ export class OcrService implements OnModuleInit, OnModuleDestroy {
           const simType = doc.docTypeSource === 'USER' ? doc.docType : c.type;
           // Paket 08: Z/POS raporu alanları (tarih, saat, terminal son 4, rapor no, brüt, iade, net, adet) ve belge yönlendirme.
           // Yalnız öneri: girilen tutar değişmez, terminal cihaza atanmaz.
-          const zpos = simType === 'Z_RAPORU' || simType === 'POS_SLIP' || doc.posTerminalId ? core.extractZPos(text, (simType as core.DocType | null) ?? null) : undefined;
+          const zread = simType === 'Z_RAPORU' || simType === 'POS_SLIP' || doc.posTerminalId ? core.extractZPos(text, (simType as core.DocType | null) ?? null) : undefined;
+          // Paket 09.6: POS raporu şubenin kayıtlı cihazlarıyla eşleştirilir (yalnız öneri; cihaz kendiliğinden atanmaz)
+          let zpos: (core.ZPosRead & { device?: ReturnType<typeof core.matchDevice> }) | undefined = zread;
+          if (zread && zread.kind !== 'Z' && simType !== 'Z_RAPORU' && doc.branchId) {
+            const ts = await tx.posTerminal.findMany({ where: { branchId: doc.branchId }, select: { id: true, terminalNo: true, bankName: true } });
+            zpos = { ...zread, device: core.matchDevice(zread, ts.map((t) => ({ id: t.id, last4: t.terminalNo ? t.terminalNo.slice(-4) : null, bank: t.bankName }))) };
+          }
           const route = core.routeDocument((simType as core.DocType | null) ?? null, simType === 'FIS' || simType === 'FATURA' ? core.extractReceipt(text) : null, text);
           // Paket 09.3: alan bazında doğrulama (biçim, çapraz kontrol, işlem günü, motor satır güveni). Yalnız uyarı üretir.
           const today = istanbulDate(doc.createdAt);
@@ -196,6 +203,8 @@ export class OcrService implements OnModuleInit, OnModuleDestroy {
           await tx.document.update({ where: { id: doc.id }, data: { extracted: asJson(extracted), duplicateOfId: similar?.id ?? null } });
           // Belgeden masraf taslağı varsa okunan alanlar ve öneriler taslağa yazılır (yalnız öneri; gönderim personelde, onay merkezde)
           await fillDraftFromText(tx, doc.id, text, validation);
+          // Paket 09.6: vardiyanın gün sonu gönderildiyse girilen tutarlar okunan raporla karşılaştırılır (fark → merkez incelemesi)
+          if (zpos && doc.shiftId) await checkDayEndSources(tx, doc.shiftId);
           // Aynı fatura hem e-Fatura (XML) hem fotoğraf/PDF olarak geldiyse: inceleme kuyruğunda işaretlenir (kayıt birleştirilmez)
           if (structured && !structured.linked) {
             await tx.reviewItem.create({ data: { tenantId, businessId: doc.businessId, branchId: doc.branchId, kind: 'DUPLICATE_DOCUMENT', title: `Bu fatura e-Fatura olarak da aktarılmış: ${structured.number}`, amount: structured.payable, refType: 'document', refId: doc.id } });

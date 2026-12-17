@@ -8,8 +8,9 @@ import { Alert, Button, Field, Loading, Money, MoneyInput, normalizeAmount, Stat
 import { DocPicker } from '@/components/doc-picker';
 
 interface Terminal { id: string; name: string; bank: string | null; last4: string | null }
-interface Doc { id: string; docType: string | null; posTerminalId: string | null; fileName: string; mealCard: boolean; suggestion: null | { kind: string; fields: Record<string, string | number | null> } }
-interface Form { businessDate: string; canSubmit: boolean; hasOwnShift?: boolean; alreadyReported: null | { id: string; status: string; statusLabel: string }; terminals: Terminal[]; channels: { value: Channel; label: string }[]; documents: Doc[] }
+type Fields = Record<string, string | number | null | { rate: number; tax: string }[]>;
+interface Doc { id: string; docType: string | null; posTerminalId: string | null; fileName: string; mealCard: boolean; reading?: 'PENDING' | 'DONE' | 'FAILED' | 'NONE'; suggestion: null | { kind: string; fields: Fields; issues?: string[]; device?: { status: string; terminalId: string | null; reason: string } | null } }
+interface Form { ocrOn?: boolean; businessDate: string; canSubmit: boolean; hasOwnShift?: boolean; alreadyReported: null | { id: string; status: string; statusLabel: string }; terminals: Terminal[]; channels: { value: Channel; label: string }[]; documents: Doc[] }
 type Channel = 'MEAL_CARD' | 'TRANSFER' | 'CREDIT' | 'ONLINE';
 interface PosRow { key: string; terminalId: string; closeRef: string; amount: string; noActivity: boolean }
 interface Existing { id: string; date: string; correctionReason: string | null; version: number; cashSales: string | null; pos: { terminalId: string; closeRef: string; amount: string | null; noActivity: boolean }[]; other: { channel: Channel; amount: string; includedInPos?: boolean }[]; returnsTotal: string | null; compsTotal: string | null; discountsTotal: string | null; missingDocs: { key: string; label: string; reason: string; followUp: string }[]; note: string | null; terminals: Terminal[]; documents: Doc[] }
@@ -53,10 +54,10 @@ export function DayEndWizard({ onDone, correctionId }: { onDone: Done; correctio
       ? <AfterReportClose status={form.data.alreadyReported.statusLabel} hasShift={form.data.hasOwnShift} onDone={onDone} />
       : <Alert tone="warning" title="Gün sonu için açık vardiyanız olmalı">Vardiyayı açan kişi gün sonunu gönderir.</Alert>;
   }
-  return <Wizard key={correctionId ?? 'new'} onDone={onDone} correction={ex.data ?? null} form={form.data ?? null} reloadDocs={async () => { await (correctionId ? ex.reload() : form.reload()); }} docs={(ex.data ?? form.data)!.documents} />;
+  return <Wizard key={correctionId ?? 'new'} onDone={onDone} correction={ex.data ?? null} form={form.data ?? null} reloadDocs={async () => { await (correctionId ? ex.reload() : form.reload()); }} docs={(ex.data ?? form.data)!.documents} ocrOn={!!form.data?.ocrOn} />;
 }
 
-function Wizard({ onDone, correction, form, docs, reloadDocs }: { onDone: Done; correction: Existing | null; form: Form | null; docs: Doc[]; reloadDocs: () => Promise<void> }) {
+function Wizard({ onDone, correction, form, docs, reloadDocs, ocrOn }: { onDone: Done; correction: Existing | null; form: Form | null; docs: Doc[]; reloadDocs: () => Promise<void>; ocrOn: boolean }) {
   const terminals = (correction ?? form)!.terminals;
   const businessDate = correction?.date ?? form!.businessDate;
   const steps = correction ? STEPS_FIX : STEPS;
@@ -91,6 +92,17 @@ function Wizard({ onDone, correction, form, docs, reloadDocs }: { onDone: Done; 
     } catch { /* depolama kapalıysa yalnız sürdürme çalışmaz */ }
   }, [sk, key, step, cash, rows, other, onlineInPos, tracked, reasons, note]);
   const clearSaved = () => { try { window.localStorage.removeItem(sk); } catch { /* yok */ } };
+  // Paket 09.6: rapor okunurken öneri gelene kadar kısa aralıklarla yenile (en çok ~2 dakika)
+  const reading = docs.some((d) => d.reading === 'PENDING');
+  useEffect(() => {
+    if (!reading) return;
+    let n = 0;
+    const h = window.setInterval(() => { if (++n > 40) window.clearInterval(h); else void reloadDocs(); }, 3000);
+    return () => window.clearInterval(h);
+  }, [reading, reloadDocs]);
+  /** Okunan cihaz raporlarını satırlara uygular: her rapor bir kapanış (rapor no + net tutar). Kullanıcı onayıyla; kendiliğinden yazılmaz. */
+  const applyPosReads = (terminalId: string, reads: { reportNo: string; net: string }[]) =>
+    setRows((x) => [...x.filter((y) => y.terminalId !== terminalId), ...reads.map((r) => ({ key: newKey(), terminalId, closeRef: reads.length > 1 ? r.reportNo : '', amount: fmtTr(r.net), noActivity: false }))]);
   const [fixReason, setFixReason] = useState('');
   const [upErr, setUpErr] = useState<string | null>(null);
 
@@ -188,6 +200,18 @@ function Wizard({ onDone, correction, form, docs, reloadDocs }: { onDone: Done; 
       {name === 'Satışlar' ? (
         <>
           <Field label="Nakit satış" hint="Bugün müşterilerden nakit aldığınız satış tutarı. Kasadaki parayı değil, nakit satışı yazın. Nakit satış yoksa 0.">{(id) => <MoneyInput id={id} value={cash} onChange={setCash} required />}</Field>
+          {ocrOn ? (
+            <ReadHint
+              docs={docs.filter((d) => d.docType === 'Z_RAPORU')}
+              pick={(s) => (typeof s.fields.cash === 'string' ? s.fields.cash : null)}
+              what="Z raporundaki nakit satış"
+              current={cash}
+              busy={upload.busy}
+              onPick={(f) => void upload.run(f, { z: true })}
+              onUse={(v) => setCash(fmtTr(v[0].net))}
+              addLabel="Z raporunu çek, nakit satış önerilsin"
+            />
+          ) : null}
           {terminals.length ? (
             <fieldset className="dj-pos-set">
               <legend>POS cihazları <span className="muted dj-small">(cihaz raporundaki net tutar)</span></legend>
@@ -204,6 +228,19 @@ function Wizard({ onDone, correction, form, docs, reloadDocs }: { onDone: Done; 
                         {rs.length > 1 ? <button type="button" className="dj-linklike" onClick={() => setRows((x) => x.filter((y) => y.key !== r.key))}>Kaldır</button> : null}
                       </div>
                     ))}
+                    {ocrOn && !none ? (
+                      <ReadHint
+                        docs={docs.filter((d) => d.posTerminalId === t.id)}
+                        pick={(s) => (typeof s.fields.net === 'string' ? s.fields.net : null)}
+                        what={`${t.name} raporundaki net tutar`}
+                        current={rs.map((r) => r.amount).join('+')}
+                        busy={upload.busy}
+                        onPick={(f) => void upload.run(f, { terminalId: t.id })}
+                        onUse={(v) => applyPosReads(t.id, v)}
+                        addLabel="Kapanış raporunu çek, tutar önerilsin"
+                        otherDevice={(d) => d.suggestion?.device?.terminalId && d.suggestion.device.terminalId !== t.id ? terminals.find((x) => x.id === d.suggestion!.device!.terminalId)?.name ?? 'başka bir cihaz' : null}
+                      />
+                    ) : null}
                     <div className="dj-pos-opts">
                       <label className="dj-check"><input type="checkbox" checked={none} onChange={(e) => setRows((x) => [...x.filter((y) => y.terminalId !== t.id), { key: newKey(), terminalId: t.id, closeRef: '', amount: '', noActivity: e.target.checked }])} /> Bugün işlem yok</label>
                       {!none ? <button type="button" className="dj-linklike" onClick={() => setRows((x) => [...x, { key: newKey(), terminalId: t.id, closeRef: '', amount: '', noActivity: false }])}>+ İkinci kapanış</button> : null}
@@ -250,6 +287,7 @@ function Wizard({ onDone, correction, form, docs, reloadDocs }: { onDone: Done; 
                   {sugNet !== null && sugNet !== undefined ? (
                     <p className="dj-small" style={{ margin: 0 }}>Belgeden okunan net tutar: <Money value={String(sugNet)} /> <span className="muted">(öneri; girdiğiniz <Money value={String(entered)} /> değişmez{Number(sugNet) !== entered ? ' — farklıysa satış adımında düzeltin' : ''})</span></p>
                   ) : n.present ? <p className="muted dj-small" style={{ margin: 0 }}>Otomatik okuma yapılmadı; tutarları siz girdiniz.</p> : null}
+                  {sug?.issues?.length ? <p className="dj-small dj-text-warning" style={{ margin: 0 }}>⚠ {sug.issues.join('. ')}.</p> : null}
                   {sug && n.terminalId && sug.fields.terminal && terminals.find((t) => t.id === n.terminalId)?.last4 && String(sug.fields.terminal) !== terminals.find((t) => t.id === n.terminalId)?.last4 ? (
                     <Alert tone="warning" title="Rapordaki terminal bu cihaz değil gibi">Rapordaki terminal …{String(sug.fields.terminal)}, seçilen cihaz …{terminals.find((t) => t.id === n.terminalId)?.last4}. Doğru cihazın raporunu eklediğinizi kontrol edin; cihaz kendiliğinden değiştirilmez.</Alert>
                   ) : null}
@@ -310,6 +348,38 @@ function Wizard({ onDone, correction, form, docs, reloadDocs }: { onDone: Done; 
         </div>
       </div>
     </form>
+  );
+}
+
+/**
+ * Paket 09.6: rapor fotoğrafından okunan tutar önerisi. Okunan değer girilen tutarın üzerine kendiliğinden yazılmaz;
+ * "Okunanı kullan" ile uygulanır. Aynı cihazın birden fazla kapanış raporu ayrı satır olur (rapor no ile).
+ */
+function ReadHint({ docs, pick, what, current, busy, onPick, onUse, addLabel, otherDevice }: {
+  docs: Doc[];
+  pick: (s: NonNullable<Doc['suggestion']>) => string | null;
+  what: string;
+  current: string;
+  busy: boolean;
+  onPick: (f: File) => void;
+  onUse: (v: { reportNo: string; net: string }[]) => void;
+  addLabel: string;
+  otherDevice?: (d: Doc) => string | null;
+}) {
+  if (!docs.length) return <details className="dj-read-add"><summary>{addLabel}</summary><DocPicker compact busy={busy} onPick={onPick} /></details>;
+  if (docs.some((d) => d.reading === 'PENDING')) return <p className="muted dj-small" role="status" style={{ margin: 0 }}>Rapor okunuyor… Tutarı beklemeden de girebilirsiniz.</p>;
+  const reads = docs.map((d) => ({ d, v: d.suggestion ? pick(d.suggestion) : null }));
+  const other = otherDevice ? reads.map((r) => otherDevice(r.d)).find(Boolean) : null;
+  if (reads.some((r) => r.v === null)) return <p className="muted dj-small" style={{ margin: 0 }}>Rapor eklendi; tutar okunamadı. Raporu kontrol edip elle girin.</p>;
+  const list = reads.map((r) => ({ reportNo: String(r.d.suggestion?.fields.reportNo ?? ''), net: r.v! }));
+  const total = list.reduce((s, r) => s + Number(r.net), 0);
+  const same = list.map((r) => fmtTr(r.net)).join('+') === current;
+  return (
+    <div className="dj-read-hint" role="status">
+      <span>{what}{list.length > 1 ? ` (${list.length} kapanış)` : ''}: <strong><Money value={String(total)} /></strong></span>
+      {same ? <span className="muted dj-small">Girdiğiniz tutarla aynı ✓</span> : <button type="button" className="dj-linklike" onClick={() => onUse(list)}>Okunanı kullan</button>}
+      {other ? <span className="dj-small dj-text-warning">⚠ Rapordaki terminal {other} gibi görünüyor; doğru cihazın raporu mu?</span> : null}
+    </div>
   );
 }
 

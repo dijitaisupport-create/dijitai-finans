@@ -122,3 +122,77 @@ describe('belge yönlendirme', () => {
     expect(routeDocument('FIS', extractReceipt(plain), plain).review).toEqual([]);
   });
 });
+
+describe('Paket 09.6 — Z raporu ödeme dağılımı ve POS cihaz eşleşmesi (sentetik)', () => {
+  const Z2 = `SENTETIK KAFE HALIC
+Z RAPORU
+TARIH 16.12.2026 SAAT 23:41
+Z NO: 0188
+FIS ADEDI 120
+TOPLAM SATIS 88.600,00
+IADE 350,00
+INDIRIM 120,00
+NET TOPLAM 88.250,00
+NAKIT 25.000,00
+KREDI KARTI 59.250,00
+YEMEK KARTI 4.000,00
+KDV %10 6.500,00
+KDV %20 2.150,00
+KUMULATIF NAKIT 1.200.000,00`;
+
+  it('Z raporu nakit satış toplamı, kart, yemek kartı, indirim, KDV dağılımı ve işletme okunur', () => {
+    const r = extractZPos(Z2);
+    expect(r.kind).toBe('Z');
+    expect(r.fields.business.value).toBe('SENTETIK KAFE HALIC');
+    expect(r.fields.cash.value).toBe('25000.00');
+    expect(r.fields.card.value).toBe('59250.00');
+    expect(r.fields.mealCard.value).toBe('4000.00');
+    expect(r.fields.discount.value).toBe('120.00');
+    expect(r.fields.vat.value).toEqual([{ rate: 10, tax: '6500.00' }, { rate: 20, tax: '2150.00' }]);
+    expect(r.fields.cash.confidence).toBeGreaterThanOrEqual(90);
+    expect(r.issues).toEqual([]);
+  });
+
+  it('ödeme dağılımı net satışı tutmazsa nakit düşük güvenle uyarı verir (sıfır kabul edilmez)', () => {
+    const r = extractZPos(Z2.replace('NAKIT 25.000,00', 'NAKIT 35.000,00'));
+    expect(r.fields.cash.value).toBe('35000.00');
+    expect(r.fields.cash.confidence).toBeLessThan(60);
+    expect(r.issues.join(' ')).toMatch(/tutmuyor/);
+    const none = extractZPos('Z RAPORU\nZ NO 3\nNET TOPLAM 100,00');
+    expect(none.fields.cash.value).toBeNull();
+  });
+
+  it('POS raporu: banka, üye işyeri yalnız son 4 hane; tam numara dönmez', () => {
+    const r = extractZPos(POS.replace('ORNEK BANKA', 'AKBANK T.A.S.'));
+    expect(r.fields.bank.value).toBe('Akbank');
+    expect(r.fields.merchant.value).toBe('3456');
+    expect(JSON.stringify(r)).not.toContain('000123456');
+    expect(r.fields.business.value).toBeNull();
+  });
+
+  it('birden fazla POS cihazı: terminal son 4 haneyle doğru cihaz, terminal yoksa bankanın tek cihazı', async () => {
+    const { matchDevice } = await import('../src');
+    const devices = [
+      { id: 'a', last4: '1234', bank: 'Akbank' },
+      { id: 'b', last4: '9876', bank: 'Garanti BBVA' },
+      { id: 'c', last4: '5555', bank: 'Garanti BBVA' },
+    ];
+    expect(matchDevice(extractZPos(POS), devices)).toMatchObject({ status: 'MATCH', terminalId: 'a' });
+    expect(matchDevice(extractZPos(POS.replace('PA781234', 'PA789999')), devices).status).toBe('MISMATCH');
+    const noTerm = POS.replace('TERMINAL NO: PA781234\n', '').replace('ORNEK BANKA', 'AKBANK');
+    expect(matchDevice(extractZPos(noTerm, 'POS_SLIP'), devices)).toMatchObject({ status: 'BANK_ONLY', terminalId: 'a' });
+    const garanti = noTerm.replace('AKBANK', 'GARANTI BBVA');
+    expect(matchDevice(extractZPos(garanti, 'POS_SLIP'), devices)).toMatchObject({ status: 'UNKNOWN', terminalId: null });
+  });
+});
+
+describe('Paket 09.6 — gün sonu kaynak karşılaştırması', () => {
+  it('Z, POS ve manuel giriş aynı satışı tekrar oluşturmaz; yalnız fark listelenir, aynı cihazın iki raporu toplanır', async () => {
+    const { compareDayEndSources } = await import('../src');
+    const base = { cashSales: '25000.00', totalSales: '88250.00', pos: [{ terminalId: 'a', name: 'Akbank', entered: '32500.00' }, { terminalId: 'b', name: 'Garanti', entered: '30750.00' }] };
+    expect(compareDayEndSources({ ...base, zRead: { net: '88250.00', cash: '25000.00' }, posReads: [{ terminalId: 'a', net: '32500.00' }, { terminalId: 'b', net: '18750.00' }, { terminalId: 'b', net: '12000.00' }] })).toEqual([]);
+    const d = compareDayEndSources({ ...base, zRead: { net: '88250.00', cash: '24000.00' }, posReads: [{ terminalId: 'a', net: '32000.00' }, { terminalId: 'b', net: '18750.00' }, { terminalId: 'b', net: null }] });
+    expect(d.map((x) => x.key)).toEqual(['Z_CASH', 'POS:a']);
+    expect(d[0].diff).toBe('1000.00');
+  });
+});

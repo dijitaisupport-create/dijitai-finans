@@ -360,7 +360,7 @@ export class BranchPanelController {
     const note = d.mealCard ? `Yemek kartı raporu${d.note ? ` · ${d.note}` : ''}` : (d.note ?? null);
     const doc = await storeBranchDocument(tx, { tenantId: ctx.tenantId, userId: ctx.userId, businessId: s.businessId, branchId: s.branchId, shiftId: s.id, userType: docType as core.DocType | null, note, ocrEnabled: this.config.OCR_ENABLED === 'on' }, file);
     if (d.posTerminalId) await tx.document.update({ where: { id: doc.id }, data: { posTerminalId: d.posTerminalId } });
-    return { ...doc, posTerminalId: d.posTerminalId ?? null, ocrNote: doc.ocrQueued ? 'Belge okunuyor; okunan tutar yalnız öneri olarak gösterilir.' : 'Otomatik okuma yapılmadı (belge okuma kapalı veya PDF). Tutarları elle girin.' };
+    return { ...doc, posTerminalId: d.posTerminalId ?? null, ocrNote: doc.ocrQueued ? 'Belge okunuyor; okunan tutar yalnız öneri olarak gösterilir.' : 'Otomatik okuma yapılmadı (belge okuma kapalı). Tutarları elle girin.' };
   }
 
   // ------------------------------------------------------------ gün sonu (Paket 08)
@@ -368,7 +368,11 @@ export class BranchPanelController {
   /** Gün sonu formu: aktif POS cihazları ve vardiya belgeleri. Beklenen kasa bakiyesi dönmez (kör sayım). */
   @Get('gun-sonu')
   dayEndForm(@Auth() ctx: AuthContext) {
-    return this.db.tx(ctx, async (tx) => this.dayEnd.form(tx, ctx, await this.bctx(tx, ctx)));
+    return this.db.tx(ctx, async (tx) => ({
+      ...(await this.dayEnd.form(tx, ctx, await this.bctx(tx, ctx))),
+      // Paket 09.6: okuma açıksa satış adımında "rapordan oku" önerisi gösterilir
+      ocrOn: this.config.OCR_ENABLED === 'on' && !!(await tx.integrationSetting.findFirst({ select: { ocrProvider: true } }).then((x) => x && x.ocrProvider !== 'none')),
+    }));
   }
 
   /** Tek gönderi: satışlar (nakit + cihaz bazında POS + diğer), eksik belge gerekçeleri ve kör kasa sayımı */

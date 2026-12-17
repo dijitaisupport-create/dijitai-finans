@@ -126,7 +126,7 @@ export class DayEndService {
       alreadyReported: report ? { id: report.id, status: report.status, statusLabel: REPORT_STATUS_LABEL[report.status] } : null,
       terminals: terminals.map((t) => ({ id: t.id, name: t.name, bank: t.bankName, last4: last4(t.terminalNo) })),
       channels: (Object.keys(core.OTHER_CHANNEL_LABEL) as core.OtherChannel[]).map((c) => ({ value: c, label: core.OTHER_CHANNEL_LABEL[c] })),
-      documents: docs.map((d) => ({ id: d.id, docType: d.docType, posTerminalId: d.posTerminalId, fileName: d.fileName, mealCard: /yemek/i.test(d.note ?? ''), suggestion: zPosSuggestion(d.extracted) })),
+      documents: await withReading(tx, docs.map((d) => ({ id: d.id, docType: d.docType, posTerminalId: d.posTerminalId, fileName: d.fileName, mealCard: /yemek/i.test(d.note ?? ''), suggestion: zPosSuggestion(d.extracted) }))),
     };
   }
 
@@ -169,6 +169,7 @@ export class DayEndService {
       },
     });
     await this.writeLines(tx, ctx, r.id, d);
+    await checkDayEndSources(tx, shift.id);
     if (timing.late) await tx.reviewItem.create({ data: { tenantId: ctx.tenantId, businessId: b.businessId, branchId: b.branchId, kind: 'SHIFT_LATE_CLOSE', title: `${b.branchName}: gün sonu ${timing.minutes} dk geç kapatıldı`, refType: 'shift', refId: shift.id } });
     if (missing.length) await tx.reviewItem.create({ data: { tenantId: ctx.tenantId, businessId: b.businessId, branchId: b.branchId, kind: 'DAY_END_MISSING_DOC', title: `${b.branchName} ${date}: eksik belge (${missing.map((m) => m.label).join(', ')})`, refType: 'day_end_report', refId: r.id } });
     await tx.auditLog.create({ data: { tenantId: ctx.tenantId, userId: ctx.userId, action: 'day_end.submit', entity: 'day_end_report', entityId: r.id, data: { terminals: d.pos.length, missingDocs: missing.length, late: timing.late } } });
@@ -229,7 +230,7 @@ export class DayEndService {
       missingDocs: (r.missingDocs as unknown as MissingDocRow[]).map((m) => ({ key: m.key, label: m.label, reason: m.reason, followUp: m.followUp })),
       note: r.note,
       terminals: terminals.map((t) => ({ id: t.id, name: t.name, bank: t.bankName, last4: last4(t.terminalNo) })),
-      documents: docs.map((d) => ({ id: d.id, docType: d.docType, posTerminalId: d.posTerminalId, fileName: d.fileName, mealCard: /yemek/i.test(d.note ?? ''), suggestion: zPosSuggestion(d.extracted) })),
+      documents: await withReading(tx, docs.map((d) => ({ id: d.id, docType: d.docType, posTerminalId: d.posTerminalId, fileName: d.fileName, mealCard: /yemek/i.test(d.note ?? ''), suggestion: zPosSuggestion(d.extracted) }))),
       totals: { cash: v.totals.cash, pos: v.totals.pos, other: v.totals.other, total: v.totals.total },
     };
   }
@@ -267,6 +268,7 @@ export class DayEndService {
     });
     await tx.dayEndPosLine.deleteMany({ where: { reportId: id } });
     await this.writeLines(tx, ctx, id, d);
+    await checkDayEndSources(tx, r.shiftId);
     await tx.dayEndReport.update({
       where: { id },
       data: { idempotencyKey: d.idempotencyKey, status: 'SUBMITTED', version: r.version + 1, cashSales: core.money(d.cashSales!).toFixed(2), otherLines: d.other as unknown as Prisma.InputJsonValue, returnsTotal: this.dec(d.returnsTotal), compsTotal: this.dec(d.compsTotal), discountsTotal: this.dec(d.discountsTotal), missingDocs: missing as unknown as Prisma.InputJsonValue, note: d.note ?? r.note, submittedById: ctx.userId, submittedAt: new Date() },
@@ -468,8 +470,50 @@ export class DayEndService {
 }
 
 /** Z/POS raporundan okunan öneri (yalnız gösterim; girilen tutarın üzerine yazılmaz) */
-export function zPosSuggestion(extracted: unknown): null | { kind: string; fields: Record<string, string | number | null> } {
-  const e = extracted as { zpos?: { kind: string; fields: Record<string, { value: string | number | null }> } } | null;
+export function zPosSuggestion(extracted: unknown): null | { kind: string; fields: Record<string, string | number | null | { rate: number; tax: string }[]>; issues: string[]; device: { status: string; terminalId: string | null; reason: string } | null } {
+  const e = extracted as { zpos?: { kind: string; fields: Record<string, { value: string | number | null }>; issues?: string[]; device?: { status: string; terminalId: string | null; reason: string } } } | null;
   if (!e?.zpos) return null;
-  return { kind: e.zpos.kind, fields: Object.fromEntries(Object.entries(e.zpos.fields).map(([k, v]) => [k, v?.value ?? null])) };
+  return { kind: e.zpos.kind, fields: Object.fromEntries(Object.entries(e.zpos.fields).map(([k, v]) => [k, v?.value ?? null])), issues: e.zpos.issues ?? [], device: e.zpos.device ?? null };
+}
+
+/**
+ * Paket 09.6: gönderilmiş gün sonunu vardiyanın Z/POS raporlarından okunan tutarlarla karşılaştırır. Raporlar satış
+ * üretmez (tek kaynak gün sonu girişidir); fark varsa merkez incelemesine bir kez işaretlenir. Okuma sonradan
+ * tamamlanırsa OCR işi de bu kontrolü çağırır. Okunmamış rapor karşılaştırılmaz (sıfır sayılmaz).
+ */
+export async function checkDayEndSources(tx: Tx, shiftId: string): Promise<core.SourceDiff[]> {
+  const r = await tx.dayEndReport.findFirst({ where: { shiftId } });
+  if (!r || r.status === 'DONE') return [];
+  const lines = await tx.dayEndPosLine.findMany({ where: { reportId: r.id } });
+  const docs = await tx.document.findMany({ where: { shiftId, removedAt: null, docType: { in: ['Z_RAPORU', 'POS_SLIP'] } }, select: { docType: true, posTerminalId: true, extracted: true } });
+  const terms = await tx.posTerminal.findMany({ where: { id: { in: [...new Set(lines.map((l) => l.terminalId))] } }, select: { id: true, name: true } });
+  const totals = core.dayEndTotals({ cashSales: r.cashSales?.toFixed(2) ?? '0', pos: lines.map((l) => ({ terminalId: l.terminalId, closeRef: l.closeRef, amount: l.amount?.toFixed(2) ?? null, noActivity: l.noActivity })), other: (r.otherLines as unknown as { channel: core.OtherChannel; amount: string; includedInPos?: boolean }[]) ?? [] });
+  const sug = (d: { extracted: unknown }) => zPosSuggestion(d.extracted);
+  const zDoc = docs.map((d) => ({ d, s: sug(d) })).find((x) => x.d.docType === 'Z_RAPORU' && x.s);
+  const diffs = core.compareDayEndSources({
+    cashSales: totals.cash,
+    totalSales: totals.total,
+    pos: totals.byTerminal.filter((t) => !t.noActivity).map((t) => ({ terminalId: t.terminalId, name: terms.find((x) => x.id === t.terminalId)?.name ?? 'POS', entered: t.amount })),
+    zRead: zDoc ? { net: (zDoc.s!.fields.net as string | null) ?? null, cash: (zDoc.s!.fields.cash as string | null) ?? null } : null,
+    posReads: docs.filter((d) => d.docType === 'POS_SLIP' && d.posTerminalId && d.extracted && (d.extracted as { zpos?: unknown }).zpos).map((d) => ({ terminalId: d.posTerminalId!, net: (sug(d)?.fields.net as string | null) ?? null })),
+  });
+  if (diffs.length) {
+    const open = await tx.reviewItem.findFirst({ where: { kind: 'DAY_END_SOURCE_DIFF', refType: 'day_end_report', refId: r.id, status: 'OPEN' } });
+    const title = `Gün sonu ile rapor farkı: ${diffs.map((x) => `${x.label} (girilen ${x.entered}, okunan ${x.read})`).join('; ')}`.slice(0, 300);
+    const amount = diffs.reduce((m, x) => (Math.abs(Number(x.diff)) > Math.abs(Number(m)) ? x.diff : m), '0');
+    if (open) await tx.reviewItem.update({ where: { id: open.id }, data: { title, amount } });
+    else await tx.reviewItem.create({ data: { tenantId: r.tenantId, businessId: r.businessId, branchId: r.branchId, kind: 'DAY_END_SOURCE_DIFF', title, amount, refType: 'day_end_report', refId: r.id } });
+  }
+  return diffs;
+}
+
+/** Paket 09.6: belgenin okuma durumu (okunuyor / okundu / okunamadı / okuma yok); ekran öneriyi beklerken kullanır */
+async function withReading<T extends { id: string }>(tx: Tx, docs: T[]): Promise<(T & { reading: 'PENDING' | 'DONE' | 'FAILED' | 'NONE' })[]> {
+  if (!docs.length) return [];
+  const jobs = await tx.ocrJob.findMany({ where: { documentId: { in: docs.map((d) => d.id) } }, select: { documentId: true, status: true }, orderBy: { createdAt: 'desc' } });
+  return docs.map((d) => {
+    const j = jobs.find((x) => x.documentId === d.id);
+    const reading = !j ? 'NONE' : j.status === 'DONE' ? 'DONE' : j.status === 'QUEUED' || j.status === 'RUNNING' ? 'PENDING' : 'FAILED';
+    return { ...d, reading };
+  });
 }

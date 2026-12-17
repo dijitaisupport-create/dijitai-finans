@@ -20,6 +20,22 @@ export interface ZPosFields {
   refund: ReadField<string>;
   net: ReadField<string>;
   count: ReadField<number>;
+  /** Paket 09.6: belge başlığındaki işletme adı (Z) */
+  business: ReadField<string>;
+  /** Z: nakit satış toplamı */
+  cash: ReadField<string>;
+  /** Z: kredi/banka kartı satış toplamı */
+  card: ReadField<string>;
+  /** Z: yemek kartı satış toplamı */
+  mealCard: ReadField<string>;
+  /** Z: indirim / iskonto */
+  discount: ReadField<string>;
+  /** Z: KDV dağılımı (oran + vergi tutarı) */
+  vat: ReadField<{ rate: number; tax: string }[]>;
+  /** POS: banka adı */
+  bank: ReadField<string>;
+  /** POS: üye işyeri numarasının yalnız son 4 hanesi */
+  merchant: ReadField<string>;
 }
 export interface ZPosRead {
   kind: ZPosKind | null;
@@ -36,7 +52,37 @@ export const ZPOS_FIELD_LABEL: Record<keyof ZPosFields, string> = {
   refund: 'İade / iptal',
   net: 'Net tutar',
   count: 'İşlem adedi',
+  business: 'İşletme',
+  cash: 'Nakit satış',
+  card: 'Kartlı satış',
+  mealCard: 'Yemek kartı',
+  discount: 'İndirim',
+  vat: 'KDV dağılımı',
+  bank: 'Banka',
+  merchant: 'Üye işyeri (son 4 hane)',
 };
+
+/** Türkiye'de POS gün sonu raporlarında sık geçen banka adları (normText biçiminde) */
+const BANKS: [RegExp, string][] = [
+  [/\bAKBANK\b/, 'Akbank'],
+  [/\bGARANTI\b/, 'Garanti BBVA'],
+  [/\b(IS BANKASI|ISBANK|T IS BANKASI)\b/, 'İş Bankası'],
+  [/\bYAPI KREDI\b/, 'Yapı Kredi'],
+  [/\bZIRAAT\b/, 'Ziraat Bankası'],
+  [/\bHALKBANK|HALK BANKASI\b/, 'Halkbank'],
+  [/\bVAKIF/, 'VakıfBank'],
+  [/\bQNB|FINANSBANK\b/, 'QNB'],
+  [/\bDENIZBANK\b/, 'DenizBank'],
+  [/\bTEB\b/, 'TEB'],
+  [/\bING\b/, 'ING'],
+  [/\bKUVEYT/, 'Kuveyt Türk'],
+  [/\bALBARAKA\b/, 'Albaraka'],
+  [/\bSEKERBANK\b/, 'Şekerbank'],
+  [/\bODEABANK\b/, 'Odeabank'],
+  [/\bPARAM\b/, 'Param'],
+];
+const MEAL = /\b(YEMEK KARTI|MULTINET|SODEXO|PLUXEE|TICKET|SETCARD|METROPOL|EDENRED)\b/;
+const LABELISH = /\b(Z RAPOR|TARIH|SAAT|FIS|NO\b|RAPOR|GUN SONU|TERMINAL|BATCH|TOPLAM|KDV|ADEDI|VKN|VERGI|MERSIS|TEL)\b|\d{4,}/;
 
 const f = <T>(value: T | null, confidence: number, reason: string): ReadField<T> => ({ value, confidence: value === null ? 0 : Math.max(0, Math.min(100, Math.round(confidence))), reason });
 const AMOUNT = /(\d{1,3}(?:\.\d{3})+,\d{2}|\d+,\d{2}|\d+\.\d{2})\s*(?:TL|₺)?\s*$/;
@@ -145,10 +191,88 @@ export function extractZPos(text: string, hint?: DocType | null): ZPosRead {
     }
   }
 
-  const fields: ZPosFields = { date: readDate(lines), time: readTime(lines), terminal, reportNo, gross, refund, net, count };
+  // Paket 09.6 — işletme, ödeme dağılımı, indirim, KDV, banka, üye işyeri
+  const top = kind === 'POS' ? undefined : lines.slice(0, 4).find((l) => /[A-Z]{3}/.test(l) && l.length >= 4 && !LABELISH.test(l) && !BANKS.some(([re]) => re.test(l)));
+  const business = top ? f(top.slice(0, 60), 60, 'Belgenin ilk satırlarından') : f<string>(null, 0, 'İşletme adı okunamadı');
+  const pay = (label: RegExp, ex: RegExp, name: string) => {
+    const h = amountAfter(lines, label, ex);
+    return { hit: h, field: h ? f(fix(h.v), 70, `"${name}" satırından`) : f<string>(null, 0, `${name} okunamadı`) };
+  };
+  const PAYEX = new RegExp(`${CUM.source}|IADE|IPTAL|ADEDI|ADET|PARA USTU|KDV`);
+  const cashP = pay(/(^|\b)(NAKIT|NAKIT SATIS|NAKIT TOPLAM)\b/, PAYEX, 'Nakit');
+  const cardP = pay(/\b(KREDI KARTI|BANKA KARTI|KART SATIS|KART TOPLAM|K KARTI|KREDI)\b/, new RegExp(`${PAYEX.source}|${MEAL.source}`), 'Kart');
+  const mealP = pay(MEAL, PAYEX, 'Yemek kartı');
+  const discP = pay(/\b(INDIRIM|ISKONTO)\b/, new RegExp(`${CUM.source}|ADEDI`), 'İndirim');
+  let cash = cashP.field;
+  let card = cardP.field;
+  const mealCard = mealP.field;
+  const discount = discP.field;
+
+  const vatRows: { rate: number; tax: string }[] = [];
+  for (const l of lines) {
+    if (CUM.test(l) || !/\bKDV\b|\bTOPKDV\b/.test(l)) continue;
+    const r = l.match(/%\s*(\d{1,2})\b|\b(\d{1,2})\s*%/);
+    const a = l.match(AMOUNT);
+    if (!r || !a) continue;
+    const rate = Number(r[1] ?? r[2]);
+    if (![0, 1, 8, 10, 18, 20].includes(rate) || vatRows.some((v) => v.rate === rate)) continue;
+    vatRows.push({ rate, tax: fix(toDec(a[1])) });
+  }
+  const vat = vatRows.length ? f(vatRows, 70, `${vatRows.length} KDV oranı satırından`) : f<{ rate: number; tax: string }[]>(null, 0, 'KDV dağılımı okunamadı');
+
+  let bank = f<string>(null, 0, 'Banka adı okunamadı');
+  for (const [re, name] of BANKS) {
+    if (re.test(all)) {
+      bank = f(name, 75, 'Bilinen banka adından');
+      break;
+    }
+  }
+  let merchant = f<string>(null, 0, 'Üye işyeri numarası okunamadı');
+  for (const l of lines) {
+    const m = l.match(/\b(?:UYE ISYERI(?: NO)?|ISYERI NO|MERCHANT(?: ID| NO)?|UYE NO)\s*:?\s*([0-9]{5,20})\b/);
+    if (m) {
+      merchant = f(m[1].slice(-4), 80, '"Üye işyeri" etiketinden (yalnız son 4 hane)');
+      break;
+    }
+  }
+
+  // Çapraz kontrol (Z): nakit + kart + yemek kartı = net (iade düşülmüş) satış
+  const netForPay = netHit?.v ?? (grossHit ? grossHit.v.minus(refundV ?? 0) : null);
+  if (netForPay && cashP.hit && (cardP.hit || mealP.hit)) {
+    const sum = cashP.hit.v.plus(cardP.hit?.v ?? 0).plus(mealP.hit?.v ?? 0);
+    if (sum.minus(netForPay).abs().lte('0.05')) {
+      cash = { ...cash, confidence: 90, reason: 'Nakit + kart + yemek kartı = net satış tutuyor' };
+      if (cardP.hit) card = { ...card, confidence: 90, reason: 'Nakit + kart + yemek kartı = net satış tutuyor' };
+    } else {
+      cash = { ...cash, confidence: 50, reason: `Ödeme dağılımı toplamı (${fix(sum)}) net satış ile tutmuyor; kontrol edin` };
+      issues.push('Nakit, kart ve yemek kartı toplamı net satışı tutmuyor');
+    }
+  } else if (netForPay && cashP.hit && !cardP.hit && !mealP.hit && cashP.hit.v.gt(netForPay.plus('0.05'))) {
+    cash = { ...cash, confidence: 40, reason: 'Nakit satış toplam satıştan büyük okundu; kontrol edin' };
+    issues.push('Nakit satış toplam satıştan büyük okundu');
+  }
+
+  const fields: ZPosFields = { date: readDate(lines), time: readTime(lines), terminal, reportNo, gross, refund, net, count, business, cash, card, mealCard, discount, vat, bank, merchant };
   if (kind === 'POS' && !terminal.value) issues.push('POS raporunda terminal numarası okunamadı; cihazı siz seçin');
   if (!net.value) issues.push('Net tutar okunamadı; tutarı elle girin');
   return { kind, fields, issues };
+}
+
+/**
+ * Paket 09.6: POS raporunu şubenin tanımlı cihazlarıyla eşleştirir. Önce terminal son 4 hane; terminal okunamazsa ve
+ * şubede o bankanın tek cihazı varsa banka adı (düşük güven). Atama YAPMAZ; kullanıcıya önerilir.
+ */
+export function matchDevice(read: ZPosRead, terminals: { id: string; last4: string | null; bank?: string | null }[]): { status: 'MATCH' | 'BANK_ONLY' | 'MISMATCH' | 'AMBIGUOUS' | 'UNKNOWN'; terminalId: string | null; reason: string } {
+  const h = terminalHint(read, terminals);
+  if (h.status === 'MATCH') return { status: 'MATCH', terminalId: h.terminalIds[0], reason: 'Terminal numarasının son 4 hanesi tutuyor' };
+  if (h.status === 'AMBIGUOUS') return { status: 'AMBIGUOUS', terminalId: null, reason: 'Aynı son 4 haneli birden fazla cihaz var; cihazı seçin' };
+  if (h.status === 'MISMATCH') return { status: 'MISMATCH', terminalId: null, reason: 'Rapordaki terminal şubenin cihazlarından biri değil' };
+  const b = read.fields.bank.value;
+  if (b) {
+    const same = terminals.filter((t) => t.bank && normText(t.bank).includes(normText(b).split(' ')[0]));
+    if (same.length === 1) return { status: 'BANK_ONLY', terminalId: same[0].id, reason: 'Terminal okunamadı; şubede bu bankanın tek cihazı var' };
+  }
+  return { status: 'UNKNOWN', terminalId: null, reason: 'Cihaz belirlenemedi; siz seçin' };
 }
 
 /** Okunan POS raporu terminali ile tanımlı cihazların son 4 hanesini karşılaştırır. Atama YAPMAZ; yalnız ipucu verir. */
@@ -216,4 +340,43 @@ export function routeDocument(type: DocType | null, read?: Pick<ReceiptRead, 'li
     default:
       return { route: 'REVIEW', reasons: ['Belge türü belirlenemedi; türü seçin'], review };
   }
+}
+
+// ---------------------------------------------------------------- gün sonu kaynak karşılaştırması (Paket 09.6)
+
+export interface SourceDiff {
+  key: string;
+  label: string;
+  entered: string;
+  read: string;
+  diff: string;
+}
+
+/**
+ * Personelin girdiği gün sonu tutarlarını Z ve POS raporlarından okunan tutarlarla karşılaştırır. Raporlar satış
+ * OLUŞTURMAZ: satış yalnız gün sonu girişinden gelir (tek kaynak). Okunan tutar yoksa karşılaştırma yapılmaz (sıfır
+ * sayılmaz). Fark 0,05 TL'yi aşarsa merkez incelemesine gönderilecek satırları döndürür.
+ */
+export function compareDayEndSources(input: {
+  cashSales: string;
+  totalSales: string;
+  pos: { terminalId: string; name: string; entered: string | null }[];
+  zRead?: { net: string | null; cash: string | null } | null;
+  posReads: { terminalId: string; net: string | null }[];
+}): SourceDiff[] {
+  const out: SourceDiff[] = [];
+  const push = (key: string, label: string, entered: Decimal, read: Decimal) => {
+    const d = entered.minus(read);
+    if (d.abs().gt('0.05')) out.push({ key, label, entered: fix(entered), read: fix(read), diff: fix(d) });
+  };
+  if (input.zRead?.net) push('Z_TOTAL', 'Z raporu toplam satış', new Decimal(input.totalSales), new Decimal(input.zRead.net));
+  if (input.zRead?.cash) push('Z_CASH', 'Z raporu nakit satış', new Decimal(input.cashSales), new Decimal(input.zRead.cash));
+  for (const p of input.pos) {
+    const reads = input.posReads.filter((r) => r.terminalId === p.terminalId);
+    // Aynı cihazın birden fazla raporu: hepsi okunduysa toplanır; biri okunamadıysa karşılaştırma yapılmaz
+    if (!reads.length || reads.some((r) => r.net === null)) continue;
+    const read = reads.reduce((s, r) => s.plus(r.net!), new Decimal(0));
+    push(`POS:${p.terminalId}`, `${p.name} kapanış raporu`, new Decimal(p.entered ?? 0), read);
+  }
+  return out;
 }
