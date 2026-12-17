@@ -106,6 +106,7 @@ const NAV: { group: string; collapsible?: boolean; items: NavItem[] }[] = [
     { href: '/sistem-durumu', label: 'Sistem ve kabul testi', adminOnly: true, tabs: [
       { href: '/sistem-durumu', label: 'Sistem durumu' },
       { href: '/kabul-testi', label: 'Kullanıcı kabul testi' },
+      { href: '/ocr-test-merkezi', label: 'Belge Okuma ve OCR Test Merkezi' },
     ] },
   ] },
 ];
