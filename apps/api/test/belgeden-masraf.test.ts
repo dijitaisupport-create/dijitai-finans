@@ -40,7 +40,7 @@ async function setup(label: string, ocr = true) {
   await y.put('/api/sube-ayarlari/kendiliginden-onay').send({ enabled: true });
   if (ocr) await y.put('/api/baglanti-ayarlari').send({ ocrProvider: 'local', ocrUnitCost: 0, ocrMonthlyLimit: null });
   const email = `ali-${t.slug}@sube.test`;
-  expect((await y.post('/api/kullanicilar').send({ email, name: 'Ali (sentetik)', role: 'BRANCH_STAFF', password: PW, scopes: [{ branchId: br.id }] })).status).toBe(201);
+  expect((await y.post('/api/kullanicilar').send({ email, name: 'Ali (sentetik)', role: 'BRANCH_STAFF', password: PW, permissions: ['branch_cash'], scopes: [{ branchId: br.id }] })).status).toBe(201);
   const a = request.agent(app.getHttpServer());
   expect((await a.post('/api/auth/giris').send({ email, password: PW })).status).toBe(200);
   const temizlik = await t.db.expenseCategory.findFirstOrThrow({ where: { tenantId: t.tenantId, name: 'Temizlik' } });
@@ -156,7 +156,7 @@ describe('Belgeden masraf taslağı', () => {
     ocr.recognizer = null;
 
     const email = `veli-${t.slug}@sube.test`;
-    await y.post('/api/kullanicilar').send({ email, name: 'Veli (sentetik)', role: 'BRANCH_STAFF', password: PW, scopes: [{ branchId: br.id }] });
+    await y.post('/api/kullanicilar').send({ email, name: 'Veli (sentetik)', role: 'BRANCH_STAFF', password: PW, permissions: ['branch_cash'], scopes: [{ branchId: br.id }] });
     const b = request.agent(app.getHttpServer());
     await b.post('/api/auth/giris').send({ email, password: PW });
     expect((await b.get(`/api/sube/taslak/${up.body.id}`)).status).toBe(404);

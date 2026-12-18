@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, Inject, NotFoundException, Param, Post, UploadedFile, UseInterceptors } from '@nestjs/common';
+import { Body, Controller, ForbiddenException, Get, HttpCode, Inject, NotFoundException, Param, Post, UploadedFile, UseInterceptors } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { z } from 'zod';
 import * as core from '@dijitai-finans/core';
@@ -7,7 +7,7 @@ import { PrismaService, Tx } from '../common/prisma.service';
 import { DomainError } from '../common/errors';
 import { amount, dateOf, fmtDate, isoDate, uuid } from '../common/validate';
 import { Auth, Roles } from '../auth/decorators';
-import { AuthContext } from '../auth/context';
+import { AuthContext, hasBranchCash } from '../auth/context';
 import { AppConfig, CONFIG } from '../config';
 import { LedgerService } from '../ledger/ledger.service';
 import { expectedCash, recordCashCount, recordPhysicalCount } from '../reconciliation/reconciliation.controller';
@@ -95,6 +95,11 @@ const diffOf = (a: string, b: string) => core.money(a).minus(core.money(b)).toFi
  * doğrulaması, masraf girişi ve belge yükleme. Kasa sayımı "kör"dür: sistemin beklediği tutar personele gösterilmez;
  * fark merkezde incelemeye düşer. Personel defter kaydı, bakiye, başka şube veya merkez verisi göremez.
  */
+/** Paket 09.30: kasa işlemleri yalnız kasa yetkili şube personelinde (sunucuda uygulanır) */
+function requireCash(ctx: AuthContext) {
+  if (!hasBranchCash(ctx)) throw new ForbiddenException({ message: 'Kasa işlemleri için kasa yetkiniz yok. Şube yöneticinize veya merkeze başvurun.', code: 'NO_CASH_PERMISSION' });
+}
+
 @Controller('sube')
 @Roles('BRANCH_STAFF')
 export class BranchPanelController {
@@ -132,6 +137,7 @@ export class BranchPanelController {
         today: b.today,
         hours: { opensAt: todayHours.opensAt, closesAt: todayHours.closesAt, closedDay: todayHours.closedDay, defined: b.hours.length > 0 },
         cash: b.cash ? { id: b.cash.id, name: b.cash.name } : null,
+        canCash: hasBranchCash(ctx),
         shift: open
           ? { id: open.id, mine: open.openedById === ctx.userId, openedBy: names.get(open.openedById) ?? '—', openedAt: open.openedAt.toISOString(), businessDate: fmtDate(open.businessDate), lateOpen: open.lateOpen, documents: open.openedById === ctx.userId ? shiftDocs.map((d) => ({ id: d.id, docType: d.docType, fileName: d.fileName })) : [] }
           : null,
@@ -169,6 +175,7 @@ export class BranchPanelController {
   @HttpCode(201)
   @Post('vardiya-ac')
   open(@Auth() ctx: AuthContext, @Body() body: unknown) {
+    requireCash(ctx);
     const d = OpenDto.parse(body);
     return this.db.tx(ctx, async (tx) => {
       const b = await this.bctx(tx, ctx);
@@ -192,6 +199,7 @@ export class BranchPanelController {
   @HttpCode(200)
   @Post('vardiya-kapat')
   close(@Auth() ctx: AuthContext, @Body() body: unknown) {
+    requireCash(ctx);
     const d = CloseDto.parse(body);
     return this.db.tx(ctx, async (tx) => {
       const b = await this.bctx(tx, ctx);
@@ -227,6 +235,7 @@ export class BranchPanelController {
   @HttpCode(201)
   @Post('kasa-devret')
   handover(@Auth() ctx: AuthContext, @Body() body: unknown) {
+    requireCash(ctx);
     const d = HandoverDto.parse(body);
     return this.db.tx(ctx, async (tx) => {
       const b = await this.bctx(tx, ctx);
@@ -250,6 +259,7 @@ export class BranchPanelController {
   @HttpCode(200)
   @Post('devir/:id/teslim-al')
   receive(@Auth() ctx: AuthContext, @Param('id') id: string, @Body() body: unknown) {
+    requireCash(ctx);
     uuid.parse(id);
     const d = ReceiveDto.parse(body);
     return this.db.tx(ctx, async (tx) => {
@@ -275,6 +285,7 @@ export class BranchPanelController {
   @HttpCode(200)
   @Post('devir/:id/iptal')
   cancelHandover(@Auth() ctx: AuthContext, @Param('id') id: string) {
+    requireCash(ctx);
     uuid.parse(id);
     return this.db.tx(ctx, async (tx) => {
       const b = await this.bctx(tx, ctx);
@@ -293,6 +304,7 @@ export class BranchPanelController {
   @HttpCode(201)
   @Post('merkeze-nakit')
   remit(@Auth() ctx: AuthContext, @Body() body: unknown) {
+    requireCash(ctx);
     const d = RemitDto.parse(body);
     return this.db.tx(ctx, async (tx) => {
       const b = await this.bctx(tx, ctx);
@@ -305,6 +317,7 @@ export class BranchPanelController {
   @HttpCode(200)
   @Post('merkeze-nakit/:id/iptal')
   cancelRemit(@Auth() ctx: AuthContext, @Param('id') id: string) {
+    requireCash(ctx);
     uuid.parse(id);
     return this.db.tx(ctx, async (tx) => this.cashOps.cancelDeclared(tx, ctx, await this.bctx(tx, ctx), id));
   }
@@ -360,6 +373,7 @@ export class BranchPanelController {
   @Post('belge')
   @UseInterceptors(FileInterceptor('file', { limits: { fileSize: MAX_DOC_BYTES } }))
   shiftDoc(@Auth() ctx: AuthContext, @UploadedFile() file: Express.Multer.File | undefined, @Body() body: Record<string, string>) {
+    requireCash(ctx);
     const d = ShiftDocDto.parse({ docType: body.docType || undefined, note: body.note || undefined, posTerminalId: body.posTerminalId || undefined, mealCard: body.mealCard || undefined });
     if (!file) throw new DomainError('Belge fotoğrafı seçin', 'FILE_REQUIRED', 400);
     return this.afterDoc(ctx, this.db.tx(ctx, async (tx) => {
@@ -389,6 +403,7 @@ export class BranchPanelController {
   /** Gün sonu formu: aktif POS cihazları ve vardiya belgeleri. Beklenen kasa bakiyesi dönmez (kör sayım). */
   @Get('gun-sonu')
   dayEndForm(@Auth() ctx: AuthContext) {
+    requireCash(ctx);
     return this.db.tx(ctx, async (tx) => ({
       ...(await this.dayEnd.form(tx, ctx, await this.bctx(tx, ctx))),
       // Paket 09.6: okuma açıksa satış adımında "rapordan oku" önerisi gösterilir
@@ -400,6 +415,7 @@ export class BranchPanelController {
   @HttpCode(201)
   @Post('gun-sonu')
   submitDayEnd(@Auth() ctx: AuthContext, @Body() body: unknown) {
+    requireCash(ctx);
     const d = SubmitDayEndDto.parse(body);
     return this.db.tx(ctx, async (tx) => {
       const again = await this.dayEnd.repeated(tx, ctx, d.idempotencyKey);
@@ -426,6 +442,7 @@ export class BranchPanelController {
   @HttpCode(200)
   @Post('gun-sonu/:id/duzelt')
   resubmitDayEnd(@Auth() ctx: AuthContext, @Param('id') id: string, @Body() body: unknown) {
+    requireCash(ctx);
     uuid.parse(id);
     const d = ResubmitDayEndDto.parse(body);
     return this.db.tx(ctx, async (tx) => this.dayEnd.resubmit(tx, ctx, await this.bctx(tx, ctx), id, d));
@@ -436,6 +453,7 @@ export class BranchPanelController {
   @Post('gun-sonu/:id/belge')
   @UseInterceptors(FileInterceptor('file', { limits: { fileSize: MAX_DOC_BYTES } }))
   dayEndDoc(@Auth() ctx: AuthContext, @Param('id') id: string, @UploadedFile() file: Express.Multer.File | undefined, @Body() body: Record<string, string>) {
+    requireCash(ctx);
     uuid.parse(id);
     const d = ShiftDocDto.parse({ docType: body.docType || undefined, note: body.note || undefined, posTerminalId: body.posTerminalId || undefined, mealCard: body.mealCard || undefined });
     if (!file) throw new DomainError('Belge fotoğrafı seçin', 'FILE_REQUIRED', 400);

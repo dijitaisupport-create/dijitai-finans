@@ -223,21 +223,14 @@ describe('09.23 kabul senaryosu 1: sayaçlar', () => {
       expect(pm.counters.scans).toBeGreaterThanOrEqual(m1.counters.scans);
     }
 
-    // Aynı kişi kendi telefonundan geçiş anahtarıyla girer: tüm başarılı girişler +1, okutma değişmez
+    // Paket 09.30: şube personeli geçiş anahtarı (biyometri) kuramaz; parola girişi sayılır
     const phone = request.agent(app.getHttpServer());
     ok(await phone.post('/api/auth/giris').send({ email: a.email, password: 'Sube-Parola-2026!' }));
-    const auth = new SoftAuthenticator();
-    const o = ok(await phone.post('/api/auth/gecis-anahtari/kayit-secenekleri'));
-    ok(await phone.post('/api/auth/gecis-anahtari/kayit').send({ challengeId: o.challengeId, label: 'Telefonum', response: auth.register(o.options.challenge) }), 201);
-    const p2 = request.agent(app.getHttpServer());
-    const ao = ok(await p2.post('/api/auth/gecis-anahtari/secenekler'));
-    ok(await p2.post('/api/auth/gecis-anahtari/giris').send({ challengeId: ao.challengeId, response: auth.assert(ao.options.challenge) }));
+    expect((await phone.post('/api/auth/gecis-anahtari/kayit-secenekleri')).body.code).toBe('STAFF_NO_PASSKEY');
     const last = (await moves(`&employeeId=${a.emp}`)).counters;
     expect(last.scans - before.scans).toBe(2);
-    // parola girişi (anahtar kurulumu için) + geçiş anahtarı girişi + kart girişi
-    expect(last.allLogins - before.allLogins).toBe(3);
-    const share = (await moves(`&employeeId=${a.emp}`)).byMethod;
-    expect(share.find((m: { method: string }) => m.method === 'PASSKEY').count).toBeGreaterThanOrEqual(1);
+    // parola girişi + kart girişi
+    expect(last.allLogins - before.allLogins).toBe(2);
     // "Uygulamada okutma" ifadesi sayaç açıklamasında
     expect(JSON.stringify((await moves()).counterNotes)).toMatch(/Uygulamada okutma/);
     expect(JSON.stringify(await moves())).not.toMatch(SECRET_RE);
@@ -537,7 +530,7 @@ describe('09.23 kabul senaryosu 5: ortak tablette personel değiştirme', () => 
       expect(r.status, p).toBe(403);
     }
     // Ortak cihazda geçiş anahtarı kaydı yapılamaz
-    expect((await dev.agent.post('/api/auth/gecis-anahtari/kayit-secenekleri')).body.code).toBe('SHARED_DEVICE');
+    expect(['SHARED_DEVICE', 'STAFF_NO_PASSKEY']).toContain((await dev.agent.post('/api/auth/gecis-anahtari/kayit-secenekleri')).body.code);
   });
 
   it('ekran kilidi (2 dk) ve sunucu kapanışı (15 dk); PIN ile devam; ayarlanabilir süreler', async () => {
@@ -635,37 +628,24 @@ describe('09.23 kabul senaryosu 6: geçiş anahtarı (WebAuthn)', () => {
     expect((await fresh().post('/api/auth/gecis-anahtari/giris').send({ challengeId: a5.challengeId, response: auth.assert(a5.options.challenge) })).body.code).toBe('PASSKEY_INVALID');
   });
 
-  it('kişisel telefon: kart + geçiş anahtarı; başka kişinin anahtarı veya kapalı şube reddedilir; ortak cihazda kayıt yok', async () => {
+  it('09.30: şube personelinde biyometri yok — geçiş anahtarı kaydı, kart + anahtar ve anahtarla ek doğrulama reddedilir; parola ve kart + PIN çalışır', async () => {
     const S = await setup('passkey-kart');
     const a = await S.staff('Telefon Sahibi Kişi');
-    const b = await S.staff('Diğer Telefon Kişi');
     const dev = await S.device();
     await S.enable();
     const ca = await S.activeCard(a.emp, dev);
-    const reg = async (email: string) => {
-      const p = request.agent(app.getHttpServer());
-      ok(await p.post('/api/auth/giris').send({ email, password: 'Sube-Parola-2026!' }));
-      const auth = new SoftAuthenticator();
-      const o = ok(await p.post('/api/auth/gecis-anahtari/kayit-secenekleri'));
-      ok(await p.post('/api/auth/gecis-anahtari/kayit').send({ challengeId: o.challengeId, label: 'Telefon', response: auth.register(o.options.challenge) }), 201);
-      return auth;
-    };
-    const authA = await reg(a.email);
-    const authB = await reg(b.email);
+    const p = request.agent(app.getHttpServer());
+    ok(await p.post('/api/auth/giris').send({ email: a.email, password: 'Sube-Parola-2026!' }));
+    expect((await p.post('/api/auth/gecis-anahtari/kayit-secenekleri')).body.code).toBe('STAFF_NO_PASSKEY');
+    expect((await p.post('/api/auth/gecis-anahtari/kayit').send({ challengeId: '00000000-0000-0000-0000-000000000000', label: 'Telefon', response: {} })).status).toBeGreaterThanOrEqual(400);
     const phone = request.agent(app.getHttpServer());
-    const st = ok(await phone.post('/api/auth/kart/anahtar').send({ card: ca.qr, scanKey: key() }));
-    expect(JSON.stringify(st)).not.toMatch(/Telefon Sahibi/);
-    // B'nin anahtarı A'nın kartıyla açmaz
-    expect((await phone.post('/api/auth/kart/anahtar/giris').send({ requestId: st.requestId, challengeId: st.challengeId, response: authB.assert(st.options.challenge) })).status).toBeGreaterThanOrEqual(401);
-    const st2 = ok(await phone.post('/api/auth/kart/anahtar').send({ card: ca.qr, scanKey: key() }));
-    const r = ok(await phone.post('/api/auth/kart/anahtar/giris').send({ requestId: st2.requestId, challengeId: st2.challengeId, response: authA.assert(st2.options.challenge) }));
-    expect(r.user).toMatchObject({ role: 'BRANCH_STAFF', via: 'PASSKEY', sharedDevice: false });
-    // Kapalı şube
-    await S.enable(S.br, { quickLoginEnabled: false });
-    expect((await phone.post('/api/auth/kart/anahtar').send({ card: ca.qr, scanKey: key() })).body.code).toBe('QUICK_LOGIN_BRANCH_OFF');
-    const plain = request.agent(app.getHttpServer());
-    const po = ok(await plain.post('/api/auth/gecis-anahtari/secenekler'));
-    expect((await plain.post('/api/auth/gecis-anahtari/giris').send({ challengeId: po.challengeId, response: authA.assert(po.options.challenge) })).body.code).toBe('QUICK_LOGIN_BRANCH_OFF');
+    const st = await phone.post('/api/auth/kart/anahtar').send({ card: ca.qr, scanKey: key() });
+    expect(st.body.code).toBe('STAFF_NO_PASSKEY');
+    expect(JSON.stringify(st.body)).not.toMatch(/Telefon Sahibi/);
+    expect(await S.t.db.passkeyCredential.count({ where: { tenantId: S.t.tenantId } })).toBe(0);
+    // Kart + PIN girişi (ortak cihaz) etkilenmez
+    await dev.login(ca.qr);
+    expect(ok(await dev.agent.get('/api/auth/ben')).user.role).toBe('BRANCH_STAFF');
   });
 });
 

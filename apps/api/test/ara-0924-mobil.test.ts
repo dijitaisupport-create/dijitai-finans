@@ -46,7 +46,7 @@ class Phone {
   register(code?: string, label = 'Telefonum') {
     return this.agent.post('/api/benim/cihaz/talep').send({ publicKey: this.publicKey, label, ...(code ? { code } : {}) });
   }
-  async proof(action: 'START' | 'END', signer: KeyObject = this.priv) {
+  async proof(action: 'START' | 'END' | 'RECEIVE', signer: KeyObject = this.priv) {
     const n = ok(await this.agent.post('/api/benim/mesai/sinama').send({ action }));
     return { nonce: n.nonce as string, signature: sign('sha256', Buffer.from(n.nonce), { key: signer, dsaEncoding: 'ieee-p1363' }).toString('base64url') };
   }
@@ -388,7 +388,7 @@ describe('09.27–09.29 sorumluluk, zimmet, görevler ve teslimat', () => {
   });
 
   it('13: tekrarlayan görev aynı gün iki kez üretilmez; izinli kişiye atanmış görev işaretlenir; başka şubenin teslimatı açılmaz', async () => {
-    const { t, y, A, br, otherBr, staff, shiftNow } = await setup('m13');
+    const { t, y, A, br, otherBr, staff, shiftNow, registered } = await setup('m13');
     const m = await staff('Sena Yönetici', { manager: true });
     const a = await staff('Tuna Personel');
     const b = await staff('Umut İzinli');
@@ -424,14 +424,19 @@ describe('09.27–09.29 sorumluluk, zimmet, görevler ve teslimat', () => {
     const del = ok(await y.post('/api/mal-kabul/beklenen').send({ businessId: otherBiz, branchId: otherBr, counterpartyId: cp.id, waybillNo: 'IRS-13', waybillDate: today(), expectedDate: today(), lines: [{ name: 'Süt', unit: 'lt', quantity: '30' }] }), 201);
     ok(await y.post(`/api/personel/mobil/kisi/${a.emp}/sorumluluklar`).send({ name: 'Mal kabulü', kind: 'GOODS_RECEIPT' }), 201);
     expect((await a.agent.get(`/api/benim/teslimatlar/${del.id}`)).status).toBe(404);
-    expect((await a.agent.post(`/api/benim/teslimatlar/${del.id}/kabul`).send({ lines: [{ lineId: '00000000-0000-4000-8000-000000000000', quantity: '1' }] })).status).toBe(404);
+    await registered(a);
+    expect((await a.agent.post(`/api/benim/teslimatlar/${del.id}/kabul`).send({ outcome: 'FULL', idempotencyKey: rk(), proof: await a.phone.proof('RECEIVE') })).status).toBe(404);
+    // Başka şubenin teslimat QR'ı da açılmaz
+    const qr = ok(await y.get(`/api/mal-kabul/beklenen/${del.id}`)).qr;
+    expect((await a.agent.post('/api/benim/teslimatlar/qr').send({ qr })).status).toBe(404);
     expect(ok(await a.agent.get('/api/benim/teslimatlar')).deliveries).toHaveLength(0);
     void A;
   });
 
   it('14: 30 süt + 10 kahve beklenir, 30 + 9 gelir → 1 kahve incelemeye; stok yalnız kabul edilen kadar ve bir kez; finans kaydı yok', async () => {
-    const { t, y, A, br, staff } = await setup('m14');
+    const { t, y, A, br, staff, registered } = await setup('m14');
     const a = await staff('Yasemin Kabul');
+    await registered(a);
     ok(await y.post(`/api/personel/mobil/kisi/${a.emp}/sorumluluklar`).send({ name: 'Bar mal kabulü', kind: 'GOODS_RECEIPT' }), 201);
     const wh = ok(await y.post('/api/mal-kabul/depolar').send({ businessId: A, branchId: br, name: 'Bar deposu' }), 201);
     const cp = await t.db.counterparty.create({ data: { tenantId: t.tenantId, name: 'Kahve ve Süt Ltd.', kind: 'SUPPLIER' } });
@@ -446,19 +451,25 @@ describe('09.27–09.29 sorumluluk, zimmet, görevler ve teslimat', () => {
     expect((await a.agent.post(`/api/benim/gorevler/${task.id}/tamamla`).send({})).body.code).toBe('LINKED_TASK');
     const det = ok(await a.agent.get(`/api/benim/teslimatlar/${del.id}`));
     expect(JSON.stringify(det)).not.toMatch(/price|fiyat|unitPrice/i);
-    const lines = det.lines.map((l: { id: string; name: string }) => ({ lineId: l.id, quantity: l.name === 'Süt' ? '30' : '9' }));
-    const [r1, r2] = await Promise.all([a.agent.post(`/api/benim/teslimatlar/${del.id}/kabul`).send({ lines }), a.agent.post(`/api/benim/teslimatlar/${del.id}/kabul`).send({ lines })]);
+    const lines = det.lines.map((l: { id: string; name: string }) => ({ lineId: l.id, received: l.name === 'Süt' ? '30' : '9' }));
+    const recv = async (body: Record<string, unknown>) => a.agent.post(`/api/benim/teslimatlar/${del.id}/kabul`).send({ idempotencyKey: rk(), ...body, proof: await a.phone.proof('RECEIVE') });
+    // Telefon imzası olmadan teslim alınmaz
+    expect((await a.agent.post(`/api/benim/teslimatlar/${del.id}/kabul`).send({ outcome: 'WITH_DIFF', lines, idempotencyKey: rk(), proof: { nonce: 'x'.repeat(20), signature: 'y'.repeat(20) } })).body.code).toBe('DEVICE_PROOF');
+    const key = rk();
+    const [r1, r2] = await Promise.all([recv({ outcome: 'WITH_DIFF', lines, idempotencyKey: key }), recv({ outcome: 'WITH_DIFF', lines, idempotencyKey: key })]);
     expect([r1.status, r2.status]).toEqual([200, 200]);
     const first = r1.body.repeat ? r2.body : r1.body;
-    expect(first.differences).toEqual([{ name: 'Kahve', expected: 10, received: 9, diff: -1 }]);
-    expect(ok(await a.agent.post(`/api/benim/teslimatlar/${del.id}/kabul`).send({ lines })).repeat).toBe(true);
+    expect(first).toMatchObject({ differences: true, diffText: 'Kahve: 1 eksik', status: 'RECEIVED' });
+    expect(ok(await recv({ outcome: 'WITH_DIFF', lines, idempotencyKey: key })).repeat).toBe(true);
+    // Farklı anahtarla ikinci kabul: teslimat kapandı
+    expect((await recv({ outcome: 'FULL' })).body.code).toBe('DELIVERY_CLOSED');
     const receipts = await t.db.goodsReceipt.findMany({ where: { tenantId: t.tenantId } });
     expect(receipts).toHaveLength(1);
     const moves = await t.db.stockMovement.findMany({ where: { receiptId: receipts[0].id } });
     expect(moves.map((x) => Number(x.quantity)).sort((p, q) => p - q)).toEqual([9, 30]);
     const rev = await t.db.reviewItem.findMany({ where: { tenantId: t.tenantId, kind: 'DELIVERY_DIFF' } });
     expect(rev).toHaveLength(1);
-    expect(rev[0].title).toMatch(/Kahve 1 eksik/);
+    expect(rev[0].title).toMatch(/Kahve: 1 eksik/);
     expect(await t.db.journal.count({ where: { tenantId: t.tenantId } })).toBe(journals);
     expect((await t.db.staffTask.findUniqueOrThrow({ where: { id: task.id } })).status).toBe('DONE');
     // Mal kabulü iptali teslimatı ve görevi yeniden açar, stok ters hareketle sıfırlanır
@@ -468,8 +479,8 @@ describe('09.27–09.29 sorumluluk, zimmet, görevler ve teslimat', () => {
     const net = await t.db.stockMovement.aggregate({ where: { tenantId: t.tenantId, warehouseId: wh.id }, _sum: { quantity: true } });
     expect(Number(net._sum.quantity)).toBe(0);
     // Sıfır kabul reddedilir; sonra doğru kabul tek yeni kabul üretir
-    expect((await a.agent.post(`/api/benim/teslimatlar/${del.id}/kabul`).send({ lines: lines.map((l: { lineId: string }) => ({ ...l, quantity: '0' })) })).body.code).toBe('NOTHING_RECEIVED');
-    ok(await a.agent.post(`/api/benim/teslimatlar/${del.id}/kabul`).send({ lines }));
+    expect((await recv({ outcome: 'WITH_DIFF', lines: lines.map((l: { lineId: string }) => ({ ...l, received: '0' })) })).body.code).toBe('NOTHING_RECEIVED');
+    ok(await recv({ outcome: 'WITH_DIFF', lines }));
     expect(await t.db.goodsReceipt.count({ where: { tenantId: t.tenantId, cancelledAt: null } })).toBe(1);
   });
 

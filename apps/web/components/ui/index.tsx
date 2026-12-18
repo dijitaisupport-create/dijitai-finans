@@ -30,11 +30,14 @@ export function Button({ variant = 'secondary', size = 'md', busy, children, dis
 }
 
 export function Card({ title, subtitle, children, actions, id, className }: { title?: string; subtitle?: ReactNode; children: ReactNode; actions?: ReactNode; id?: string; className?: string }) {
+  // Başlık kimliği boşluksuz olmalı (aria-labelledby boşlukla ayrılmış kimlik listesidir)
+  const auto = useId();
+  const hid = `${id ?? auto}-h`;
   return (
-    <section className={className ? `dj-card ${className}` : 'dj-card'} aria-labelledby={title ? `${id ?? title}-h` : undefined} id={id}>
+    <section className={className ? `dj-card ${className}` : 'dj-card'} aria-labelledby={title ? hid : undefined} id={id}>
       {title ? (
         <div style={{ display: 'flex', justifyContent: 'space-between', gap: 'var(--dj-space-3)', alignItems: 'flex-start', flexWrap: 'wrap' }}>
-          <h2 id={`${id ?? title}-h`} style={{ fontSize: 'var(--dj-text-lg)' }}>{title}</h2>
+          <h2 id={hid} style={{ fontSize: 'var(--dj-text-lg)' }}>{title}</h2>
           {actions}
         </div>
       ) : null}

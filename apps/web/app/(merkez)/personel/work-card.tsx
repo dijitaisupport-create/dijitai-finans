@@ -115,7 +115,7 @@ function Form({ card, roles, people, users, canEdit, onDone, branches }: { card:
           {users ? (
             <Field label="Bağlı kullanıcı hesabı" optional hint={card.access ? "Kartın bağlı olduğu hesap (Vardiyam ve bildirim için)." : "Var olan bir hesabı bu karta bağlar. Yeni hesap için aşağıdaki “Sisteme giriş yetkisi ver” seçeneğini kullanın."}>{(id) => <select id={id} value={userId} onChange={(e) => setUser(e.target.value)}><SelectOptions items={users.filter((u) => u.role !== 'OWNER').map((u) => ({ id: u.id, name: `${u.name} · ${u.email}` }))} placeholder="Erişimi yok" /></select>}</Field>
           ) : <p className="dj-small muted" style={{ margin: 0 }}>{card.access ? `${card.access.name} hesabına bağlı.` : 'Kullanıcı hesabına bağlı değil.'} Bağlantıyı kullanıcı yönetimi izni olan yönetici yapar.</p>}
-          {card.access ? <p className="dj-small" style={{ margin: 0 }}><StatusBadge tone={card.access.status === 'ACTIVE' ? 'good' : 'neutral'}>{card.access.status === 'ACTIVE' ? 'Etkin' : 'Kapalı'}</StatusBadge> {ROLE_LABEL[card.access.role] ?? card.access.role}{card.access.permissions.includes('branch_manager') ? ' · Şube yöneticisi' : ''}. Yetkiler Kullanıcılar ekranından değiştirilir.</p> : null}
+          {card.access ? <p className="dj-small" style={{ margin: 0 }}><StatusBadge tone={card.access.status === 'ACTIVE' ? 'good' : 'neutral'}>{card.access.status === 'ACTIVE' ? 'Etkin' : 'Kapalı'}</StatusBadge> {ROLE_LABEL[card.access.role] ?? card.access.role}{card.access.permissions.includes('branch_manager') ? ' · Şube yöneticisi' : ''}{card.access.permissions.includes('branch_cash') ? ' · Kasa işlemleri' : ''}. Yetkiler Kullanıcılar ekranından değiştirilir.</p> : null}
         </section>
       </fieldset>
       {s.error ? <Alert tone="critical" title="Kaydedilemedi">{s.error.message}</Alert> : null}
@@ -140,6 +140,7 @@ function AccessSection({ card, branches, onChanged }: { card: Card; branches: { 
   const [email, setEmail] = useState('');
   const [role, setRole] = useState<'BRANCH_STAFF' | 'FINANCE_STAFF' | 'CENTER_ADMIN'>(card.branchId ? 'BRANCH_STAFF' : 'FINANCE_STAFF');
   const [manager, setManager] = useState(false);
+  const [cash, setCash] = useState(false);
   const [branchId, setBranch] = useState(card.branchId ?? '');
   const [scopeBranch, setScopeBranch] = useState('');
   const [perms, setPerms] = useState<Perm[]>(['import']);
@@ -154,7 +155,7 @@ function AccessSection({ card, branches, onChanged }: { card: Card; branches: { 
     const scopes = role === 'BRANCH_STAFF' ? (branchId ? [{ branchId }] : []) : role === 'FINANCE_STAFF' ? [scopeBranch ? { branchId: scopeBranch } : { businessId: card.businessId }] : [];
     const r = await api<{ email: string; invite: { path: string; expiresAt: string } | null }>(`/personel/${card.id}/kullanici`, {
       method: 'POST',
-      json: { email: email.trim(), role, ...(role === 'BRANCH_STAFF' ? { branchManager: manager } : {}), permissions: role === 'FINANCE_STAFF' ? perms : [], scopes, mode, ...(mode === 'PASSWORD' ? { password } : {}) },
+      json: { email: email.trim(), role, ...(role === 'BRANCH_STAFF' ? { branchManager: manager, cashAccess: cash } : {}), permissions: role === 'FINANCE_STAFF' ? perms : [], scopes, mode, ...(mode === 'PASSWORD' ? { password } : {}) },
     });
     setCreated(r.email); setPassword(''); showInvite(r.invite);
     await onChanged();
@@ -203,6 +204,7 @@ function AccessSection({ card, branches, onChanged }: { card: Card; branches: { 
             {role === 'FINANCE_STAFF' ? <Field label="Kapsam" required hint="Boşsa kartın işletmesinin tamamı">{(id) => <select id={id} value={scopeBranch} onChange={(e) => setScopeBranch(e.target.value)}><SelectOptions items={branches} placeholder={`${meta.businesses.find((b) => b.id === card.businessId)?.name ?? 'İşletme'} (tümü)`} /></select>}</Field> : null}
           </div>
           {role === 'BRANCH_STAFF' ? <label className="dj-check-inline"><input type="checkbox" checked={manager} onChange={(e) => setManager(e.target.checked)} /> Şube yöneticisi (ekip, vardiya ve gün sonu yönetimi; maaş ve merkez onayı yok)</label> : null}
+          {role === 'BRANCH_STAFF' ? <label className="dj-check-inline"><input type="checkbox" checked={cash} onChange={(e) => setCash(e.target.checked)} /> Kasa işlemleri (kasa vardiyası, gün sonu sayımı, kasadan masraf)</label> : null}
           {role === 'FINANCE_STAFF' ? (
             <fieldset className="dj-checks"><legend>İşlem izinleri</legend>
               {PERMS.map((p) => <label key={p.id} className="dj-check-inline" title={p.hint}><input type="checkbox" checked={perms.includes(p.id)} onChange={() => toggle(p.id)} /> {p.label}</label>)}

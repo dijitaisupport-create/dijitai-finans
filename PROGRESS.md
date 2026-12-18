@@ -464,3 +464,8 @@ Yayın adayı f843ff5 korunuyor; yeni commit'ler aynı dalda (`claude/project-th
 - Testler: core 226, API 264 (61 dosya; 15 yeni kabul testi 01–16), e2e 150/150, lint/tsc/derleme temiz; eski kod 41a8b65 yeni şemada 249/249; dolu eski şemada migration 48→49 provası geçti. 57 ekran görüntüsü (360–1440).
 - Düzeltilenler: DEVICE_PROOF 401→409; çok kısa mobil kayıt ekip ekranını çökertiyordu (core `workedMinutes`); tamamlanan görev dikkat listesine düşüyordu; "Bugün: –"; merkez telefon listesi varsayılan olarak yalnız talep/telefonu olanlar.
 - Yapılmayan: gerçek cihaz/PWA, iç mekân GPS, gerçek kart baskısı ve kamera, gerçek kullanıcı testi. Sayım/fire kaynak modülü yok. Rapor docs/ara-09-24-09-29/TESLIM-RAPORU.md.
+
+## Paket 09.30 revizyon (2026-12-18, dal claude/ara-09-24-09-29, YAYIN YOK)
+- İstek 11:55 TSİ: personel ana ekranı (mesai ana eylem, kasa vardiyası yalnız kasa yetkilisine), personelde biyometri yok, ekran açılışında konum kontrolü, çift mesai senaryoları, Dijitai Pass NFC kart tasarımı ve altyapısı, sevkiyat QR ve teslim doğrulaması, teslim seçenekleri ve geçmişi, Holy Cup Master sözleşmesi, sayım/fire belgesi.
+- Testler: core 233, API 278 (62 dosya), e2e tam koşu (rapora bakın), eski kod 41a8b65 yeni şemada, migration provası 48→50 (eski kodla doldurulmuş veritabanı).
+- Ekranlar `/mnt/project-files/paket-09.30/ekranlar/`. Rapor `docs/paket-09.30/TESLIM-RAPORU.md`.

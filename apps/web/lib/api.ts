@@ -50,7 +50,7 @@ async function request<T>(path: string, init?: RequestInit & { json?: unknown })
     body = JSON.stringify(init.json);
   }
   const res = await fetch(`/api${path}`, { ...init, body, headers: { ...headers, ...(init?.headers as Record<string, string>) }, credentials: 'same-origin', cache: 'no-store' });
-  if (res.status === 401 && typeof window !== 'undefined' && !path.startsWith('/auth/')) {
+  if (res.status === 401 && typeof window !== 'undefined' && !path.startsWith('/auth/') && !path.startsWith('/terminal/')) {
     const data = await res.json().catch(() => ({}));
     const reason = data.code ? `?neden=${encodeURIComponent(data.code)}` : '';
     // Oturum düşünce tüm istemci durumu bilerek sıfırlanır (eski kapsamdaki veri bellekte kalmasın)

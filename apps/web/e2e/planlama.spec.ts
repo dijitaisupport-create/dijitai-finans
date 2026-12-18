@@ -47,7 +47,7 @@ test('başa baş ve gelişmiş karşılaştırma: eksik maliyette kesin sonuç y
     await page.getByLabel('Dönem').selectOption({ label: p });
     await expect(page.getByRole('row', { name: /^Toplam/ })).toBeVisible();
   }
-  await page.getByLabel('Yan yana').selectOption('branch');
+  await page.getByLabel('Yan yana', { exact: true }).selectOption('branch');
   await expect(page.getByRole('heading', { name: 'Şubeler yan yana' })).toBeVisible();
   await page.getByLabel('Dönem').selectOption('custom');
   await expect(page.getByLabel('Başlangıç')).toBeVisible();

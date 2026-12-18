@@ -3,9 +3,7 @@ import * as core from '@dijitai-finans/core';
 import { Tx } from '../common/prisma.service';
 import { DomainError } from '../common/errors';
 import { dateOf, fmtDate } from '../common/validate';
-import { AuthContext, isBranchManager } from '../auth/context';
-import { branchPostingCtx } from '../branchops/common';
-import { createGoodsReceipt, receiptBranchOf } from '../receipts/receipts.controller';
+import { AuthContext } from '../auth/context';
 import { MobileService } from './mobile.service';
 
 /**
@@ -241,107 +239,5 @@ export class StaffWorkService {
     await tx.staffTask.update({ where: { id }, data: { employeeId, status: t.status === 'PROBLEM' ? 'OPEN' : t.status } });
     await tx.auditLog.create({ data: { tenantId: ctx.tenantId, userId: ctx.userId, action: 'staff_task.reassign', entity: 'staff_task', entityId: id, data: { from: t.employeeId, to: employeeId } } });
     return { ok: true };
-  }
-
-  // ------------------------------------------------------------ beklenen teslimat (09.29)
-
-  async createDelivery(tx: Tx, ctx: AuthContext, d: { businessId: string; branchId: string; warehouseId?: string | null; counterpartyId: string; waybillNo: string; waybillDate: string; expectedDate: string; lines: { name: string; unit?: string | null; quantity: string; itemId?: string | null }[] }) {
-    if (!(await receiptBranchOf(tx, d.branchId, d.businessId, d.expectedDate))) throw new DomainError('Şube teslim tarihinde bu işletmeye bağlı değil', 'BRANCH_BUSINESS');
-    const cp = await tx.counterparty.findUnique({ where: { id: d.counterpartyId } });
-    if (!cp || !cp.active || cp.kind === 'CUSTOMER') throw new DomainError('Tedarikçi (cari) bulunamadı', 'INVALID_REFERENCE');
-    if (d.warehouseId) {
-      const w = await tx.warehouse.findUnique({ where: { id: d.warehouseId } });
-      if (!w || w.businessId !== d.businessId || (w.branchId && w.branchId !== d.branchId)) throw new DomainError('Depo bu şubeye ait değil', 'INVALID_REFERENCE');
-    }
-    if (await tx.expectedDelivery.findFirst({ where: { businessId: d.businessId, counterpartyId: d.counterpartyId, status: { not: 'CANCELLED' }, waybillNo: { equals: d.waybillNo, mode: 'insensitive' } } })) throw new DomainError('Bu irsaliye için beklenen teslimat zaten var', 'DUPLICATE_WAYBILL', 409);
-    const r = await tx.expectedDelivery.create({ data: { tenantId: ctx.tenantId, businessId: d.businessId, branchId: d.branchId, warehouseId: d.warehouseId ?? null, counterpartyId: d.counterpartyId, waybillNo: d.waybillNo, waybillDate: dateOf(d.waybillDate), expectedDate: dateOf(d.expectedDate), createdById: ctx.userId } });
-    await tx.expectedDeliveryLine.createMany({ data: d.lines.map((l, i) => ({ tenantId: ctx.tenantId, deliveryId: r.id, lineNo: i + 1, itemId: l.itemId ?? null, name: l.name, unit: l.unit ?? null, expectedQty: l.quantity })) });
-    // Görev: şube görevleri açıksa mal kabulü sorumlusuna (birden çoksa ilk atanana; yoksa sahipsiz → yöneticiye görünür)
-    let taskId: string | null = null;
-    if (await this.tasksEnabled(tx, d.branchId)) {
-      const resp = await tx.employeeResponsibility.findFirst({ where: { branchId: d.branchId, kind: 'GOODS_RECEIPT', endedAt: null }, orderBy: { createdAt: 'asc' } });
-      const t = await tx.staffTask.create({ data: { tenantId: ctx.tenantId, branchId: d.branchId, employeeId: resp?.employeeId ?? null, responsibilityId: resp?.id ?? null, date: dateOf(d.expectedDate), title: `${cp.name} teslimatını teslim al (${d.waybillNo})`, linkType: 'DELIVERY', linkId: r.id, createdById: ctx.userId } });
-      taskId = t.id;
-    }
-    await tx.auditLog.create({ data: { tenantId: ctx.tenantId, userId: ctx.userId, action: 'expected_delivery.create', entity: 'expected_delivery', entityId: r.id, data: { branchId: d.branchId, lines: d.lines.length, taskId } } });
-    return { id: r.id, taskId };
-  }
-
-  async cancelDelivery(tx: Tx, ctx: AuthContext, id: string) {
-    const d = await tx.expectedDelivery.findUnique({ where: { id } });
-    if (!d) throw new NotFoundException({ message: 'Teslimat bulunamadı', code: 'NOT_FOUND' });
-    if (d.status === 'RECEIVED') throw new DomainError('Teslim alınan teslimat iptal edilmez; mal kabulünü iptal edin', 'DELIVERY_RECEIVED', 409);
-    if (d.status === 'CANCELLED') return { ok: true, already: true };
-    await tx.expectedDelivery.update({ where: { id }, data: { status: 'CANCELLED', cancelledAt: new Date() } });
-    await tx.staffTask.updateMany({ where: { linkType: 'DELIVERY', linkId: id, status: { not: 'DONE' } }, data: { status: 'CANCELLED' } });
-    await tx.auditLog.create({ data: { tenantId: ctx.tenantId, userId: ctx.userId, action: 'expected_delivery.cancel', entity: 'expected_delivery', entityId: id } });
-    return { ok: true };
-  }
-
-  /** Teslimatı görebilir mi: şubenin mal kabulü sorumlusu veya o şubenin yöneticisi (başka şube hiçbir zaman) */
-  async canReceive(tx: Tx, ctx: AuthContext, e: { id: string; branchId: string | null }, branchId: string) {
-    if (isBranchManager(ctx) && ctx.scope.branchIds.includes(branchId) && e.branchId === branchId) return true;
-    return (await tx.employeeResponsibility.count({ where: { employeeId: e.id, branchId, kind: 'GOODS_RECEIPT', endedAt: null } })) > 0;
-  }
-
-  async myDeliveries(tx: Tx, ctx: AuthContext, e: { id: string; branchId: string | null }) {
-    if (!e.branchId || !(await this.canReceive(tx, ctx, e, e.branchId))) return { allowed: false, deliveries: [] };
-    const rows = await tx.expectedDelivery.findMany({ where: { branchId: e.branchId, status: 'EXPECTED' }, orderBy: [{ expectedDate: 'asc' }] });
-    const cps = new Map((await tx.counterparty.findMany({ where: { id: { in: rows.map((r) => r.counterpartyId) } }, select: { id: true, name: true } })).map((c) => [c.id, c.name]));
-    const counts = await tx.expectedDeliveryLine.groupBy({ by: ['deliveryId'], where: { deliveryId: { in: rows.map((r) => r.id) } }, _count: { _all: true } });
-    return { allowed: true, deliveries: rows.map((r) => ({ id: r.id, supplier: cps.get(r.counterpartyId) ?? '—', waybillNo: r.waybillNo, expectedDate: fmtDate(r.expectedDate), lines: counts.find((c) => c.deliveryId === r.id)?._count._all ?? 0 })) };
-  }
-
-  private async deliveryFor(tx: Tx, ctx: AuthContext, e: { id: string; branchId: string | null }, id: string) {
-    const d = await tx.expectedDelivery.findUnique({ where: { id } });
-    // Başka şubenin teslimatı: yok gibi davran (varlığı ifşa edilmez)
-    if (!d || d.branchId !== e.branchId || !(await this.canReceive(tx, ctx, e, d.branchId))) throw new NotFoundException({ message: 'Teslimat bulunamadı', code: 'NOT_FOUND' });
-    return d;
-  }
-
-  async deliveryDetail(tx: Tx, ctx: AuthContext, e: { id: string; branchId: string | null }, id: string) {
-    const d = await this.deliveryFor(tx, ctx, e, id);
-    const lines = await tx.expectedDeliveryLine.findMany({ where: { deliveryId: id }, orderBy: { lineNo: 'asc' } });
-    const cp = await tx.counterparty.findUnique({ where: { id: d.counterpartyId }, select: { name: true } });
-    // Fiyat ayrı yetkidir: bu yanıtta fiyat yoktur
-    return { id: d.id, status: d.status, supplier: cp?.name ?? '—', waybillNo: d.waybillNo, waybillDate: fmtDate(d.waybillDate), expectedDate: fmtDate(d.expectedDate), lines: lines.map((l) => ({ id: l.id, name: l.name, unit: l.unit, expected: l.expectedQty.toFixed(3), received: l.receivedQty?.toFixed(3) ?? null })) };
-  }
-
-  /**
-   * Teslim al: kabul edilen miktarlarla mevcut mal kabulü akışı BİR KEZ çalışır (satır kilidi + durum kontrolü;
-   * tekrar gönderim aynı sonucu döndürür). Eksik/fazla incelemeye düşer. Cari borç, gider, ödeme veya ikinci irsaliye yok.
-   */
-  async receive(tx: Tx, ctx: AuthContext, e: { id: string; branchId: string | null; fullName: string }, id: string, d: { lines: { lineId: string; quantity: string }[]; note?: string | null }) {
-    await this.deliveryFor(tx, ctx, e, id);
-    await tx.$queryRaw`SELECT id FROM expected_delivery WHERE id = ${id}::uuid FOR UPDATE`;
-    const del = await tx.expectedDelivery.findUniqueOrThrow({ where: { id } });
-    if (del.status === 'RECEIVED') return { ok: true, repeat: true, receiptId: del.receiptId };
-    if (del.status === 'CANCELLED') throw new DomainError('Teslimat iptal edildi', 'DELIVERY_CANCELLED', 409);
-    const lines = await tx.expectedDeliveryLine.findMany({ where: { deliveryId: id }, orderBy: { lineNo: 'asc' } });
-    const got = new Map(d.lines.map((l) => [l.lineId, l.quantity]));
-    if (d.lines.some((l) => !lines.some((x) => x.id === l.lineId))) throw new DomainError('Satır bu teslimata ait değil', 'INVALID_REFERENCE');
-    if (lines.some((l) => !got.has(l.id))) throw new DomainError('Her satır için gelen miktarı girin (gelmeyen için 0)', 'LINES_REQUIRED');
-    const accepted = lines.map((l) => ({ l, q: core.money(got.get(l.id)!) }));
-    if (accepted.every((x) => x.q.isZero())) throw new DomainError('Hiç ürün gelmediyse görevde "Sorun bildir"i kullanın', 'NOTHING_RECEIVED');
-    for (const x of accepted) if (x.q.gt(x.l.expectedQty.mul(10))) throw new DomainError(`${x.l.name}: miktar beklenenin çok üzerinde, kontrol edin`, 'QTY_UNLIKELY');
-    const b = await tx.branch.findUnique({ where: { id: del.branchId }, select: { name: true } });
-    const today = core.todayInTz(this.mobile.tz());
-    const receipt = await createGoodsReceipt(
-      tx,
-      branchPostingCtx(ctx, { branchId: del.branchId }),
-      { businessId: del.businessId, branchId: del.branchId, warehouseId: del.warehouseId, counterpartyId: del.counterpartyId, waybillNo: del.waybillNo, waybillDate: fmtDate(del.waybillDate)!, receivedDate: today, note: d.note ?? undefined, lines: accepted.filter((x) => x.q.gt(0)).map((x) => ({ name: x.l.name, unit: x.l.unit, quantity: x.q.toFixed(3), itemId: x.l.itemId ?? undefined })) },
-      'MANUAL',
-      null,
-    );
-    for (const x of accepted) await tx.expectedDeliveryLine.update({ where: { id: x.l.id }, data: { receivedQty: x.q.toFixed(3) } });
-    await tx.expectedDelivery.update({ where: { id }, data: { status: 'RECEIVED', receiptId: receipt.id, receivedAt: new Date(), receivedById: ctx.userId } });
-    const diff = core.deliveryDiff(accepted.map((x) => ({ name: x.l.name, expected: Number(x.l.expectedQty), received: Number(x.q) })));
-    if (diff.length) {
-      const text = diff.map((x) => `${x.name} ${x.diff < 0 ? `${-x.diff} eksik` : `${x.diff} fazla`}`).join(', ');
-      await tx.reviewItem.create({ data: { tenantId: ctx.tenantId, businessId: del.businessId, branchId: del.branchId, kind: 'DELIVERY_DIFF', title: `${b?.name ?? 'Şube'}: ${del.waybillNo} teslimatında fark (${text})`.slice(0, 300), refType: 'expected_delivery', refId: id } });
-    }
-    await tx.staffTask.updateMany({ where: { linkType: 'DELIVERY', linkId: id, status: { in: ['OPEN', 'PROBLEM'] } }, data: { status: 'DONE', doneAt: new Date(), doneById: ctx.userId, note: diff.length ? 'Teslimatta fark var; incelemeye gönderildi' : null } });
-    await tx.auditLog.create({ data: { tenantId: ctx.tenantId, userId: ctx.userId, action: 'expected_delivery.receive', entity: 'expected_delivery', entityId: id, data: { receiptId: receipt.id, differences: diff.length } } });
-    return { ok: true, repeat: false, receiptId: receipt.id, differences: diff };
   }
 }

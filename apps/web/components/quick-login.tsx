@@ -199,13 +199,19 @@ export function cardPayloadFromText(text: string): string | null {
   return /^DJF1\.[A-Za-z0-9_-]{43}$/.test(t) ? t : null;
 }
 
+/** 09.30 sevkiyat QR'ı (DJS1.<kimlik>.<imza>); içerik yalnız sunucuda doğrulanır */
+export function shipmentQrFromText(text: string): string | null {
+  const t = text.trim();
+  return /^DJS1\.[A-Za-z0-9_.-]{20,160}$/.test(t) ? t : null;
+}
+
 type Detector = { detect: (src: CanvasImageSource) => Promise<{ rawValue: string }[]> };
 
 /**
  * Kamera ile QR okuma. Tarayıcının BarcodeDetector özelliği varsa o, yoksa jsQR kullanılır (görüntü cihazdan çıkmaz).
  * Kamera izni yoksa kullanıcı adı ve parolayla giriş yapılır (kart içeriği bir bağlantı değildir).
  */
-export function QrScanner({ onCard, onCancel }: { onCard: (payload: string) => void; onCancel: () => void }) {
+export function QrScanner({ onCard, onCancel, accept = cardPayloadFromText, hint = 'Kartınızdaki QR kodu çerçevenin içine tutun.', wrong = 'Bu QR kod Dijitai Finans giriş kartı değil. Kartınızdaki QR kodu okutun.', fallback = 'Kamera kullanılamıyorsa kullanıcı adı ve parolayla giriş yapın.' }: { onCard: (payload: string) => void; onCancel: () => void; accept?: (text: string) => string | null; hint?: string; wrong?: string; fallback?: string }) {
   const video = useRef<HTMLVideoElement>(null);
   const [err, setErr] = useState<string | null>(null);
   const done = useRef(false);
@@ -213,15 +219,15 @@ export function QrScanner({ onCard, onCancel }: { onCard: (payload: string) => v
   const handle = useCallback(
     (text: string) => {
       if (done.current) return;
-      const t = cardPayloadFromText(text);
+      const t = accept(text);
       if (t) {
         done.current = true;
         // Okutma bitince kamera hemen kapanır (görüntü tutulmaz, sunucuya gönderilmez)
         streamRef.current?.getTracks().forEach((x) => x.stop());
         onCard(t);
-      } else setErr('Bu QR kod Dijitai Finans giriş kartı değil. Kartınızdaki QR kodu okutun.');
+      } else setErr(wrong);
     },
-    [onCard],
+    [onCard, accept, wrong],
   );
   useEffect(() => {
     let stream: MediaStream | null = null;
@@ -265,7 +271,7 @@ export function QrScanner({ onCard, onCancel }: { onCard: (payload: string) => v
         };
         void tick();
       } catch {
-        if (!stop) setErr('Kamera açılamadı. Tarayıcıya kamera izni verin. Kamera kullanılamıyorsa kullanıcı adı ve parolayla giriş yapın.');
+        if (!stop) setErr(`Kamera açılamadı. Tarayıcıya kamera izni verin. ${fallback}`);
       }
     })();
     return () => {
@@ -273,15 +279,15 @@ export function QrScanner({ onCard, onCancel }: { onCard: (payload: string) => v
       window.clearTimeout(raf);
       stream?.getTracks().forEach((t) => t.stop());
     };
-  }, [handle]);
+  }, [handle, fallback]);
   return (
     <div className="stack">
       <div className="dj-scan">
         <video ref={video} muted playsInline aria-label="Kamera görüntüsü" />
         <span className="dj-scan-frame" aria-hidden="true" />
       </div>
-      <p className="muted dj-small" role="status">Kartınızdaki QR kodu çerçevenin içine tutun.</p>
-      {err ? <Alert tone="warning" title="Kart okunamadı">{err}</Alert> : null}
+      <p className="muted dj-small" role="status">{hint}</p>
+      {err ? <Alert tone="warning" title="Kod okunamadı">{err}</Alert> : null}
       <Button type="button" onClick={onCancel}>Okutmayı bırak</Button>
     </div>
   );

@@ -156,7 +156,7 @@ describe('09.26 Dijitai Pass', () => {
     expect((await y.post(`/api/dijitai-pass/${p1.id}/ata`).send({ employeeId: a.emp })).body.code).toBe('PASS_STATE');
     // Kartta ad/fotoğraf/görev yok: yanıt yalnız seri, QR ve etkinleştirme alanı içerir; veritabanında sır yok
     const row = await t.db.passCard.findUniqueOrThrow({ where: { id: p1.id } });
-    expect(Object.keys(row).sort()).toEqual(['businessId', 'createdAt', 'createdById', 'id', 'note', 'serialNo', 'status', 'tenantId', 'updatedAt']);
+    expect(Object.keys(row).sort()).toEqual(['businessId', 'chipAuth', 'chipCounter', 'chipEnrolledAt', 'chipKeyVersion', 'chipUidHash', 'createdAt', 'createdById', 'id', 'kind', 'note', 'serialNo', 'status', 'tenantId', 'updatedAt']);
     expect(JSON.stringify(list1)).not.toMatch(SECRET_RE);
   });
 

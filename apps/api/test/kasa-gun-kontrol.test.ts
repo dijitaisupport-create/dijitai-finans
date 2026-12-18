@@ -38,7 +38,7 @@ async function branchSetup(label: string) {
   const cash = cashOf(t, 'KF-01');
   ok(await y.put(`/api/sube-ayarlari/${br.id}`).send({ cashAccountId: cash.id, autoApproveLimit: '0', dailyAutoLimit: null, documentRequiredAbove: '0', requireQr: false }), 200);
   const email = `kasiyer-${t.slug}@sube.test`;
-  ok(await y.post('/api/kullanicilar').send({ email, name: 'Kasiyer (sentetik)', role: 'BRANCH_STAFF', password: PW, scopes: [{ branchId: br.id }] }));
+  ok(await y.post('/api/kullanicilar').send({ email, name: 'Kasiyer (sentetik)', role: 'BRANCH_STAFF', password: PW, permissions: ['branch_cash'], scopes: [{ branchId: br.id }] }));
   const z = request.agent(app.getHttpServer());
   ok(await z.post('/api/auth/giris').send({ email, password: PW }), 200);
   return { t, y, z, br, cash };

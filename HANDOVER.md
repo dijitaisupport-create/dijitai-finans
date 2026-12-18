@@ -1,5 +1,10 @@
 # Devir notu (HANDOVER)
 
+## Paket 09.30 revizyon (aynı dal `claude/ara-09-24-09-29`) — YAYIN YOK (ayrı yazılı onay gerekir)
+- Kapsam: personel paneli sadeleştirme ve ayrı **kasa izni** (`branch_cash`); personelde geçiş anahtarı/biyometri kaldırıldı (sunucu `STAFF_NO_PASSKEY`); ekran açılışında tek konum kontrolü, sınamadan sonra taze ölçüm; çift mesai veritabanı kuralı `wr_open_guard`; Dijitai Pass NFC kart türü (DN-), işletme logosu/renkleri/önizleme; NFC altyapısı (yalnız simülasyon, `NFC_SIMULATOR` üretimde kapalı); sevkiyat no + imzalı teslimat QR'ı, şube terminali `/sube/terminal` (kart + PIN), telefonla teslim (imzalı), teslim seçenekleri ve geçmiş; Holy Cup Master sözleşmesi, sayım/fire bağlantıları, NFC mimarisi. Rapor: `docs/paket-09.30/TESLIM-RAPORU.md`.
+- +1 ekleyici migration `20261228010000_paket_0930` (canlı 48→50 bu dal yayınlanırsa). Mevcut şube personeline kasa izni verilir; yeni personelde varsayılan kapalı.
+- Kalan: Kutsal Holding logosu, NTAG 424 DNA doğrulayıcısı ve gerçek okuyucu, doğrulama deposunun çok süreçli yapıya taşınması, HCM geri bildirim yöntemi, gerçek kullanıcı/cihaz testi.
+
 ## Ara paket 09.24–09.29 (dal `claude/ara-09-24-09-29`, 255ce85 üstüne) — YAYIN YOK (ayrı yazılı onay gerekir)
 - Kapsam: mobil personel paneli ve kayıtlı telefon, konum kontrollü mesai (ham koordinat saklanmaz), Dijitai Pass kart envanteri ve devri, sorumluluk şablonları ve zimmet ad listesi, günlük görevler, beklenen teslimat ile mal kabulü bağlantısı. Rapor: `docs/ara-09-24-09-29/TESLIM-RAPORU.md`.
 - +1 ekleyici migration `20261227010000_ara_0924_0929` (canlı 48→49). Şube ayarları `staffMobileEnabled`, `geoClockEnabled`, `tasksEnabled` varsayılan KAPALI. Yeni ortam değişkeni ve bağımlılık yok.

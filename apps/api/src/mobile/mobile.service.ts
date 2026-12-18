@@ -21,7 +21,10 @@ import { fromTs, toTs } from '../staff/staff.service';
  */
 
 export type ClockAction = 'START' | 'END';
-type Nonce = { tenantId: string; userId: string; deviceId: string; action: ClockAction; until: number };
+type Nonce = { tenantId: string; userId: string; deviceId: string; action: ProofAction; issued: number; until: number };
+export type ProofAction = ClockAction | 'RECEIVE';
+/** Paket 09.30: telefon saati ile sunucu saati arasındaki en çok fark (ölçüm sınamadan sonra alınmış olmalı) */
+const SAMPLE_SKEW_MS = 10_000;
 export type ClockFailCode = 'OUTSIDE' | 'LOW_ACCURACY' | 'STALE' | 'INVALID' | 'NO_DEVICE' | 'DEVICE_PROOF' | 'OFF' | 'NO_BRANCH' | 'NOT_OPEN';
 
 const CODE_TTL_HOURS = 24;
@@ -213,7 +216,7 @@ export class MobileService {
 
   // ------------------------------------------------------------ cihaz sınaması
 
-  async challenge(tx: Tx, ctx: AuthContext, action: ClockAction) {
+  async challenge(tx: Tx, ctx: AuthContext, action: ProofAction) {
     const { e } = await this.requireMobile(tx, ctx);
     const dev = await tx.personalDevice.findFirst({ where: { userId: ctx.userId, status: 'ACTIVE' } });
     if (!dev) throw new DomainError(core.GEO_MESSAGE.NO_DEVICE, 'NO_DEVICE', 409, { employeeId: e.id });
@@ -221,21 +224,33 @@ export class MobileService {
     const now = Date.now();
     if (this.nonces.size > 5000) for (const [k, v] of this.nonces) if (v.until < now) this.nonces.delete(k);
     const nonce = randomBytes(24).toString('base64url');
-    this.nonces.set(nonce, { tenantId: ctx.tenantId, userId: ctx.userId, deviceId: dev.id, action, until: now + 60_000 });
+    this.nonces.set(nonce, { tenantId: ctx.tenantId, userId: ctx.userId, deviceId: dev.id, action, issued: now, until: now + 60_000 });
     return { nonce };
   }
 
-  /** İmza doğrulama: sınama tek kullanımlık, 60 sn, aynı kullanıcı + cihaz + eylem için */
-  private proofOk(dev: { id: string; publicKey: string | null }, ctx: AuthContext, action: ClockAction, proof: { nonce: string; signature: string } | undefined) {
+  /**
+   * İmza doğrulama: sınama tek kullanımlık, 60 sn, aynı kullanıcı + cihaz + eylem için. Başarılıysa sınamanın verildiği
+   * an döner (konum ölçümü bu andan sonra alınmış olmalı: önceden alınmış/eski ölçüm mesai işleminde kullanılamaz).
+   */
+  private proofOk(dev: { id: string; publicKey: string | null }, ctx: AuthContext, action: ProofAction, proof: { nonce: string; signature: string } | undefined): number | null {
     const n = proof ? this.nonces.get(proof.nonce) : undefined;
     if (proof) this.nonces.delete(proof.nonce);
-    if (!n || !dev.publicKey || n.deviceId !== dev.id || n.userId !== ctx.userId || n.tenantId !== ctx.tenantId || n.action !== action || n.until < Date.now()) return false;
+    if (!n || !dev.publicKey || n.deviceId !== dev.id || n.userId !== ctx.userId || n.tenantId !== ctx.tenantId || n.action !== action || n.until < Date.now()) return null;
     try {
       const key = createPublicKey({ key: Buffer.from(dev.publicKey, 'base64url'), format: 'der', type: 'spki' });
-      return cryptoVerify('sha256', Buffer.from(proof!.nonce), { key, dsaEncoding: 'ieee-p1363' }, Buffer.from(proof!.signature, 'base64url'));
+      return cryptoVerify('sha256', Buffer.from(proof!.nonce), { key, dsaEncoding: 'ieee-p1363' }, Buffer.from(proof!.signature, 'base64url')) ? n.issued : null;
     } catch {
-      return false;
+      return null;
     }
+  }
+
+  /** Paket 09.30: kayıtlı kişisel telefonla işlem onayı (teslim alma). Telefon kayıtlı değilse veya imza yoksa reddedilir. */
+  async deviceProof(tx: Tx, ctx: AuthContext, action: ProofAction, proof: { nonce: string; signature: string } | undefined) {
+    const dev = await tx.personalDevice.findFirst({ where: { userId: ctx.userId, status: 'ACTIVE' } });
+    if (!dev) throw new DomainError(core.GEO_MESSAGE.NO_DEVICE, 'NO_DEVICE', 409);
+    if (this.proofOk(dev, ctx, action, proof) == null) throw new DomainError('Telefon doğrulanamadı. Sayfayı yenileyip yeniden deneyin.', 'DEVICE_PROOF', 409);
+    await tx.personalDevice.update({ where: { id: dev.id }, data: { lastUsedAt: new Date() } });
+    return dev;
   }
 
   // ------------------------------------------------------------ bugünün şubesi ve vardiyası
@@ -338,7 +353,8 @@ export class MobileService {
       throw new DomainError(core.GEO_MESSAGE[code as keyof typeof core.GEO_MESSAGE] ?? 'Mesai başlatılamadı', code, status, extra);
     };
     if (!dev) return fail('NO_DEVICE', e.branchId, 409);
-    if (!this.proofOk(dev, ctx, 'START', d.proof)) return fail('DEVICE_PROOF', e.branchId, 409);
+    const issued = this.proofOk(dev, ctx, 'START', d.proof);
+    if (issued == null) return fail('DEVICE_PROOF', e.branchId, 409);
     const t = await this.today(tx, e);
     const pick = this.pickShift(t, e.branchId, d.branchId);
     if (!pick.branchId) return fail('NO_BRANCH', null, 403);
@@ -346,6 +362,7 @@ export class MobileService {
     const s = await this.setting(tx, pick.branchId);
     if (!s?.geoClockEnabled || s.geoLat == null) return fail('OFF', pick.branchId, 409);
     if (!d.sample) return fail('INVALID', pick.branchId);
+    if (d.sample.sampledAt < issued - SAMPLE_SKEW_MS) return fail('STALE', pick.branchId);
     const g = core.geoDecision(this.geoSetting(s), d.sample, Date.now());
     if (g.result !== 'OK') return fail(g.result, pick.branchId);
     // Vardiyaya bağla (aynı vardiyanın kaydı yoksa); bağlanamazsa plandan farklı olarak işaretlenir
@@ -364,7 +381,7 @@ export class MobileService {
       await tx.auditLog.create({ data: { tenantId: ctx.tenantId, userId: ctx.userId, action: 'work_record.mobile_start', entity: 'work_record', entityId: r.id, data: { branchId: pick.branchId, reviewFlag: flag } } });
       return { ok: true, repeat: false, recordId: r.id, start: local, reviewFlag: flag };
     } catch (err) {
-      if (err instanceof Error && /wr_no_overlap|exclusion|23P01/.test(err.message)) throw new DomainError('Bu saatlerde girilmiş başka bir çalışma kaydınız var. Yöneticinize bildirin.', 'RECORD_OVERLAP', 409);
+      if (err instanceof Error && /wr_no_overlap|wr_open_overlap|exclusion|23P01/.test(err.message)) throw new DomainError('Bu saatlerde girilmiş başka bir çalışma kaydınız var. Yöneticinize bildirin.', 'RECORD_OVERLAP', 409);
       throw err;
     }
   }
@@ -384,11 +401,13 @@ export class MobileService {
     if (!open) return fail('NOT_OPEN', e.branchId, 409);
     const dev = await tx.personalDevice.findFirst({ where: { userId: ctx.userId, status: 'ACTIVE' } });
     if (!dev) return fail('NO_DEVICE', open.branchId, 409);
-    if (!this.proofOk(dev, ctx, 'END', d.proof)) return fail('DEVICE_PROOF', open.branchId, 409);
+    const issued = this.proofOk(dev, ctx, 'END', d.proof);
+    if (issued == null) return fail('DEVICE_PROOF', open.branchId, 409);
     const s = await this.setting(tx, open.branchId);
     if (!s?.geoClockEnabled || s.geoLat == null) return fail('OFF', open.branchId, 409);
     if (s.geoCheckOnEnd) {
       if (!d.sample) return fail('INVALID', open.branchId);
+      if (d.sample.sampledAt < issued - SAMPLE_SKEW_MS) return fail('STALE', open.branchId);
       const g = core.geoDecision(this.geoSetting(s), d.sample, Date.now());
       if (g.result !== 'OK') return fail(g.result, open.branchId);
     }
@@ -498,7 +517,7 @@ export class MobileService {
         recordId = r.id;
       }
     } catch (err) {
-      if (err instanceof Error && /wr_no_overlap|exclusion|23P01|wr_one_open/.test(err.message)) throw new DomainError('Talep edilen saatler başka bir çalışma kaydıyla çakışıyor', 'RECORD_OVERLAP', 409);
+      if (err instanceof Error && /wr_no_overlap|wr_open_overlap|exclusion|23P01|wr_one_open/.test(err.message)) throw new DomainError('Talep edilen saatler başka bir çalışma kaydıyla çakışıyor', 'RECORD_OVERLAP', 409);
       throw err;
     }
     await tx.workCorrection.update({ where: { id }, data: { status: 'APPROVED', decidedById: ctx.userId, decidedAt: now, decisionNote: note, resultRecordId: recordId } });

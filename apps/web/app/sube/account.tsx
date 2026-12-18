@@ -4,15 +4,14 @@
  * - Ortak cihaz: hareketsizlikte ekran kilidi (şube ayarı, varsayılan 2 dk), sunucu daha uzun hareketsizlikte
  *   oturumu kapatır (varsayılan 15 dk). "Çıkış / Personel değiştir" sunucu oturumunu kapatır, ekranı ve
  *   tarayıcı önbelleğini temizleyip giriş ekranını yeniden yükler.
- * - Kart oturumunda şube yöneticisi yetkisi için ek doğrulama (parola veya geçiş anahtarı).
- * - Kişisel telefon: "Bu telefonda hızlı giriş ayarla" (geçiş anahtarı) ve ilk PIN.
+ * - Kart oturumunda şube yöneticisi yetkisi için ek doğrulama (parola).
+ * - Paket 09.30: şube personelinde parmak izi, yüz veya geçiş anahtarı (biyometri) kullanılmaz; yalnız ilk PIN.
  */
 import { FormEvent, useCallback, useEffect, useRef, useState } from 'react';
-import { startAuthentication } from '@simplewebauthn/browser';
 import { api, ApiError, LOCKED_EVENT } from '@/lib/api';
 import { useApi } from '@/lib/hooks';
 import { Alert, Button, Card, Field } from '@/components/ui';
-import { PasskeyManager, PinPad, usePasskeySupport } from '@/components/quick-login';
+import { PinPad } from '@/components/quick-login';
 
 export interface Terminal {
   lockMinutes: number;
@@ -129,7 +128,6 @@ export function StepUpCard({ onDone }: { onDone: () => void }) {
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
-  const passkey = usePasskeySupport();
   async function withPassword(e: FormEvent) {
     e.preventDefault();
     if (busy || !password) return;
@@ -145,44 +143,15 @@ export function StepUpCard({ onDone }: { onDone: () => void }) {
       setBusy(false);
     }
   }
-  async function withPasskey() {
-    if (busy) return;
-    setBusy(true);
-    setErr(null);
-    try {
-      const o = await api<{ options: Parameters<typeof startAuthentication>[0]['optionsJSON']; challengeId: string }>('/auth/yonetici-dogrula/secenekler', { method: 'POST' });
-      const response = await startAuthentication({ optionsJSON: o.options });
-      await api('/auth/yonetici-dogrula', { method: 'POST', json: { challengeId: o.challengeId, response } });
-      onDone();
-    } catch (x) {
-      setErr(x instanceof ApiError ? x.message : 'Geçiş anahtarı onaylanmadı. Parolanızı kullanın.');
-    } finally {
-      setBusy(false);
-    }
-  }
   return (
     <Card title="Yönetici işlemleri için doğrulayın" subtitle="Kartla girişte şube yöneticisi yetkileri kapalı gelir. Ekip, vardiya ve onay ekranları için kimliğinizi bir kez daha doğrulayın.">
       <form onSubmit={withPassword} className="stack" noValidate>
         {err ? <Alert tone="critical" title="Doğrulanamadı">{err}</Alert> : null}
         <Field label="Parolanız">{(id) => <input id={id} type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />}</Field>
         <Button variant="primary" type="submit" busy={busy} disabled={!password}>Parolayla doğrula</Button>
-        {passkey ? <Button type="button" onClick={() => void withPasskey()} disabled={busy}>Geçiş anahtarıyla doğrula</Button> : null}
         <p className="muted dj-small">Ekran kilitlenince veya çıkış yapınca yönetici yetkisi yeniden kapanır.</p>
       </form>
     </Card>
-  );
-}
-
-/** Kişisel telefonda (ortak cihaz değil) geçiş anahtarı yoksa tek seferlik kurulum önerisi */
-export function QuickSetupHint({ onOpen }: { onOpen: () => void }) {
-  const supported = usePasskeySupport();
-  const list = useApi<{ id: string }[]>(supported ? '/auth/gecis-anahtarlari' : null);
-  if (!supported || list.loading || !list.data || list.data.length) return null;
-  return (
-    <Alert tone="info" title="Bu telefonda hızlı giriş ayarla">
-      Bir kez ayarlayın; sonraki girişlerde kullanıcı adı ve parola yerine parmak izi, yüz veya ekran kilidinizi kullanın.{' '}
-      <button className="dj-linklike" onClick={onOpen}>Hızlı girişi ayarla</button>
-    </Alert>
   );
 }
 
@@ -242,11 +211,10 @@ function CardSection() {
   );
 }
 
-export function BranchAccount({ sharedDevice }: { via?: string; sharedDevice?: boolean }) {
+export function BranchAccount() {
   return (
     <div className="stack">
       <CardSection />
-      <PasskeyManager sharedDevice={sharedDevice} />
     </div>
   );
 }

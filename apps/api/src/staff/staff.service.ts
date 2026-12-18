@@ -457,7 +457,7 @@ export class StaffService {
       await tx.auditLog.create({ data: { tenantId: ctx.tenantId, userId: ctx.userId, action: prev ? 'work_record.update' : 'work_record.create', entity: 'work_record', entityId: r.id, data: { status: d.status } } });
       return { id: r.id };
     } catch (e) {
-      if (e instanceof Error && /wr_no_overlap|exclusion|23P01/.test(e.message)) throw new DomainError('Bu kişinin aynı saatlerde başka çalışma kaydı var', 'RECORD_OVERLAP', 409);
+      if (e instanceof Error && /wr_no_overlap|wr_open_overlap|exclusion|23P01/.test(e.message)) throw new DomainError('Bu kişinin aynı saatlerde başka çalışma kaydı var', 'RECORD_OVERLAP', 409);
       throw e;
     }
   }

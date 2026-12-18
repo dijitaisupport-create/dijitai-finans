@@ -200,6 +200,12 @@ Migration içeren her sürümden önce sunucuda root ile çalıştırılır; can
 - Konum için HTTPS gerekir (canlıda var). Ham koordinat saklanmaz; Nginx erişim günlüğüne gövde yazılmaz (POST gövdesiyle gönderilir).
 - Geri dönüş: şema ekleyici; 41a8b65 yeni tabloları kullanmaz (eski kod yeni şemada 249/249). Mobil kaynaklı açık mesai varsa önce kapatılmalı.
 
+### 9.11 Paket 09.30 — kasa izni, NFC Dijitai Pass, sevkiyat QR ve terminal (yayında değil)
+- Migration (ekleyici): `20261228010000_paket_0930` (9.10 ile birlikte canlı 48→50). Mevcut BRANCH_STAFF hesaplarına `branch_cash` eklenir. Yeni: `wr_open_guard` tetikleyicisi (çakışan çalışma aralığı reddi), pass_card tür/çip sütunları, business logo/yazı rengi, branch_device NFC okuyucu, nfc_read, expected_delivery sevkiyat no/kaynak/stok sahibi, delivery_receipt(+_line), delivery_event.
+- Ortam: `NFC_SIMULATOR` canlıda tanımlanmaz veya `off` olur (üretimde `on` başlatmayı durdurur). Yeni bağımlılık: `decimal.js` (api).
+- Yayın öncesi: mevcut yanlış çakışan açık çalışma kaydı yoksa sorun yok; tetikleyici yalnız yeni yazımları denetler.
+- Geri dönüş: şema ekleyici. Eski Kullanıcılar ekranı kaydederken `branch_cash` iznini düşürür; dönüşte kullanıcı kaydı yapılmamalı veya izin yeniden verilmeli.
+
 ## 10. Yayın kapısı (her sürüm)
 
 - Birim, gerçek PostgreSQL entegrasyon, Playwright (masaüstü + mobil), tip kontrolü, lint ve derleme geçti.

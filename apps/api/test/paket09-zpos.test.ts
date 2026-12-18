@@ -51,7 +51,7 @@ async function setup(label: string) {
   ok(await y.put(`/api/sube-ayarlari/${br.id}`).send({ cashAccountId: cash.id, autoApproveLimit: '0', dailyAutoLimit: null, documentRequiredAbove: '0', requireQr: false }), 200);
   ok(await y.put('/api/baglanti-ayarlari').send({ ocrProvider: 'local', ocrUnitCost: 0, ocrMonthlyLimit: null }), 200);
   const email = `zp-${t.slug}@sube.test`;
-  ok(await y.post('/api/kullanicilar').send({ email, name: 'Kasiyer (sentetik)', role: 'BRANCH_STAFF', password: PW, scopes: [{ branchId: br.id }] }));
+  ok(await y.post('/api/kullanicilar').send({ email, name: 'Kasiyer (sentetik)', role: 'BRANCH_STAFF', password: PW, permissions: ['branch_cash'], scopes: [{ branchId: br.id }] }));
   const z = request.agent(app.getHttpServer());
   ok(await z.post('/api/auth/giris').send({ email, password: PW }), 200);
   const pos1 = t.accounts.find((a) => a.branchId === br.id && a.kind === 'POS_PENDING')!.id;

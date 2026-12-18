@@ -14,7 +14,7 @@ test('aktarım ön izlemesi: satır türü önerisi, satıra tür seçimi, toplu
   const csv = `Tarih;Açıklama;Tutar;Dekont No\n04.12.2026;EFT UCRETI ${ref};-7,50;${ref}-1\n05.12.2026;MARKET ${ref};-180,00;${ref}-2\n06.12.2026;SGK ODEMESI ${ref};-900,00;${ref}-3\n`;
   await page.goto('/aktarim');
   await page.getByLabel('Hesap').selectOption({ label: 'Sahil Banka (TL)' });
-  await page.getByLabel('Dosya').setInputFiles({ name: `satir-${ref}.csv`, mimeType: 'text/csv', buffer: Buffer.from(csv, 'utf8') });
+  await page.getByLabel('Dosya', { exact: true }).setInputFiles({ name: `satir-${ref}.csv`, mimeType: 'text/csv', buffer: Buffer.from(csv, 'utf8') });
   await page.getByRole('button', { name: 'Yükle ve ön izle' }).click();
   await expect(page).toHaveURL(/\/aktarim\/[0-9a-f-]+/);
 
@@ -54,7 +54,7 @@ test('aktarım ön izlemesi: virman satırı kendi hesabına transfer olarak kay
   const kurus = 100 + Math.floor(Math.random() * 9000);
   await page.goto('/aktarim');
   await page.getByLabel('Hesap').selectOption({ label: 'Sahil Banka (TL)' });
-  await page.getByLabel('Dosya').setInputFiles({ name: `virman-${ref}.csv`, mimeType: 'text/csv', buffer: Buffer.from(`Tarih;Açıklama;Tutar;Dekont No\n07.12.2026;VIRMAN ${ref};-${Math.floor(kurus / 100)},${String(kurus % 100).padStart(2, '0')};${ref}-1\n`, 'utf8') });
+  await page.getByLabel('Dosya', { exact: true }).setInputFiles({ name: `virman-${ref}.csv`, mimeType: 'text/csv', buffer: Buffer.from(`Tarih;Açıklama;Tutar;Dekont No\n07.12.2026;VIRMAN ${ref};-${Math.floor(kurus / 100)},${String(kurus % 100).padStart(2, '0')};${ref}-1\n`, 'utf8') });
   await page.getByRole('button', { name: 'Yükle ve ön izle' }).click();
   await expect(page).toHaveURL(/\/aktarim\/[0-9a-f-]+/);
   await expect(page.locator('.dj-rowtype-reason', { hasText: 'Hesaplar arası transfer' })).toBeVisible();

@@ -717,3 +717,10 @@ button.dj-chip:hover, button.dj-chip:focus-visible { border-color: var(--dj-bran
 @media print { .dj-pass-print { display: grid !important; gap: 8mm; } .dj-pass-face { width: 85.6mm; height: 54mm; aspect-ratio: auto; break-inside: avoid; -webkit-print-color-adjust: exact; print-color-adjust: exact; } }
 .dj-check-row { display: flex; gap: var(--dj-space-2); align-items: flex-start; min-height: var(--dj-touch); cursor: pointer; }
 .dj-check-row input { margin-top: 4px; width: 20px; height: 20px; flex: none; }
+.dj-pass-logo { height: 46%; width: auto; max-width: 72%; object-fit: contain; align-self: flex-start; image-rendering: auto; }
+.dj-pass-face[data-kind="nfc"] { background: linear-gradient(135deg, var(--dj-surface-0), var(--dj-surface-1, var(--dj-surface-0))); }
+.dj-pass-preview { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: var(--dj-space-3); max-width: 560px; }
+.dj-ship-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--dj-space-4); align-items: start; }
+.dj-ship-qr { display: grid; justify-items: center; gap: 6px; text-align: center; }
+.dj-ship-qr img { background: #fff; padding: 6px; border-radius: 6px; }
+@media (max-width: 640px) { .dj-ship-head { grid-template-columns: 1fr; } }

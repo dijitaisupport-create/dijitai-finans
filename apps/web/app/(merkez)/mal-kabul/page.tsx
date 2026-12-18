@@ -1,10 +1,12 @@
 'use client';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { FormEvent, useMemo, useState } from 'react';
+import { FormEvent, useEffect, useMemo, useState } from 'react';
+import QRCode from 'qrcode';
 import { api, ApiError } from '@/lib/api';
 import { useApi, useSubmit } from '@/lib/hooks';
-import { date } from '@/lib/format';
+import { date, dateTime } from '@/lib/format';
+import { DeliveryStatus, DeliverySummary, ReceiveForm, qtyText as qtyFmt, receiveBody, type DeliveryLine, type DeliveryView, type ReceiveResult } from '@/components/delivery-receive';
 import { Alert, Button, Card, Dialog, EmptyState, ErrorState, Field, Loading, Money, PageHeader, ProcedureNote, SearchSelect, Segmented, SelectOptions, StatusBadge } from '@/components/ui';
 import { RECEIPT_STATUS, ReceiptStatus } from '@/components/receipt-status';
 import { bizName, useMeta } from '@/components/shell/meta';
@@ -99,6 +101,8 @@ function ReceiptForm({ onClose, expected, onSaved }: { onClose: () => void; expe
   const [branchId, setBranch] = useState('');
   const [warehouseId, setWarehouse] = useState('');
   const [counterpartyId, setCp] = useState('');
+  const [sender, setSender] = useState<'SUPPLIER' | 'WAREHOUSE'>('SUPPLIER');
+  const [senderWh, setSenderWh] = useState('');
   const [waybillNo, setWaybillNo] = useState('');
   const [waybillDate, setWaybillDate] = useState(today);
   const [receivedDate, setReceivedDate] = useState(today);
@@ -112,7 +116,8 @@ function ReceiptForm({ onClose, expected, onSaved }: { onClose: () => void; expe
   const save = useSubmit(async () => {
     // Ara paket 09.29: beklenen teslimat aynı formla girilir; şubedeki sorumlu gelen miktarla kaydeder
     if (expected) {
-      await api('/mal-kabul/beklenen', { method: 'POST', json: { businessId, branchId, warehouseId: warehouseId || null, counterpartyId, waybillNo: waybillNo.trim(), waybillDate, expectedDate: receivedDate, lines: valid.map((l) => ({ name: l.name.trim(), unit: l.unit.trim() || null, quantity: l.quantity.trim() })) } });
+      const from = sender === 'SUPPLIER' ? { counterpartyId, warehouseId: warehouseId || null, waybillNo: waybillNo.trim() } : { senderWarehouseId: senderWh, waybillNo: waybillNo.trim() || null };
+      await api('/mal-kabul/beklenen', { method: 'POST', json: { businessId, branchId, ...from, waybillDate, expectedDate: receivedDate, lines: valid.map((l) => ({ name: l.name.trim(), unit: l.unit.trim() || null, quantity: l.quantity.trim() })) } });
       await onSaved?.();
       onClose();
       return;
@@ -127,17 +132,23 @@ function ReceiptForm({ onClose, expected, onSaved }: { onClose: () => void; expe
     onClose();
     router.push(`/mal-kabul/${r.id}`);
   });
-  const ready = businessId && counterpartyId && waybillNo.trim() && waybillDate && receivedDate && valid.length > 0 && (!expected || branchId);
+  const fromWh = expected && sender === 'WAREHOUSE';
+  const ready = businessId && (fromWh ? senderWh : counterpartyId && waybillNo.trim()) && waybillDate && receivedDate && valid.length > 0 && (!expected || branchId);
   return (
     <form className="stack" onSubmit={(e: FormEvent) => { e.preventDefault(); void save.run(); }}>
       <div className="dj-form">
         <Field label="İşletme">{(id) => <select id={id} value={businessId} onChange={(e) => { setBusiness(e.target.value); setBranch(''); setWarehouse(''); }} required><SelectOptions items={businesses.map((b) => ({ id: b.id, name: b.shortName }))} placeholder="İşletme seçin" /></select>}</Field>
-        <Field label="Tedarikçi" hint={cps.data && !suppliers.length ? 'Önce Cari hesaplar ekranında tedarikçi açın' : undefined}>{(id) => <SearchSelect id={id} label="Tedarikçi" value={counterpartyId} onChange={setCp} placeholder="Tedarikçi seçin" options={suppliers} />}</Field>
-        <Field label="İrsaliye no">{(id) => <input id={id} value={waybillNo} onChange={(e) => setWaybillNo(e.target.value)} maxLength={60} required autoComplete="off" />}</Field>
+        {expected ? <Field label="Gönderen" hint={fromWh ? 'Depodan sevk: stok hareketi depo sisteminde (Holy Cup Master) kalır, burada yalnız teslim denetlenir' : 'Tedarikçiden gelen mal: teslimde mal kabulü ve stok bir kez işlenir'}>{(id) => <select id={id} value={sender} onChange={(e) => setSender(e.target.value as 'SUPPLIER' | 'WAREHOUSE')}><option value="SUPPLIER">Tedarikçi</option><option value="WAREHOUSE">Merkez depo</option></select>}</Field> : null}
+        {fromWh ? (
+          <Field label="Gönderen depo">{(id) => <select id={id} value={senderWh} onChange={(e) => setSenderWh(e.target.value)} required><option value="">Depo seçin</option>{whOpts.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}</select>}</Field>
+        ) : (
+          <Field label="Tedarikçi" hint={cps.data && !suppliers.length ? 'Önce Cari hesaplar ekranında tedarikçi açın' : undefined}>{(id) => <SearchSelect id={id} label="Tedarikçi" value={counterpartyId} onChange={setCp} placeholder="Tedarikçi seçin" options={suppliers} />}</Field>
+        )}
+        <Field label="İrsaliye no" optional={fromWh} hint={fromWh ? 'Boş bırakılırsa sevkiyat numarası kullanılır' : undefined}>{(id) => <input id={id} value={waybillNo} onChange={(e) => setWaybillNo(e.target.value)} maxLength={60} required={!fromWh} autoComplete="off" />}</Field>
         <Field label="İrsaliye tarihi">{(id) => <input id={id} type="date" value={waybillDate} max={today} onChange={(e) => setWaybillDate(e.target.value)} required />}</Field>
         <Field label={expected ? 'Beklenen teslim tarihi' : 'Teslim tarihi'}>{(id) => <input id={id} type="date" value={receivedDate} max={expected ? undefined : today} min={expected ? today : undefined} onChange={(e) => setReceivedDate(e.target.value)} required />}</Field>
         <Field label="Şube" optional={!expected} required={expected} hint={expected ? 'Malı teslim alacak şube' : 'Malın geldiği şube'}>{(id) => <SearchSelect id={id} label="Şube" value={branchId} onChange={setBranch} placeholder={businessId ? 'Şubesiz (merkez)' : 'Önce işletme'} options={branchOpts} />}</Field>
-        <Field label="Depo" optional hint={businessId && whs.data && !whOpts.length ? 'Bu işletmede depo yok; “Depo ve stok” bölümünden ekleyebilirsiniz' : 'Seçilirse stoğa girer'}>{(id) => <select id={id} value={warehouseId} onChange={(e) => setWarehouse(e.target.value)} disabled={!whOpts.length}><option value="">Stok tutulmasın</option>{whOpts.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}</select>}</Field>
+        {fromWh ? null : <Field label="Depo" optional hint={businessId && whs.data && !whOpts.length ? 'Bu işletmede depo yok; “Depo ve stok” bölümünden ekleyebilirsiniz' : 'Seçilirse stoğa girer'}>{(id) => <select id={id} value={warehouseId} onChange={(e) => setWarehouse(e.target.value)} disabled={!whOpts.length}><option value="">Stok tutulmasın</option>{whOpts.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}</select>}</Field>}
         <Field label="Not" optional>{(id) => <input id={id} value={note} onChange={(e) => setNote(e.target.value)} maxLength={500} />}</Field>
       </div>
       <fieldset className="dj-lines">
@@ -155,9 +166,9 @@ function ReceiptForm({ onClose, expected, onSaved }: { onClose: () => void; expe
         <datalist id="dj-units"><option value="adet" /><option value="kg" /><option value="g" /><option value="lt" /><option value="ml" /><option value="koli" /><option value="paket" /></datalist>
         <div><Button type="button" size="sm" onClick={() => setLines((ls) => [...ls, emptyLine()])}>Satır ekle</Button></div>
       </fieldset>
-      <p className="muted" style={{ margin: 0 }}>{expected ? `Kaydedilecek: ${valid.length} satır beklenen teslimat. Mal kabulü şubede gelen miktarla kaydedilince oluşur.` : `Kaydedilecek: ${valid.length} satır mal kabulü. Para hareketi oluşmaz; gider faturayla yazılır.`}</p>
+      <p className="muted" style={{ margin: 0 }}>{expected ? `Kaydedilecek: ${valid.length} satır sevkiyat. Her sevkiyata numara ve teslimat QR’ı verilir; şubede teslim alınınca kaydedilir.` : `Kaydedilecek: ${valid.length} satır mal kabulü. Para hareketi oluşmaz; gider faturayla yazılır.`}</p>
       {save.error ? <Alert tone="critical" title="Kaydedilemedi">{save.error.message}</Alert> : null}
-      <div className="dj-form-actions"><Button type="button" onClick={onClose}>Vazgeç</Button><Button variant="primary" type="submit" busy={save.busy} disabled={!ready}>{expected ? 'Beklenen teslimatı kaydet' : 'Mal kabulünü kaydet'}</Button></div>
+      <div className="dj-form-actions"><Button type="button" onClick={onClose}>Vazgeç</Button><Button variant="primary" type="submit" busy={save.busy} disabled={!ready}>{expected ? 'Sevkiyatı kaydet' : 'Mal kabulünü kaydet'}</Button></div>
     </form>
   );
 }
@@ -206,45 +217,119 @@ function StockSection({ canImport }: { canImport: boolean }) {
   );
 }
 
-interface Expected { id: string; status: 'EXPECTED' | 'RECEIVED' | 'CANCELLED'; statusLabel: string; supplier: string; branchName: string; waybillNo: string; expectedDate: string | null; receiptId: string | null; lines: { name: string; unit: string; expected: string; received: string | null }[] }
-const qtyTr = (v: string) => Number(v).toLocaleString('tr-TR', { maximumFractionDigits: 3 });
+interface Expected { id: string; shipmentNo: string; status: string; statusLabel: string; supplier: string; senderKind: 'SUPPLIER' | 'WAREHOUSE'; source: string; stockOwner: string; branchName: string; waybillNo: string; expectedDate: string | null; lines: DeliveryLine[] }
+type ShipDetail = DeliveryView & { qr: string; source: string; externalRef: string | null; stockOwner: string; events: { stage: string; label: string; actor: string | null; note: string | null; at: string }[]; receipts: { id: string; seq: number; outcomeLabel: string; methodLabel: string; receivedBy: string; at: string; note: string | null; hasPhoto: boolean; goodsReceiptId: string | null; goodsReceiptCancelled: boolean; review: { statusLabel: string; resolution: string | null } | null; lines: { name: string; accepted: string; damaged: string; excess: string; missing: string }[] }[] };
 
 /**
- * Ara paket 09.29 — Beklenen teslimatlar: merkez irsaliye satırlarını önceden girer; şubede mal kabulü sorumlusuna
- * görev düşer. Şube gelen miktarı kaydedince mevcut mal kabulü oluşur (stok bir kez), fark incelemeye gider.
+ * 09.29 + 09.30 Sevkiyatlar (beklenen teslimatlar): her sevkiyatın numarası ve teslimat QR'ı vardır. Şubede kayıtlı
+ * telefon, kart + PIN (terminal) veya merkezden teslim alınır. Tedarikçi teslimatında mal kabulü ve stok bir kez
+ * işlenir; depo/Holy Cup Master sevkiyatında stok o sistemde kalır, burada yalnız teslim denetlenir.
  */
 function ExpectedSection({ canImport }: { canImport: boolean }) {
   const r = useApi<Expected[]>('/mal-kabul/beklenen');
   const [adding, setAdding] = useState(false);
-  const [err, setErr] = useState<string | null>(null);
+  const [openId, setOpenId] = useState<string | null>(null);
   if (r.error) return <ErrorState error={r.error} onRetry={r.reload} />;
   if (!r.data) return <Loading />;
-  const cancel = async (id: string) => { setErr(null); try { await api(`/mal-kabul/beklenen/${id}/iptal`, { method: 'POST', json: {} }); await r.reload(); } catch (e) { setErr(e instanceof ApiError ? e.message : 'İptal edilemedi'); } };
   return (
-    <Card title="Beklenen teslimatlar" subtitle="Şubedeki mal kabulü sorumlusu gelen miktarı telefonundan kaydeder. Eksik veya fazla miktar inceleme kuyruğuna düşer." actions={canImport ? <Button variant="primary" size="sm" onClick={() => setAdding(true)}>Beklenen teslimat gir</Button> : undefined}>
-      {err ? <Alert tone="critical" title={err} /> : null}
+    <Card title="Sevkiyatlar ve beklenen teslimatlar" subtitle="Şubede teslim alan kişi doğrulanır; eksik, fazla veya hasarlı ürün inceleme kuyruğuna düşer." actions={canImport ? <Button variant="primary" size="sm" onClick={() => setAdding(true)}>Sevkiyat gir</Button> : undefined}>
       {r.data.length ? (
         <div className="dj-table-wrap">
           <table className="dj-table">
-            <thead><tr><th>Tedarikçi / irsaliye</th><th>Şube</th><th>Beklenen</th><th>Kalemler (beklenen → gelen)</th><th>Durum</th><th><span className="sr-only">İşlem</span></th></tr></thead>
+            <thead><tr><th>Sevkiyat</th><th>Gönderen</th><th>Alıcı şube</th><th>Beklenen</th><th>Kalem</th><th>Durum</th><th><span className="sr-only">İşlem</span></th></tr></thead>
             <tbody>
               {r.data.map((d) => (
                 <tr key={d.id}>
-                  <td><strong>{d.supplier}</strong><br /><span className="dj-small muted">{d.waybillNo}</span></td>
+                  <td className="dj-pass-serial">{d.shipmentNo}<br /><span className="dj-small muted">{d.waybillNo}</span></td>
+                  <td>{d.supplier}<br /><span className="dj-small muted">{d.source === 'HOLY_CUP_MASTER' ? 'Holy Cup Master' : d.senderKind === 'WAREHOUSE' ? 'Depo' : 'Tedarikçi'}</span></td>
                   <td>{d.branchName}</td>
                   <td>{d.expectedDate ? date(d.expectedDate) : '—'}</td>
-                  <td className="dj-small">{d.lines.map((l) => `${l.name}: ${qtyTr(l.expected)}${l.received != null ? ` → ${qtyTr(l.received)}` : ''} ${l.unit}`).join(' · ')}</td>
-                  <td><StatusBadge tone={d.status === 'RECEIVED' ? (d.lines.some((l) => l.received != null && Number(l.received) !== Number(l.expected)) ? 'warning' : 'good') : d.status === 'EXPECTED' ? 'info' : 'neutral'}>{d.status === 'RECEIVED' && d.lines.some((l) => l.received != null && Number(l.received) !== Number(l.expected)) ? 'Teslim alındı · fark var' : d.statusLabel}</StatusBadge></td>
-                  <td>{d.receiptId ? <Link className="dj-btn" data-size="sm" href={`/mal-kabul/${d.receiptId}`}>Kabulü aç</Link> : d.status === 'EXPECTED' && canImport ? <Button size="sm" variant="ghost" onClick={() => void cancel(d.id)}>İptal et</Button> : null}</td>
+                  <td className="num">{d.lines.length}</td>
+                  <td><DeliveryStatus status={d.status} label={d.statusLabel} /></td>
+                  <td><Button size="sm" onClick={() => setOpenId(d.id)}>Aç</Button></td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
-      ) : <EmptyState title="Beklenen teslimat yok" reason="Tedarikçiden mal gelecekse irsaliye satırlarını girin; şubede sorumluya görev düşer." action={canImport ? <Button onClick={() => setAdding(true)}>Beklenen teslimat gir</Button> : undefined} />}
-      <Dialog open={adding} onClose={() => setAdding(false)} title="Beklenen teslimat gir">
+      ) : <EmptyState title="Sevkiyat yok" reason="Tedarikçiden veya merkez depodan mal gelecekse ürünleri ve miktarları girin; şubede sorumluya görev düşer." action={canImport ? <Button onClick={() => setAdding(true)}>Sevkiyat gir</Button> : undefined} />}
+      <Dialog open={adding} onClose={() => setAdding(false)} title="Sevkiyat gir">
         {adding ? <ReceiptForm expected onClose={() => setAdding(false)} onSaved={r.reload} /> : null}
       </Dialog>
+      <Dialog open={!!openId} onClose={() => { setOpenId(null); void r.reload(); }} title="Sevkiyat">
+        {openId ? <ShipmentDetail id={openId} canImport={canImport} onChanged={r.reload} /> : null}
+      </Dialog>
     </Card>
+  );
+}
+
+const STAGES = [{ value: 'PREPARED', label: 'Hazırlayan' }, { value: 'DISPATCHED', label: 'Depodan çıkaran' }, { value: 'CARRIED', label: 'Taşıyan' }] as const;
+
+function ShipmentDetail({ id, canImport, onChanged }: { id: string; canImport: boolean; onChanged: () => Promise<void> | void }) {
+  const r = useApi<ShipDetail>(`/mal-kabul/beklenen/${id}`);
+  const [qrImg, setQrImg] = useState<string | null>(null);
+  const [stage, setStage] = useState<'PREPARED' | 'DISPATCHED' | 'CARRIED'>('PREPARED');
+  const [actor, setActor] = useState('');
+  const [receiving, setReceiving] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const qr = r.data?.qr;
+  useEffect(() => {
+    let alive = true;
+    if (qr) void QRCode.toDataURL(qr, { margin: 1, width: 320, errorCorrectionLevel: 'M' }).then((u) => { if (alive) setQrImg(u); });
+    return () => { alive = false; };
+  }, [qr]);
+  if (r.error) return <ErrorState error={r.error} onRetry={r.reload} />;
+  if (!r.data) return <Loading />;
+  const d = r.data;
+  const act = async (fn: () => Promise<unknown>) => { setErr(null); try { await fn(); await r.reload(); await onChanged(); } catch (e) { setErr(e instanceof ApiError ? e.message : 'İşlem yapılamadı'); } };
+  return (
+    <div className="stack dj-ship-detail">
+      {err ? <Alert tone="critical" title={err} /> : null}
+      <div className="dj-ship-head">
+        <DeliverySummary d={d} />
+        {qrImg ? (
+          <figure className="dj-ship-qr" style={{ margin: 0 }}>
+            {/* eslint-disable-next-line @next/next/no-img-element -- tarayıcıda üretilen data: QR */}
+            <img src={qrImg} alt={`${d.shipmentNo} teslimat QR kodu`} width={160} height={160} />
+            <figcaption className="dj-small muted">Teslimat QR’ı · {d.shipmentNo}</figcaption>
+            <Button size="sm" className="dj-noprint" onClick={() => window.print()}>Sevk belgesini yazdır</Button>
+          </figure>
+        ) : null}
+      </div>
+      {d.stockOwner === 'EXTERNAL' ? <p className="dj-small muted" style={{ margin: 0 }}>Stok hareketi gönderen sistemde ({d.source === 'HOLY_CUP_MASTER' ? 'Holy Cup Master' : 'depo'}) işlenir; Finans yalnız teslimi ve farkı denetler.</p> : null}
+      <section className="dj-noprint stack" style={{ gap: 8 }}>
+        <h3 style={{ margin: 0 }}>Teslimat geçmişi</h3>
+        <ul className="dj-task-list">
+          {d.events.map((e, i) => <li key={`e${i}`}><span><strong>{e.label}</strong>{e.actor ? ` · ${e.actor}` : ''}<br /><span className="dj-small muted">{dateTime(e.at)}{e.note ? ` · ${e.note}` : ''}</span></span></li>)}
+          {d.receipts.map((x) => (
+            <li key={x.id}>
+              <span>
+                <strong>{x.outcomeLabel}</strong> · {x.receivedBy} · {x.methodLabel}
+                <br /><span className="dj-small muted">{dateTime(x.at)}{x.note ? ` · ${x.note}` : ''}{x.hasPhoto ? ' · fotoğraflı' : ''}</span>
+                <br /><span className="dj-small">{x.lines.map((l) => [`${l.name}: ${qtyFmt(l.accepted)} alındı`, Number(l.missing) ? `${qtyFmt(l.missing)} eksik` : '', Number(l.damaged) ? `${qtyFmt(l.damaged)} hasarlı` : '', Number(l.excess) ? `${qtyFmt(l.excess)} fazla` : ''].filter(Boolean).join(', ')).join(' · ')}</span>
+                {x.review ? <><br /><StatusBadge tone={x.review.statusLabel === 'İncelemede' ? 'warning' : 'good'}>Fark: {x.review.statusLabel}</StatusBadge>{x.review.resolution ? <span className="dj-small muted"> {x.review.resolution}</span> : null}</> : null}
+                {x.goodsReceiptId ? <><br /><Link className="dj-small" href={`/mal-kabul/${x.goodsReceiptId}`}>Mal kabulünü aç{x.goodsReceiptCancelled ? ' (iptal edildi)' : ''}</Link></> : null}
+              </span>
+            </li>
+          ))}
+        </ul>
+      </section>
+      {canImport && d.canReceive ? (
+        <section className="dj-noprint stack" style={{ gap: 8 }}>
+          <h3 style={{ margin: 0 }}>Aşama ekle <span className="dj-small muted">(isteğe bağlı)</span></h3>
+          <div className="row" style={{ gap: 8, alignItems: 'flex-end', flexWrap: 'wrap' }}>
+            <Field label="Aşama">{(fid) => <select id={fid} value={stage} onChange={(e) => setStage(e.target.value as typeof stage)}>{STAGES.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}</select>}</Field>
+            <Field label="Kişi">{(fid) => <input id={fid} value={actor} maxLength={80} onChange={(e) => setActor(e.target.value)} />}</Field>
+            <Button disabled={actor.trim().length < 2} onClick={() => void act(async () => { await api(`/mal-kabul/beklenen/${id}/asama`, { method: 'POST', json: { stage, actorName: actor.trim() } }); setActor(''); })}>Aşamayı kaydet</Button>
+          </div>
+          {receiving ? <ReceiveForm d={d} send={(p, photo) => api<ReceiveResult>(`/mal-kabul/beklenen/${id}/kabul`, { method: 'POST', ...receiveBody(p, photo) })} onDone={() => { void r.reload(); void onChanged(); }} /> : (
+            <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+              <Button onClick={() => setReceiving(true)}>Merkezde teslim al</Button>
+              {d.status === 'EXPECTED' ? <Button variant="ghost" onClick={() => void act(() => api(`/mal-kabul/beklenen/${id}/iptal`, { method: 'POST', json: {} }))}>Sevkiyatı iptal et</Button> : null}
+            </div>
+          )}
+        </section>
+      ) : null}
+    </div>
   );
 }

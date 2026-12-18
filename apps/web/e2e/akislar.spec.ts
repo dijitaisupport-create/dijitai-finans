@@ -95,7 +95,7 @@ test('finans çalışanı: CSV aktarımı ön izleme, onay ve ikinci yüklemede 
   const upload = async () => {
     await page.goto('/aktarim');
     await page.getByLabel('Hesap').selectOption({ label: 'Sahil Banka (TL)' });
-    await page.getByLabel('Dosya').setInputFiles({ name: `ekstre-${ref}.csv`, mimeType: 'text/csv', buffer: Buffer.from(csv, 'utf8') });
+    await page.getByLabel('Dosya', { exact: true }).setInputFiles({ name: `ekstre-${ref}.csv`, mimeType: 'text/csv', buffer: Buffer.from(csv, 'utf8') });
     await page.getByRole('button', { name: 'Yükle ve ön izle' }).click();
     await expect(page).toHaveURL(/\/aktarim\/[0-9a-f-]+/);
   };

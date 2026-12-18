@@ -236,3 +236,14 @@ Kaynak: kullanıcının yüklediği `docs/DIJITAI-KURUMSAL-TASARIM-STANDARDI-V1.
 - Zimmet yalnız ad listesi; sorumluluklar yetki vermez. Sayım/fire için kaynak modül yok, görev metni olarak kalır.
 - Beklenen teslimat mevcut mal kabulü kodunu kullanır (ikinci sistem yok); iptal teslimatı yeniden açar.
 - Yeni özellikler şube bazında varsayılan kapalı (`staffMobileEnabled`, `geoClockEnabled`, `tasksEnabled`).
+
+## Paket 09.30 (2026-12-18)
+- Kasa işlemleri ayrı izin `branch_cash` (BRANCH_STAFF). Mesai herkese. Migration mevcut şube personeline verir; yeni hesaplarda varsayılan kapalı.
+- Şube personeli geçiş anahtarı (biyometri) kullanmaz; merkez/yönetici akışı değişmedi.
+- Konum: mesafe veya koordinat saklanmaz, yalnız sonuç kodu. Ölçüm sunucu sınamasından sonra alınmalı (eski ölçüm reddi).
+- Çift mesai: kaynak ve şubeden bağımsız aralık çakışması veritabanında engellenir; açık kayıt 20 saat dolu sayılır.
+- Dijitai Pass iki tür: QR (DP-, 09.23 korunur) ve NFC (DN-). NFC kartta numara/ad/QR yok. Logo yalnız PNG/JPEG/WEBP ≤256 KB (SVG yok); yazı kontrastı ≥4,5.
+- NFC: UID kanıt değildir; imzalı + sayaçlı içerik + PIN. Hedef NTAG 424 DNA SUN (yazılmadı). Simülatör yalnız geliştirmede.
+- Terminalde kimlik PIN'den sonra gösterilir; doğrulama 5 dk, tek kullanımlık, cihaza bağlı (sunucu belleğinde; tek süreç varsayımı).
+- Sevkiyatın stok sahibi kayıtta sabitlenir: FINANS (tedarikçi → mal kabulü, stok bir kez) veya EXTERNAL (depo/HCM; burada stok/finans hareketi yok). Hasarlı ve fazla stoğa girmez.
+- Ortak `Card` bileşeninde başlık kimliği `useId` ile üretilir (boşluklu başlıkların erişilebilir adı düzeldi).

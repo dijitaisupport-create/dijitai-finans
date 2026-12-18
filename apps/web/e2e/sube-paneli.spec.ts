@@ -32,7 +32,7 @@ async function prepare(req: APIRequestContext) {
   // Pilot varsayılanı kapalıdır; bu akış limitli kendiliğinden onayı da sınar
   expect((await req.put('/api/sube-ayarlari/kendiliginden-onay', { data: { enabled: true } })).ok()).toBeTruthy();
   for (const [who, name] of [['e2e-kasa1', 'Deniz Kasa'], ['e2e-kasa2', 'Ece Vardiya']]) {
-    const r = await req.post('/api/kullanicilar', { data: { email: `${who}@${SLUG}.test`, name, role: 'BRANCH_STAFF', password: PW, permissions: [], scopes: [{ branchId: b.id }] } });
+    const r = await req.post('/api/kullanicilar', { data: { email: `${who}@${SLUG}.test`, name, role: 'BRANCH_STAFF', password: PW, permissions: ['branch_cash'], scopes: [{ branchId: b.id }] } });
     expect([201, 409]).toContain(r.status());
   }
   const l = await (await req.post(`/api/sube-ayarlari/${b.id}/baglanti`, { data: { label: 'E2E kasa önü', expiresInDays: 30 } })).json();
@@ -127,12 +127,12 @@ test('şube paneli: QR giriş, vardiya, masraf, kasa devri, gün sonu ve merkez 
   await settle(page);
   await noHorizontalOverflow(page);
   const dialog = page.getByRole('dialog');
-  await page.getByRole('button', { name: 'Vardiyayı aç' }).click();
+  await page.getByRole('button', { name: 'Kasa vardiyasını aç' }).click();
   await expect(dialog.getByText('Sistemdeki tutar size gösterilmez', { exact: false })).toBeVisible();
   await dialog.getByLabel('Kasada saydığınız para').fill('1.000,00');
-  await dialog.getByRole('button', { name: 'Vardiyayı aç' }).click();
+  await dialog.getByRole('button', { name: 'Kasa vardiyasını aç' }).click();
   await expect(page.getByText('Vardiya açıldı')).toBeVisible();
-  await expect(page.getByText('Vardiya sizde', { exact: false }).first()).toBeVisible();
+  await expect(page.getByText('Kasa sizde', { exact: false }).first()).toBeVisible();
 
   for (const [amount, desc] of [['120', `Deterjan ${tag}`], ['450', `Cam tamiri ${tag}`]]) {
     await page.getByRole('button', { name: 'Fişsiz masraf gir' }).click();
@@ -150,7 +150,7 @@ test('şube paneli: QR giriş, vardiya, masraf, kasa devri, gün sonu ve merkez 
   await expect(page.locator('li', { hasText: `Cam tamiri ${tag}` }).getByText('Onay bekliyor')).toBeVisible();
   await shots('sube-paneli', page);
 
-  await page.getByRole('button', { name: 'Vardiyayı devret' }).click();
+  await page.getByRole('button', { name: 'Kasayı devret' }).click();
   await dialog.getByLabel('Teslim alacak kişi').selectOption({ label: 'Ece Vardiya' });
   await dialog.getByLabel('Kasada saydığınız para').fill('880');
   await dialog.getByRole('button', { name: 'Kasayı devret' }).click();
@@ -170,7 +170,7 @@ test('şube paneli: QR giriş, vardiya, masraf, kasa devri, gün sonu ve merkez 
   await dialog.getByRole('button', { name: 'Teslim al' }).click();
   await expect(page.getByText('Kasa teslim alındı, sayımlar farklı')).toBeVisible();
   await closeDay(page, '870', '500', '0');
-  await expect(page.getByRole('button', { name: 'Vardiyayı aç' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Kasa vardiyasını aç' })).toBeVisible();
   await page.getByRole('group', { name: 'Gönderi türü' }).getByRole('button', { name: /^Gün sonu/ }).click();
   await expect(page.getByText(/Merkez kontrolünde|Sonuçlandı|Düzeltme istendi|Satış/).first()).toBeVisible();
   await logout(page);

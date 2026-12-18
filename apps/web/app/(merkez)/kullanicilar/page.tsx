@@ -61,7 +61,7 @@ export default function UsersPage() {
                       <td><strong>{u.name}</strong>{self ? <span className="muted"> (siz)</span> : null} {u.status === 'DISABLED' ? <StatusBadge tone="neutral">Kapalı</StatusBadge> : null}<div className="muted" style={{ fontSize: 12, overflowWrap: 'anywhere' }}>{u.email}</div></td>
                       <td>{ROLE_LABEL[u.role]}</td>
                       <td style={{ maxWidth: 260 }}>{!u.scopes.length && u.role !== 'CENTER_ADMIN' ? <StatusBadge tone="warning">Kapsam yok, hesap kapalı</StatusBadge> : scopeText(u)}</td>
-                      <td>{u.role === 'OWNER' ? <span className="muted">Yalnız özet</span> : u.role === 'BRANCH_STAFF' ? <span className="muted">{u.permissions.includes('branch_manager') ? 'Şube paneli · Şube yöneticisi' : 'Yalnız şube paneli'}</span> : u.role === 'CENTER_ADMIN' ? 'Tüm izinler' : ['İçe aktarma', ...u.permissions.filter((p) => p !== 'import' && PERM_LABEL[p]).map((p) => PERM_LABEL[p])].join(', ')}</td>
+                      <td>{u.role === 'OWNER' ? <span className="muted">Yalnız özet</span> : u.role === 'BRANCH_STAFF' ? <span className="muted">{[u.permissions.includes('branch_manager') ? 'Şube paneli · Şube yöneticisi' : 'Yalnız şube paneli', u.permissions.includes('branch_cash') ? 'Kasa işlemleri' : null].filter(Boolean).join(' · ')}</span> : u.role === 'CENTER_ADMIN' ? 'Tüm izinler' : ['İçe aktarma', ...u.permissions.filter((p) => p !== 'import' && PERM_LABEL[p]).map((p) => PERM_LABEL[p])].join(', ')}</td>
                       <td><div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
                         <Button size="sm" onClick={() => setEditing(u)}>Düzenle</Button>
                         <Button size="sm" variant="ghost" onClick={() => setResetting(u)}>Parola belirle</Button>
@@ -102,7 +102,7 @@ function UserForm({ user, self, onDone }: { user: User | null; self: boolean; on
   const staff = role === 'BRANCH_STAFF';
   const save = useSubmit(async () => {
     const scopes = staff ? branches.map((branchId) => ({ branchId })) : [...biz.map((businessId) => ({ businessId })), ...branchScopes.map((s) => ({ branchId: s.branchId! }))];
-    const permissions = role === 'FINANCE_STAFF' ? perms.filter((p) => p !== 'manage_users' && p !== 'branch_manager') : staff ? perms.filter((p) => p === 'branch_manager') : [];
+    const permissions = role === 'FINANCE_STAFF' ? perms.filter((p) => p !== 'manage_users' && p !== 'branch_manager' && p !== 'branch_cash') : staff ? perms.filter((p) => p === 'branch_manager' || p === 'branch_cash') : [];
     if (user) await api(`/kullanicilar/${user.id}`, { method: 'PUT', json: { name, ...(user.role !== 'OWNER' && role !== user.role ? { role } : {}), permissions, scopes } });
     else await api('/kullanicilar', { method: 'POST', json: { name, email, password, role, permissions, scopes } });
     await onDone();
@@ -133,6 +133,10 @@ function UserForm({ user, self, onDone }: { user: User | null; self: boolean; on
           <label style={{ display: 'flex', gap: 8, alignItems: 'flex-start', minHeight: 44, marginTop: 8 }}>
             <input type="checkbox" checked={perms.includes('branch_manager')} onChange={() => togglePerm('branch_manager')} />
             <span><strong>Şube yöneticisi</strong> <span className="muted" style={{ fontSize: 13 }}>· Kendi şubesinin ekibini görür, haftalık vardiyayı hazırlar ve yayımlar, gerçekleşen çalışmayı girer. Maaşları, başka şubeleri ve merkez onayını göremez; kendi masrafını kesinleştiremez.</span></span>
+          </label>
+          <label style={{ display: 'flex', gap: 8, alignItems: 'flex-start', minHeight: 44, marginTop: 4 }}>
+            <input type="checkbox" checked={perms.includes('branch_cash')} onChange={() => togglePerm('branch_cash')} />
+            <span><strong>Kasa işlemleri</strong> <span className="muted" style={{ fontSize: 13 }}>· Kasa vardiyasını açar ve kapatır, kasayı devreder, gün sonu sayımını yapar, kasadan masraf öder. İşaretli değilse personel yalnız mesaisini ve görevlerini görür.</span></span>
           </label>
         </fieldset>
       ) : (

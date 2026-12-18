@@ -1,4 +1,5 @@
-import { Body, Controller, ForbiddenException, Get, HttpCode, Param, Post, Query } from '@nestjs/common';
+import { Body, Controller, ForbiddenException, Get, HttpCode, NotFoundException, Param, Post, Query, UploadedFile, UseInterceptors } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
 import { z } from 'zod';
 import * as core from '@dijitai-finans/core';
 import { PrismaService } from '../common/prisma.service';
@@ -9,6 +10,8 @@ import { AuthContext, isBranchManager } from '../auth/context';
 import { fromTs } from '../staff/staff.service';
 import { CORRECTION_KIND_LABEL, CORRECTION_STATUS_LABEL, MobileService, REVIEW_FLAG_LABEL } from './mobile.service';
 import { StaffWorkService } from './staff-work.service';
+import { ShipmentService } from '../shipments/shipment.service';
+import { MAX_DOC_BYTES } from '../documents/doc-store';
 
 const hm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Saat SS:DD biçiminde olmalı');
 /** Konum yalnız bu istek içinde işlenir; şemada saklanacak alan yok */
@@ -20,7 +23,15 @@ const DeviceDto = z.object({ publicKey: z.string().min(80).max(400), label: z.st
 export const CorrectionDto = z.object({ kind: z.enum(['START', 'END', 'BOTH']), date: isoDate, start: hm.nullable().optional(), end: hm.nullable().optional(), reason: z.string().trim().min(3, 'Gerekçe en az 3 karakter').max(300), recordId: uuid.nullable().optional() }).strict();
 const NoteDto = z.object({ note: z.string().trim().max(300).nullable().optional() }).strict();
 const qty = z.union([z.string(), z.number()]).transform((v) => String(v).trim().replace(',', '.')).refine((v) => /^\d{1,12}(\.\d{1,3})?$/.test(v), 'Miktar 0 veya daha büyük, en çok 3 ondalık olmalı');
-const ReceiveDto = z.object({ lines: z.array(z.object({ lineId: uuid, quantity: qty }).strict()).min(1).max(200), note: z.string().trim().max(300).nullable().optional() }).strict();
+const ReceiveDto = z
+  .object({
+    outcome: z.enum(['FULL', 'WITH_DIFF', 'PARTIAL', 'REJECTED']),
+    lines: z.array(z.object({ lineId: uuid, received: qty, damaged: qty.optional() }).strict()).max(200).default([]),
+    note: z.string().trim().max(500).nullable().optional(),
+    idempotencyKey: z.string().regex(/^[A-Za-z0-9_-]{16,64}$/, 'İşlem anahtarı geçersiz'),
+    proof: z.object({ nonce: z.string().min(16).max(128), signature: z.string().min(16).max(256) }).strict(),
+  })
+  .strict();
 
 /**
  * Ara paket 09.24–09.29 personel tarafı ("benim"): yalnız oturumdaki kişinin kendi verisi. Başka kişinin vardiyası,
@@ -33,6 +44,7 @@ export class MobileStaffController {
     private readonly db: PrismaService,
     private readonly mobile: MobileService,
     private readonly work: StaffWorkService,
+    private readonly ship: ShipmentService,
   ) {}
 
   /** Mesai ve telefon kaydı yalnız kişisel oturumla (ortak kasa bilgisayarındaki kart oturumu mesai açmaz) */
@@ -58,7 +70,7 @@ export class MobileStaffController {
       const target = open?.branchId ?? pick.branchId;
       const ts = await this.mobile.setting(tx, target);
       const tasks = await this.work.myTasks(tx, ctx, e);
-      const deliveries = await this.work.myDeliveries(tx, ctx, e);
+      const deliveries = await this.ship.staffDeliveries(tx, ctx, e);
       const resp = await this.work.responsibilitiesOf(tx, e);
       const leave = t.shifts.some((x) => (x.kind === 'ANNUAL_LEAVE' || x.kind === 'OTHER_LEAVE') && x.workDate === t.today);
       return {
@@ -139,7 +151,7 @@ export class MobileStaffController {
   @HttpCode(200)
   challenge(@Auth() ctx: AuthContext, @Body() body: unknown) {
     this.personal(ctx);
-    const { action } = z.object({ action: z.enum(['START', 'END']) }).strict().parse(body);
+    const { action } = z.object({ action: z.enum(['START', 'END', 'RECEIVE']) }).strict().parse(body);
     return this.db.tx(ctx, (tx) => this.mobile.challenge(tx, ctx, action));
   }
 
@@ -227,21 +239,51 @@ export class MobileStaffController {
 
   @Get('teslimatlar')
   deliveries(@Auth() ctx: AuthContext) {
-    return this.db.tx(ctx, async (tx) => this.work.myDeliveries(tx, ctx, await this.mobile.requireMe(tx, ctx)));
+    return this.db.tx(ctx, async (tx) => this.ship.staffDeliveries(tx, ctx, await this.mobile.requireMe(tx, ctx)));
+  }
+
+  /** Teslimat QR'ı (basılı belge veya ekrandan): yalnız kendi şubesindeki sevkiyatı açar; kayıt oluşturmaz */
+  @Post('teslimatlar/qr')
+  @HttpCode(200)
+  deliveryByQr(@Auth() ctx: AuthContext, @Body() body: unknown) {
+    const { qr } = z.object({ qr: z.string().trim().min(10).max(200) }).strict().parse(body);
+    return this.db.tx(ctx, async (tx) => {
+      const e = await this.mobile.requireMe(tx, ctx);
+      const id = this.ship.parseQr(qr, ctx.tenantId);
+      if (!id) throw new DomainError('Bu QR bir Dijitai teslimat kodu değil', 'QR_INVALID', 404);
+      return this.ship.staffDetail(tx, ctx, e, id);
+    });
   }
 
   @Get('teslimatlar/:id')
   delivery(@Auth() ctx: AuthContext, @Param('id') id: string) {
     uuid.parse(id);
-    return this.db.tx(ctx, async (tx) => this.work.deliveryDetail(tx, ctx, await this.mobile.requireMe(tx, ctx), id));
+    return this.db.tx(ctx, async (tx) => this.ship.staffDetail(tx, ctx, await this.mobile.requireMe(tx, ctx), id));
   }
 
+  /**
+   * Teslim al (kayıtlı kişisel telefon): telefon anahtarıyla imzalı sınama zorunlu (mesai/sinama, eylem RECEIVE).
+   * İsteğe bağlı fotoğraf "foto" alanıyla, veriler "data" alanında JSON olarak gönderilir.
+   */
   @Post('teslimatlar/:id/kabul')
   @HttpCode(200)
-  receive(@Auth() ctx: AuthContext, @Param('id') id: string, @Body() body: unknown) {
+  @UseInterceptors(FileInterceptor('foto', { limits: { fileSize: MAX_DOC_BYTES } }))
+  receive(@Auth() ctx: AuthContext, @Param('id') id: string, @UploadedFile() file: Express.Multer.File | undefined, @Body() body: Record<string, unknown>) {
     uuid.parse(id);
-    const d = ReceiveDto.parse(body);
-    return this.db.tx(ctx, async (tx) => this.work.receive(tx, ctx, await this.mobile.requireMe(tx, ctx), id, d), { timeoutMs: 30000 });
+    if (ctx.via === 'CARD') throw new ForbiddenException({ message: 'Ortak cihazda teslim alma, kart ve PIN ile terminal ekranından yapılır', code: 'PERSONAL_DEVICE_ONLY' });
+    const d = ReceiveDto.parse(typeof body?.data === 'string' ? JSON.parse(body.data) : body);
+    return this.db.tx(
+      ctx,
+      async (tx) => {
+        const rep = await this.ship.repeatOf(tx, d.idempotencyKey);
+        if (rep) return rep;
+        const e = await this.mobile.requireMe(tx, ctx);
+        if (!e.branchId || !(await this.ship.receiverRight(tx, ctx.userId, e.id, e.branchId))) throw new NotFoundException({ message: 'Teslimat bulunamadı', code: 'NOT_FOUND' });
+        const dev = await this.mobile.deviceProof(tx, ctx, 'RECEIVE', d.proof);
+        return this.ship.receive(tx, ctx, { method: 'PERSONAL_DEVICE', userId: ctx.userId, employeeId: e.id, name: e.fullName, branchId: e.branchId, deviceId: null, operatorUserId: ctx.userId }, id, d, file ? { buffer: file.buffer, originalname: file.originalname, size: file.size } : undefined).then((r) => ({ ...r, personalDeviceId: dev.id }));
+      },
+      { timeoutMs: 30000 },
+    );
   }
 
   /** Şube yöneticisi değilse ekip uçları yok; bu uç yalnız menüde gösterim için */

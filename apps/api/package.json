@@ -26,6 +26,7 @@
     "@simplewebauthn/server": "14.2.1",
     "@tesseract.js-data/tur": "1.0.0",
     "cookie-parser": "^1.4.7",
+    "decimal.js": "^10.6.0",
     "exceljs": "^4.4.0",
     "heic-convert": "2.1.0",
     "helmet": "^8.1.0",

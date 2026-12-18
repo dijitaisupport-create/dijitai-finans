@@ -55,7 +55,7 @@ describe('Finansal veri sağlığı', () => {
     // Şube personeli onay bekleyen masraf girer → onay eksiği sonucu etkiler
     await y.put(`/api/sube-ayarlari/${br.id}`).send({ cashAccountId: cash.id, autoApproveLimit: '0', dailyAutoLimit: null, documentRequiredAbove: '0', requireQr: false });
     const email = `veli-${t.slug}@sube.test`;
-    await y.post('/api/kullanicilar').send({ email, name: 'Veli (sentetik)', role: 'BRANCH_STAFF', password: 'Sube-Parola-2026!', scopes: [{ branchId: br.id }] });
+    await y.post('/api/kullanicilar').send({ email, name: 'Veli (sentetik)', role: 'BRANCH_STAFF', password: 'Sube-Parola-2026!', permissions: ['branch_cash'], scopes: [{ branchId: br.id }] });
     const s = request.agent(app.getHttpServer());
     await s.post('/api/auth/giris').send({ email, password: 'Sube-Parola-2026!' });
     const cat = await t.db.expenseCategory.findFirstOrThrow({ where: { tenantId: t.tenantId, name: 'Temizlik' } });

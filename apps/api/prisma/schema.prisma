@@ -174,6 +174,11 @@ model Business {
   standalone Boolean  @default(false)
   /// Dijitai Pass kart ön yüz rengi (#RRGGBB)
   passColor  String?
+  /// Paket 09.30: Dijitai Pass ön yüz logosu (PNG/JPEG/WebP ≤256 KB) ve yazı rengi
+  passLogo      Bytes?
+  passLogoType  String?
+  passLogoAt    DateTime?
+  passTextColor String?
   active     Boolean  @default(true)
   createdAt  DateTime @default(now())
 
@@ -2030,6 +2035,9 @@ model BranchDevice {
   revokedById   String?   @db.Uuid
   createdById   String?   @db.Uuid
   createdAt     DateTime  @default(now())
+  /// Paket 09.30: NFC okuyucu yetkisi
+  nfcReader      Boolean  @default(false)
+  nfcReaderLabel String?
 
   @@unique([tenantId, id], map: "bd_tenant_id")
   @@index([tenantId, branchId], map: "bd_branch_idx")
@@ -2248,6 +2256,15 @@ model PassCard {
   /// IN_STOCK, ASSIGNED, LOST, RETIRED
   status      String   @default("IN_STOCK")
   note        String?
+  /// Paket 09.30: QR (basılı QR kart) veya NFC
+  kind           String    @default("QR")
+  /// Çip UID özeti (yalnız arama ipucu; tek başına kimlik kanıtı değil)
+  chipUidHash    String?
+  /// SIMULATED (yalnız geliştirme/test) veya NTAG424_SUN (gerçek kart, doğrulayıcı henüz yok)
+  chipAuth       String?
+  chipKeyVersion Int?
+  chipCounter    Int       @default(0)
+  chipEnrolledAt DateTime?
   createdById String?  @db.Uuid
   createdAt   DateTime @default(now())
   updatedAt   DateTime @default(now())
@@ -2311,16 +2328,25 @@ model ExpectedDelivery {
   businessId     String    @db.Uuid
   branchId       String    @db.Uuid
   warehouseId    String?   @db.Uuid
-  counterpartyId String    @db.Uuid
+  counterpartyId String?   @db.Uuid
   waybillNo      String
   waybillDate    DateTime  @db.Date
   expectedDate   DateTime  @db.Date
-  /// EXPECTED, RECEIVED, CANCELLED
+  /// EXPECTED, PARTIAL, RECEIVED, REJECTED, CANCELLED
   status         String    @default("EXPECTED")
   receiptId      String?   @db.Uuid
   receivedById   String?   @db.Uuid
   receivedAt     DateTime?
   cancelledAt    DateTime?
+  /// Paket 09.30: sevkiyat numarası, gönderen adı (depo/dış sistem), kaynak ve stok sahibi
+  shipmentNo     String
+  senderName     String?
+  /// FINANS, HOLY_CUP_MASTER
+  source         String    @default("FINANS")
+  externalRef    String?
+  /// FINANS (kabul burada stoğa girer) veya EXTERNAL (stok kaynak sistemde)
+  stockOwner     String    @default("FINANS")
+  rejectedAt     DateTime?
   createdById    String?   @db.Uuid
   createdAt      DateTime  @default(now())
 
@@ -2339,6 +2365,8 @@ model ExpectedDeliveryLine {
   unit        String?
   expectedQty Decimal  @db.Decimal(18, 3)
   receivedQty Decimal? @db.Decimal(18, 3)
+  damagedQty  Decimal  @default(0) @db.Decimal(18, 3)
+  excessQty   Decimal  @default(0) @db.Decimal(18, 3)
 
   @@index([tenantId, deliveryId], map: "edl_delivery_idx")
   @@map("expected_delivery_line")
@@ -2387,4 +2415,79 @@ model StaffTask {
 
   @@index([tenantId, branchId, date], map: "st_branch_day")
   @@map("staff_task")
+}
+
+/// Paket 09.30: NFC okuma hareketi (UID, ham okuma veya PIN saklanmaz)
+model NfcRead {
+  id          String   @id @default(uuid()) @db.Uuid
+  tenantId    String   @db.Uuid
+  passCardId  String?  @db.Uuid
+  loginCardId String?  @db.Uuid
+  userId      String?  @db.Uuid
+  deviceId    String   @db.Uuid
+  branchId    String   @db.Uuid
+  /// ENROLL, IDENTIFY, DELIVERY
+  purpose     String
+  result      String
+  at          DateTime @default(now())
+
+  @@index([tenantId, passCardId, at], map: "nr_pass_idx")
+  @@map("nfc_read")
+}
+
+/// Paket 09.30: teslim alma işlemi (kısmi teslimde birden çok)
+model DeliveryReceipt {
+  id                   String   @id @default(uuid()) @db.Uuid
+  tenantId             String   @db.Uuid
+  deliveryId           String   @db.Uuid
+  seq                  Int
+  /// FULL, WITH_DIFF, PARTIAL, REJECTED
+  outcome              String
+  /// NFC_PIN, QR_PIN, PERSONAL_DEVICE, CENTER
+  method               String
+  receivedByUserId     String   @db.Uuid
+  receivedByEmployeeId String?  @db.Uuid
+  operatorUserId       String   @db.Uuid
+  deviceId             String?  @db.Uuid
+  goodsReceiptId       String?  @db.Uuid
+  reviewItemId         String?  @db.Uuid
+  documentId           String?  @db.Uuid
+  note                 String?
+  idempotencyKey       String
+  at                   DateTime @default(now())
+
+  @@unique([tenantId, id], map: "dr_tenant_id")
+  @@unique([tenantId, deliveryId, seq], map: "dr_seq")
+  @@unique([tenantId, idempotencyKey], map: "dr_key")
+  @@map("delivery_receipt")
+}
+
+model DeliveryReceiptLine {
+  id          String  @id @default(uuid()) @db.Uuid
+  tenantId    String  @db.Uuid
+  receiptId   String  @db.Uuid
+  lineId      String  @db.Uuid
+  acceptedQty Decimal @db.Decimal(18, 3)
+  damagedQty  Decimal @default(0) @db.Decimal(18, 3)
+  excessQty   Decimal @default(0) @db.Decimal(18, 3)
+  missingQty  Decimal @default(0) @db.Decimal(18, 3)
+
+  @@index([tenantId, receiptId], map: "drl_receipt_idx")
+  @@map("delivery_receipt_line")
+}
+
+/// Paket 09.30: teslimat aşaması (isteğe bağlı: hazırlayan, depodan çıkaran, taşıyan, teslim alan, inceleme)
+model DeliveryEvent {
+  id          String   @id @default(uuid()) @db.Uuid
+  tenantId    String   @db.Uuid
+  deliveryId  String   @db.Uuid
+  stage       String
+  actorName   String?
+  actorUserId String?  @db.Uuid
+  note        String?
+  at          DateTime @default(now())
+  createdById String?  @db.Uuid
+
+  @@index([tenantId, deliveryId, at], map: "de_delivery_idx")
+  @@map("delivery_event")
 }

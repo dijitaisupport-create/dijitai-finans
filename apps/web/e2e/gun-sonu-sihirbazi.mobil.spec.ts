@@ -37,7 +37,7 @@ test('telefonda gün sonu: nakit + iki POS cihazı, belge, kör sayım, merkez k
     expect(r.status(), await r.text()).toBe(201);
   }
   const staff = `e2e-gs-${tag}@${SLUG}.test`;
-  expect((await req.post('/api/kullanicilar', { data: { email: staff, name: `Gün Sonu ${tag}`, role: 'BRANCH_STAFF', password: PW, permissions: [], scopes: [{ branchId: branch.id }] } })).status()).toBe(201);
+  expect((await req.post('/api/kullanicilar', { data: { email: staff, name: `Gün Sonu ${tag}`, role: 'BRANCH_STAFF', password: PW, permissions: ['branch_cash'], scopes: [{ branchId: branch.id }] } })).status()).toBe(201);
   const link = (await (await req.post(`/api/sube-ayarlari/${branch.id}/baglanti`, { data: { label: 'E2E telefon', expiresInDays: 1 } })).json()).path as string;
   await req.post('/api/auth/cikis');
 
@@ -48,9 +48,9 @@ test('telefonda gün sonu: nakit + iki POS cihazı, belge, kör sayım, merkez k
   await page.getByRole('button', { name: 'Giriş yap' }).click();
   await page.waitForURL(/\/sube$/);
   const dialog = page.getByRole('dialog');
-  await page.getByRole('button', { name: 'Vardiyayı aç' }).first().click();
+  await page.getByRole('button', { name: 'Kasa vardiyasını aç' }).first().click();
   await dialog.getByLabel('Kasada saydığınız para').fill('5.000,00');
-  await dialog.getByRole('button', { name: 'Vardiyayı aç' }).click();
+  await dialog.getByRole('button', { name: 'Kasa vardiyasını aç' }).click();
   await expect(page.getByText('Vardiya açıldı')).toBeVisible();
   await noHorizontalOverflow(page);
   await shots('sube-ana-ekran', page);

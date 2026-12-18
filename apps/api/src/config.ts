@@ -63,6 +63,8 @@ const schema = z.object({
   QUICK_LOGIN: z.enum(['on', 'off']).default('on'),
   /** Paket 09.23: hızlı giriş uçlarında IP başına dakikalık üst sınır (şubeler ortak çıkış IP'si kullanabilir) */
   QUICK_LOGIN_IP_PER_MIN: z.coerce.number().int().min(10).max(100000).default(120),
+  /** Paket 09.30: NFC kart simülatörü (yalnız geliştirme/test; üretimde açılamaz). Boşsa üretim dışında açık. */
+  NFC_SIMULATOR: z.enum(['on', 'off']).optional(),
 });
 
 export type AppConfig = z.infer<typeof schema>;
@@ -78,8 +80,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     if (c.COOKIE_SECURE !== 'true') throw new Error('Üretimde COOKIE_SECURE=true zorunlu');
     if (c.NOTIFY_TRANSPORT === 'live' && c.VAPID_PUBLIC_KEY && !c.VAPID_PRIVATE_KEY) throw new Error('VAPID_PRIVATE_KEY eksik');
     if (c.SECRETS_KEY && Buffer.from(c.SECRETS_KEY, 'base64').length !== 32) throw new Error('SECRETS_KEY 32 baytlık base64 olmalı (openssl rand -base64 32)');
+    if (c.NFC_SIMULATOR === 'on') throw new Error('Üretimde NFC simülatörü açılamaz (NFC_SIMULATOR=on reddedildi)');
     if (/finans_owner|postgres:/.test(c.DATABASE_URL)) throw new Error('Uygulama sahip/süper kullanıcı rolüyle bağlanamaz; finans_app kullanın');
   }
+  c.NFC_SIMULATOR ??= c.NODE_ENV === 'production' ? 'off' : 'on';
   // Test ve geliştirmede gerçek gönderim yapılmaz
   if (c.NODE_ENV !== 'production') c.NOTIFY_TRANSPORT = 'capture';
   return c;

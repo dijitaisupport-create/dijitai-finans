@@ -4,7 +4,7 @@ import { Prisma } from '../generated/prisma/client';
 import { PrismaService, Tx } from '../common/prisma.service';
 import { DomainError } from '../common/errors';
 import { dateOf, fmtDate } from '../common/validate';
-import { AuthContext, inScope, isBranchManager } from '../auth/context';
+import { AuthContext, hasBranchCash, inScope, isBranchManager } from '../auth/context';
 import { LedgerService } from '../ledger/ledger.service';
 import { BranchCashService } from './branch-cash.service';
 import { TransactionsController } from '../transactions/transactions.controller';
@@ -82,6 +82,7 @@ export class BranchExpenseService {
       const e = await tx.employee.findUnique({ where: { id: d.employeeId! } });
       if (!e || !e.active || e.branchId !== b.branchId) throw new DomainError('Masrafı ödeyen personel bu şubenin etkin personeli olmalı', 'EMPLOYEE_SCOPE');
     } else if (d.paidFrom === 'CASH' && !b.cash) throw new DomainError('Şubenin kasası tanımlı değil. Merkez yöneticisine bildirin.', 'BRANCH_CASH_MISSING');
+    if (d.paidFrom === 'CASH' && ctx.role === 'BRANCH_STAFF' && !hasBranchCash(ctx)) throw new DomainError('Kasadan masraf için kasa yetkiniz yok. Kendi cebinizden ödediyseniz “Cebimden” seçin.', 'NO_CASH_PERMISSION', 403);
     const lines = d.lines?.length ? await this.checkLines(tx, d.lines, d.amount) : [];
     const card = d.recurringExpenseId ? await this.checkCard(tx, d.recurringExpenseId, b, d.date) : null;
     // Günlük kendiliğinden onay toplamı için şube bazında sıralı işlem

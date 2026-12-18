@@ -21,3 +21,5 @@ export * from './counterparty-ledger';
 export * from './staffing';
 export * from './quick-login';
 export * from './staff-mobile';
+export * from './shipment';
+export * from './pass-card';

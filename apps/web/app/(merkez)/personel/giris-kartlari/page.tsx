@@ -20,7 +20,7 @@ type CardState = 'AWAITING_ACTIVATION' | 'ACTIVE' | 'SUSPENDED' | 'EXPIRED' | 'R
 interface CardInfo { id: string; card: string; state: CardState; stateLabel: string; activationExpiresAt: string | null; lockedUntil: string | null; lastUsedAt: string | null; useCount: number; issuedAt: string; suspendedAt: string | null; revokedAt: string | null; revokeReason: string | null }
 type Eligible = 'OK' | 'NEEDS_ACCOUNT' | 'NOT_BRANCH_STAFF' | 'ACCOUNT_DISABLED' | 'EMPLOYEE_INACTIVE';
 interface Person { employeeId: string; name: string; branchId: string | null; branchName: string | null; jobRole: string | null; eligible: Eligible; card: CardInfo | null; hasLiveCard: boolean; previousCards: number }
-interface Device { id: string; branchId: string; branchName: string; label: string; platform: string | null; status: 'ACTIVE' | 'PAIRING' | 'PAIR_EXPIRED' | 'REVOKED'; pairExpiresAt: string | null; pairedAt: string | null; lastSeenAt: string | null; lockedUntil: string | null; revokedAt: string | null }
+interface Device { id: string; branchId: string; branchName: string; label: string; platform: string | null; status: 'ACTIVE' | 'PAIRING' | 'PAIR_EXPIRED' | 'REVOKED'; pairExpiresAt: string | null; pairedAt: string | null; lastSeenAt: string | null; lockedUntil: string | null; revokedAt: string | null; nfcReader?: boolean; nfcReaderLabel?: string | null }
 interface Branch { id: string; name: string; businessId: string; quickLoginEnabled: boolean; cardShiftOnly: boolean; terminalLockMinutes: number; terminalCloseMinutes: number; devices: number }
 interface ListResp { people: Person[]; branches: Branch[]; devices: Device[]; canManage: boolean; summary: { active: number; awaitingActivation: number; suspended: number; expired: number; locked: number; withoutCard: number; needsAccount: number } }
 type Issued = { cardId: string; employeeId: string; name: string; displayName: string; card: string; cardNo: string; qr: string; activationCode: string; activationExpiresAt: string };
@@ -38,7 +38,7 @@ export default function QuickLoginPage() {
   const list = useApi<ListResp>('/giris-kartlari');
   return (
     <>
-      <PageHeader title="Hızlı giriş" description="Şube personeli kişisel QR kartını şubedeki yetkili cihazda okutup 6 haneli PIN’iyle girer; kendi telefonunda geçiş anahtarı kullanabilir. Merkez, finans ve patron hesapları kartla açılmaz." />
+      <PageHeader title="Hızlı giriş" description="Şube personeli Dijitai Pass kartını (QR veya NFC) şubedeki yetkili cihazda okutup 6 haneli PIN’iyle doğrular. Personelde parmak izi veya yüz doğrulaması kullanılmaz. Merkez, finans ve patron hesapları kartla açılmaz." />
       <div className="dj-seg-scroll" style={{ marginBottom: 'var(--dj-space-4)' }}>
         <Segmented label="Bölüm" value={view} onChange={setView} options={[{ value: 'kartlar', label: 'Kartlar' }, { value: 'pass', label: 'Dijitai Pass' }, { value: 'cihazlar', label: 'Yetkili cihazlar' }, { value: 'ayarlar', label: 'Şube ayarları' }, { value: 'hareketler', label: 'Giriş hareketleri' }]} />
       </div>
@@ -318,6 +318,17 @@ function DevicesView({ data, reload }: { data: ListResp; reload: () => void }) {
       setMsg({ tone: 'critical', title: 'Yapılamadı', text: msgOf(e) });
     }
   }
+  async function toggleNfc(d: Device) {
+    const on = !d.nfcReader;
+    if (!on && !(await confirm({ title: 'NFC okuyucu yetkisi kaldırılsın mı?', message: `${d.label} cihazında NFC kart okutma ve teslimat doğrulaması kapanır.`, undo: 'Yeniden işaretleyebilirsiniz.', confirmLabel: 'NFC yetkisini kaldır' }))) return;
+    try {
+      await api(`/sube-cihazlari/${d.id}/nfc`, { method: 'PUT', json: { reader: on, label: on ? d.label : null } });
+      setMsg({ tone: 'good', title: on ? `${d.label} NFC okuyucu olarak işaretlendi` : `${d.label} NFC okuyucu yetkisi kaldırıldı` });
+      reload();
+    } catch (e) {
+      setMsg({ tone: 'critical', title: 'Yapılamadı', text: msgOf(e) });
+    }
+  }
   return (
     <div className="stack">
       {confirmUi}
@@ -336,12 +347,14 @@ function DevicesView({ data, reload }: { data: ListResp; reload: () => void }) {
                     <div>
                       <strong>{d.label}</strong> <StatusBadge tone={DEVICE_STATE[d.status].tone}>{DEVICE_STATE[d.status].label}</StatusBadge>
                       {d.lockedUntil ? <> <StatusBadge tone="warning">Çok hatalı deneme · bekliyor</StatusBadge></> : null}
+                      {d.nfcReader ? <> <StatusBadge tone="info">NFC okuyucu</StatusBadge></> : null}
                       <div className="dj-small muted">{d.platform ? `${d.platform} · ` : ''}{d.pairedAt ? `eşleşti ${dateTime(d.pairedAt)}` : 'henüz eşleşmedi'}{d.lastSeenAt ? ` · son kullanım ${dateTime(d.lastSeenAt)}` : ''}</div>
                     </div>
                     {data.canManage && d.status !== 'REVOKED' ? (
                       <div className="dj-row-actions">
                         {d.lockedUntil ? <Button size="sm" onClick={() => run(d, 'unlock')}>Kilidi aç</Button> : null}
                         <Button size="sm" onClick={() => run(d, 'repair')}>{d.status === 'ACTIVE' ? 'Yeniden eşleştir' : 'Yeni bağlantı'}</Button>
+                        {d.status === 'ACTIVE' ? <Button size="sm" variant="ghost" onClick={() => void toggleNfc(d)}>{d.nfcReader ? 'NFC yetkisini kaldır' : 'NFC okuyucu yap'}</Button> : null}
                         <Button size="sm" variant="ghost" onClick={() => run(d, 'revoke')}>Yetkiyi kaldır</Button>
                       </div>
                     ) : null}
@@ -693,64 +706,71 @@ function EventTable({ title, subtitle, rows }: { title: string; subtitle?: strin
   );
 }
 
-// ------------------------------------------------------------------ Ara paket 09.26: Dijitai Pass
+// ------------------------------------------------------------------ Ara paket 09.26 + 09.30: Dijitai Pass (QR ve NFC)
 
-interface PassRow { id: string; serialNo: string; businessId: string; status: 'IN_STOCK' | 'ASSIGNED' | 'LOST' | 'RETIRED'; statusLabel: string; holder: { employeeId: string; name: string; branchName: string | null; card: { state: string; stateLabel: string } } | null; history: { employeeName: string; from: string; to: string | null; endLabel: string | null }[] }
-interface PassResp { canManage: boolean; businesses: { id: string; name: string; passColor: string | null }[]; passes: PassRow[] }
+interface Chip { enrolled: boolean; mode: string | null; modeLabel: string; enrolledAt: string | null }
+interface PassRow { id: string; serialNo: string; businessId: string; kind: 'QR' | 'NFC'; kindLabel: string; chip: Chip | null; status: 'IN_STOCK' | 'ASSIGNED' | 'LOST' | 'RETIRED'; statusLabel: string; holder: { employeeId: string; name: string; branchName: string | null; card: { state: string; stateLabel: string } } | null; history: { employeeName: string; from: string; to: string | null; endLabel: string | null }[] }
+interface PassBiz { id: string; name: string; passColor: string | null; passTextColor: string | null; logo: string | null }
+interface PassResp { canManage: boolean; businesses: PassBiz[]; nfcSimulator: boolean; readers: { id: string; label: string; branchName: string }[]; passes: PassRow[] }
+interface NfcRead { at: string; purposeLabel: string; resultLabel: string; ok: boolean; device: string; branch: string; user: string | null }
 const PASS_TONE: Record<PassRow['status'], Tone> = { IN_STOCK: 'neutral', ASSIGNED: 'good', LOST: 'critical', RETIRED: 'neutral' };
 
 /**
- * Fiziksel kart envanteri: seri numarası sabittir, kişi bağlantısı zaman aralıklıdır. Devir: "Kartı teslim al" → yeni
+ * Fiziksel kart envanteri: envanter numarası sabittir, kişi bağlantısı zaman aralıklıdır. Devir: "Kartı teslim al" → yeni
  * kişiye ata. Teslim alınca o kartın oturumları ve bekleyen etkinleştirmeleri kapanır, eski QR reddedilir.
+ * NFC kartta numara ve QR basılmaz; kart yetkili okuyucuda tanımlanır (gerçek donanım yoksa yalnız simülasyon).
  */
 function PassView({ people, reload }: { people: Person[]; reload: () => void }) {
   const r = useApi<PassResp>('/dijitai-pass');
   const [biz, setBiz] = useState('');
+  const [kind, setKind] = useState<'all' | 'QR' | 'NFC'>('all');
   const [q, setQ] = useState('');
   const [msg, setMsg] = useState<{ tone: Tone; text: string } | null>(null);
   const [assign, setAssign] = useState<PassRow | null>(null);
   const [hist, setHist] = useState<PassRow | null>(null);
+  const [enroll, setEnroll] = useState<PassRow | null>(null);
   const [print, setPrint] = useState<PassPrint | null>(null);
-  const [count, setCount] = useState('10');
-  const [color, setColor] = useState<string | null>(null);
   const [confirmEl, confirm] = useConfirm();
   if (r.error) return <ErrorState error={r.error} onRetry={r.reload} />;
   if (!r.data) return <Loading />;
   const d = r.data;
   const bizId = biz || d.businesses[0]?.id || '';
   const b = d.businesses.find((x) => x.id === bizId);
-  const rows = d.passes.filter((p) => p.businessId === bizId && (!q || trMatch(`${p.serialNo} ${p.holder?.name ?? ''}`, q)));
+  const rows = d.passes.filter((p) => p.businessId === bizId && (kind === 'all' || p.kind === kind) && (!q || trMatch(`${p.serialNo} ${p.holder?.name ?? ''}`, q)));
   const counts = { stock: rows.filter((p) => p.status === 'IN_STOCK').length, assigned: rows.filter((p) => p.status === 'ASSIGNED').length, lost: rows.filter((p) => p.status === 'LOST').length };
   const run = async (fn: () => Promise<string>) => { try { setMsg({ tone: 'good', text: await fn() }); await r.reload(); reload(); } catch (e) { setMsg({ tone: 'critical', text: msgOf(e) }); } };
   const giveBack = async (p: PassRow, reason: 'RETURNED' | 'LOST' | 'RETIRED') => {
-    const t = { RETURNED: { title: `${p.serialNo} teslim alınsın mı?`, message: `${p.holder?.name ?? 'Kişi'} bu kartla artık giriş yapamaz; kartın açık oturumları kapanır. Kart boşa düşer ve başka kişiye atanabilir.`, label: 'Kartı teslim al' }, LOST: { title: `${p.serialNo} kayıp olarak işaretlensin mi?`, message: 'Kart hemen kapanır ve yeniden atanamaz.', label: 'Kayıp bildir' }, RETIRED: { title: `${p.serialNo} kullanımdan kaldırılsın mı?`, message: 'Hasarlı veya iade edilmeyecek kartlar için. Yeniden atanamaz.', label: 'Kullanımdan kaldır' } }[reason];
-    if (!(await confirm({ title: t.title, message: t.message, undo: reason === 'RETURNED' ? 'Kartı aynı kişiye yeniden atayabilirsiniz (yeni QR ve PIN gerekir).' : 'Geri alınmaz.', confirmLabel: t.label, danger: reason !== 'RETURNED' }))) return;
+    const t = { RETURNED: { title: `${p.serialNo} teslim alınsın mı?`, message: `${p.holder?.name ?? 'Kişi'} bu kartla artık giriş yapamaz; kartın açık oturumları kapanır. Kart boşa düşer ve başka kişiye atanabilir.`, label: 'Kartı teslim al' }, LOST: { title: `${p.serialNo} kayıp olarak işaretlensin mi?`, message: 'Kart hemen kapanır ve yeniden atanamaz. Okutulursa reddedilir ve hareketlerde görünür.', label: 'Kayıp bildir' }, RETIRED: { title: `${p.serialNo} kullanımdan kaldırılsın mı?`, message: 'Hasarlı veya iade edilmeyecek kartlar için. Yeniden atanamaz.', label: 'Kullanımdan kaldır' } }[reason];
+    if (!(await confirm({ title: t.title, message: t.message, undo: reason === 'RETURNED' ? 'Kartı aynı kişiye yeniden atayabilirsiniz (yeni PIN gerekir).' : 'Geri alınmaz.', confirmLabel: t.label, danger: reason !== 'RETURNED' }))) return;
     await run(async () => { const x = await api<{ endedSessions: number }>(`/dijitai-pass/${p.id}/iade`, { method: 'POST', json: { reason } }); return `${p.serialNo}: ${reason === 'RETURNED' ? 'teslim alındı' : reason === 'LOST' ? 'kayıp bildirildi' : 'kullanımdan kaldırıldı'}${x.endedSessions ? ` · ${x.endedSessions} oturum kapatıldı` : ''}`; });
   };
   const eligible = people.filter((p) => p.eligible === 'OK');
   return (
     <div className="stack">
       {confirmEl}
-      <ProcedureNote>Dijitai Pass, işletmenin elindeki numaralı fiziksel karttır. Kartı kişiye atadığınızda arka yüzü QR ile basılır ve kişi ilk okutmada kendi PIN’ini belirler. Personel ayrılınca “Kartı teslim al” deyin; kart boşa düşer, başka kişiye atanınca yeni QR basılır ve eski QR çalışmaz. Kartta ad, fotoğraf ve PIN yoktur.</ProcedureNote>
+      <ProcedureNote>Dijitai Pass, işletmenin elindeki fiziksel karttır ve iki türü vardır. QR kartın arka yüzüne atamada QR basılır. NFC kartta numara, ad veya QR yoktur; kart şubedeki yetkili okuyucuda tanımlanır ve her okutmada PIN istenir. Personel ayrılınca “Kartı teslim al” deyin; kart boşa düşer ve başka kişiye atanabilir.</ProcedureNote>
       {msg ? <Alert tone={msg.tone} title={msg.text} action={<button className="dj-linklike" onClick={() => setMsg(null)}>Kapat</button>} /> : null}
       <Card title="Kart envanteri" subtitle={b ? `${b.name}: ${counts.stock} boşta · ${counts.assigned} kişide${counts.lost ? ` · ${counts.lost} kayıp` : ''}` : undefined}>
         <div className="dj-form-row">
           <Field label="İşletme">{(id) => <select id={id} value={bizId} onChange={(e) => setBiz(e.target.value)}>{d.businesses.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select>}</Field>
-          <Field label="Seri no veya kişi ara">{(id) => <input id={id} type="search" value={q} onChange={(e) => setQ(e.target.value)} />}</Field>
+          <Field label="Kart türü">{(id) => <select id={id} value={kind} onChange={(e) => setKind(e.target.value as typeof kind)}><option value="all">Tümü</option><option value="NFC">NFC kart</option><option value="QR">QR kart</option></select>}</Field>
+          <Field label="Envanter no veya kişi ara">{(id) => <input id={id} type="search" value={q} onChange={(e) => setQ(e.target.value)} />}</Field>
         </div>
         {rows.length ? (
           <div className="dj-table-wrap">
             <table className="dj-table">
-              <thead><tr><th>Seri no</th><th>Durum</th><th>Kişi</th><th><span className="sr-only">İşlemler</span></th></tr></thead>
+              <thead><tr><th>Envanter no</th><th>Tür</th><th>Durum</th><th>Kişi</th><th><span className="sr-only">İşlemler</span></th></tr></thead>
               <tbody>
                 {rows.map((p) => (
                   <tr key={p.id}>
                     <td className="dj-pass-serial">{p.serialNo}</td>
+                    <td>{p.kindLabel}{p.chip ? <><br /><span className="dj-small muted">{p.chip.enrolled ? p.chip.modeLabel : 'Okuyucuda tanımlanmadı'}</span></> : null}</td>
                     <td><StatusBadge tone={PASS_TONE[p.status]}>{p.statusLabel}</StatusBadge></td>
                     <td>{p.holder ? <>{p.holder.name}<br /><span className="dj-small muted">{p.holder.branchName ?? ''}{p.holder.card ? ` · ${p.holder.card.stateLabel}` : ''}</span></> : <span className="muted">—</span>}</td>
                     <td>
                       <span className="dj-row-actions">
                         {p.status === 'IN_STOCK' && d.canManage ? <Button size="sm" variant="primary" onClick={() => setAssign(p)}>Kişiye ata</Button> : null}
+                        {p.kind === 'NFC' && d.canManage && (p.status === 'IN_STOCK' || p.status === 'ASSIGNED') ? <Button size="sm" onClick={() => setEnroll(p)}>{p.chip?.enrolled ? 'Okuyucu ve okumalar' : 'Okuyucuda tanımla'}</Button> : null}
                         {p.status === 'ASSIGNED' && d.canManage ? <Button size="sm" onClick={() => void giveBack(p, 'RETURNED')}>Kartı teslim al</Button> : null}
                         {p.status === 'ASSIGNED' || p.status === 'IN_STOCK' ? <Button size="sm" variant="ghost" onClick={() => void giveBack(p, 'LOST')}>Kayıp</Button> : null}
                         {p.status === 'IN_STOCK' && d.canManage ? <Button size="sm" variant="ghost" onClick={() => void giveBack(p, 'RETIRED')}>Kullanımdan kaldır</Button> : null}
@@ -762,35 +782,103 @@ function PassView({ people, reload }: { people: Person[]; reload: () => void }) 
               </tbody>
             </table>
           </div>
-        ) : <EmptyState title="Bu işletmede kart yok" reason="Aşağıdan seri numaralı kart ekleyin. Kartlar fiziksel olarak basıldıktan sonra kişiye atanır." />}
+        ) : <EmptyState title="Bu seçimde kart yok" reason="Aşağıdan kart ekleyin. Kartlar fiziksel olarak basıldıktan sonra kişiye atanır." />}
       </Card>
-      {d.canManage && b ? (
-        <Card title="Kart ekle ve görünüm" subtitle="Seri numaraları işletme sırasıyla verilir (DP-000001…). Ön yüzde işletme adı ve rengi yer alır.">
-          <div className="dj-pass" style={{ maxWidth: 560 }}>
-            <PassFront business={b.name} color={color ?? b.passColor} />
-            <PassBack serial="DP-000000" />
-          </div>
-          <div className="row" style={{ gap: 12, alignItems: 'flex-end', flexWrap: 'wrap' }}>
-            <Field label="Kart sayısı">{(id) => <input id={id} type="number" min={1} max={200} value={count} onChange={(e) => setCount(e.target.value)} style={{ width: 100 }} />}</Field>
-            <Button onClick={() => void run(async () => { const x = await api<{ serials: string[] }>('/dijitai-pass/uret', { method: 'POST', json: { businessId: b.id, count: Number(count) } }); return `${x.serials.length} kart eklendi (${x.serials[0]} – ${x.serials[x.serials.length - 1]})`; })}>Kartları envantere ekle</Button>
-            <Field label="Kart rengi">{(id) => <input id={id} type="color" value={color ?? b.passColor ?? '#1b2a4a'} onChange={(e) => setColor(e.target.value)} />}</Field>
-            {color && color !== b.passColor ? <Button onClick={() => void run(async () => { await api(`/dijitai-pass/isletme/${b.id}/renk`, { method: 'PUT', json: { color } }); setColor(null); return 'Kart rengi kaydedildi'; })}>Rengi kaydet</Button> : null}
-          </div>
-        </Card>
-      ) : null}
+      {d.canManage && b ? <PassDesign key={b.id} b={b} run={run} /> : null}
       <Dialog open={!!assign} onClose={() => setAssign(null)} title={assign ? `${assign.serialNo}: kişiye ata` : ''}>
         {assign ? (
-          <form className="stack" onSubmit={(e) => { e.preventDefault(); const emp = new FormData(e.currentTarget).get('emp') as string; if (!emp) return; const pass = assign; const person = eligible.find((x) => x.employeeId === emp); setAssign(null); void run(async () => { const x = await api<Issued & { serialNo: string; replaced: string | null }>(`/dijitai-pass/${pass.id}/ata`, { method: 'POST', json: { employeeId: emp } }); setPrint({ serial: x.serialNo, business: b?.name ?? '', color: b?.passColor ?? null, card: toPrintable(x, person) }); return `${pass.serialNo} ${x.name} kişisine atandı${x.replaced ? `; önceki kartı (${x.replaced}) kapatıldı` : ''}`; }); }}>
-            <p className="dj-small muted" style={{ margin: 0 }}>Yalnız etkin şube personeli hesabı olan kişiler listelenir. Kişinin elindeki önceki kart kapanır.</p>
+          <form className="stack" onSubmit={(e) => { e.preventDefault(); const emp = new FormData(e.currentTarget).get('emp') as string; if (!emp) return; const pass = assign; const person = eligible.find((x) => x.employeeId === emp); setAssign(null); void run(async () => { const x = await api<Issued & { serialNo: string; replaced: string | null }>(`/dijitai-pass/${pass.id}/ata`, { method: 'POST', json: { employeeId: emp } }); setPrint({ serial: x.serialNo, business: b?.name ?? '', color: b?.passColor ?? null, textColor: b?.passTextColor ?? null, logo: b?.logo ?? null, kind: pass.kind, card: toPrintable(x, person) }); return `${pass.serialNo} ${x.name} kişisine atandı${x.replaced ? `; önceki kartı (${x.replaced}) kapatıldı` : ''}`; }); }}>
+            <p className="dj-small muted" style={{ margin: 0 }}>Yalnız etkin şube personeli hesabı olan kişiler listelenir. Kişinin elindeki önceki kart kapanır.{assign.kind === 'NFC' ? ' NFC kartta kişi ilk PIN’ini kendi hesabından belirler.' : ''}</p>
             <Field label="Personel" required>{(id) => <select id={id} name="emp" required defaultValue=""><option value="" disabled>Personel seçin</option>{eligible.map((p) => <option key={p.employeeId} value={p.employeeId}>{p.name}{p.branchName ? ` · ${p.branchName}` : ''}{p.hasLiveCard ? ' (kartı var)' : ''}</option>)}</select>}</Field>
-            <Button variant="primary" type="submit">Kartı ata ve bas</Button>
+            <Button variant="primary" type="submit">{assign.kind === 'NFC' ? 'Kartı ata' : 'Kartı ata ve bas'}</Button>
           </form>
         ) : null}
       </Dialog>
       <Dialog open={!!hist} onClose={() => setHist(null)} title={hist ? `${hist.serialNo}: kart geçmişi` : ''}>
         {hist ? <ul className="dj-task-list">{hist.history.map((h, i) => <li key={i}><span>{h.employeeName}<br /><span className="dj-small muted">{dateTime(h.from)} – {h.to ? dateTime(h.to) : 'devam ediyor'}{h.endLabel ? ` · ${h.endLabel}` : ''}</span></span></li>)}</ul> : null}
       </Dialog>
+      <Dialog open={!!enroll} onClose={() => setEnroll(null)} title={enroll ? `${enroll.serialNo}: NFC okuyucu` : ''}>
+        {enroll ? <NfcPanel p={enroll} d={d} onDone={(t) => { setEnroll(null); void run(async () => t); }} /> : null}
+      </Dialog>
       {print ? <PassPrintSheet p={print} onDone={() => setPrint(null)} /> : null}
     </div>
   );
+}
+
+/** İşletme kart tasarımı: logo, arka plan ve yazı rengi, ön/arka yüz önizlemesi; kart ekleme (tür seçerek). */
+function PassDesign({ b, run }: { b: PassBiz; run: (fn: () => Promise<string>) => Promise<void> }) {
+  const [count, setCount] = useState('10');
+  const [kind, setKind] = useState<'NFC' | 'QR'>('NFC');
+  const [color, setColor] = useState(b.passColor ?? '#1b2a4a');
+  const [text, setText] = useState(b.passTextColor ?? '#ffffff');
+  const [preview, setPreview] = useState<string | null>(null);
+  const [file, setFile] = useState<File | null>(null);
+  const dirty = color !== (b.passColor ?? '#1b2a4a') || text !== (b.passTextColor ?? '#ffffff');
+  const ratio = contrast(color, text);
+  useEffect(() => () => { if (preview) URL.revokeObjectURL(preview); }, [preview]);
+  return (
+    <Card title="Kart tasarımı ve kart ekleme" subtitle={`${b.name} · ön yüz işletmenin logosu ve renkleri, arka yüz Dijitai Pass`}>
+      <div className="dj-pass-preview" aria-label="Kart önizlemesi">
+        <PassFront business={b.name} color={color} textColor={text} logo={preview ?? b.logo} />
+        <PassBack serial="" kind={kind} />
+      </div>
+      <div className="dj-form-row">
+        <Field label="Logo (PNG, JPEG veya WEBP, en çok 256 KB)">{(id) => <input id={id} type="file" accept="image/png,image/jpeg,image/webp" onChange={(e) => { const f = e.target.files?.[0] ?? null; setFile(f); setPreview(f ? URL.createObjectURL(f) : null); }} />}</Field>
+        <Field label="Kart rengi">{(id) => <input id={id} type="color" value={color} onChange={(e) => setColor(e.target.value)} />}</Field>
+        <Field label="Yazı rengi">{(id) => <input id={id} type="color" value={text} onChange={(e) => setText(e.target.value)} />}</Field>
+      </div>
+      <p className={`dj-small ${ratio < 4.5 ? '' : 'muted'}`} style={{ margin: 0 }} role="status">Okunabilirlik oranı {ratio.toFixed(1).replace('.', ',')} : 1 {ratio < 4.5 ? '· Yetersiz. En az 4,5 olmalı; yazı rengini değiştirin.' : '· Yeterli'}</p>
+      <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+        {file ? <Button variant="primary" onClick={() => void run(async () => { const fd = new FormData(); fd.append('logo', file); await api(`/dijitai-pass/isletme/${b.id}/logo`, { method: 'PUT', body: fd }); setFile(null); setPreview(null); return 'Logo kaydedildi'; })}>Logoyu kaydet</Button> : null}
+        {b.logo && !file ? <Button variant="ghost" onClick={() => void run(async () => { await api(`/dijitai-pass/isletme/${b.id}/logo`, { method: 'DELETE' }); return 'Logo kaldırıldı'; })}>Logoyu kaldır</Button> : null}
+        {dirty ? <Button disabled={ratio < 4.5} onClick={() => void run(async () => { await api(`/dijitai-pass/isletme/${b.id}/renk`, { method: 'PUT', json: { color, textColor: text } }); return 'Kart renkleri kaydedildi'; })}>Renkleri kaydet</Button> : null}
+      </div>
+      <div className="row" style={{ gap: 12, alignItems: 'flex-end', flexWrap: 'wrap', borderTop: '1px solid var(--dj-border)', paddingTop: 12 }}>
+        <Field label="Kart türü">{(id) => <select id={id} value={kind} onChange={(e) => setKind(e.target.value as 'NFC' | 'QR')}><option value="NFC">NFC kart (numarasız, QR’sız)</option><option value="QR">QR kart (09.23)</option></select>}</Field>
+        <Field label="Kart sayısı">{(id) => <input id={id} type="number" min={1} max={200} value={count} onChange={(e) => setCount(e.target.value)} style={{ width: 100 }} />}</Field>
+        <Button onClick={() => void run(async () => { const x = await api<{ serials: string[] }>('/dijitai-pass/uret', { method: 'POST', json: { businessId: b.id, count: Number(count), kind } }); return `${x.serials.length} ${kind === 'NFC' ? 'NFC' : 'QR'} kart envantere eklendi (${x.serials[0]} – ${x.serials[x.serials.length - 1]}). Envanter numarası kartta basılı değildir.`; })}>Kartları envantere ekle</Button>
+      </div>
+    </Card>
+  );
+}
+
+/** NFC kartı yetkili okuyucuda tanımlama, simülasyon okutması (yalnız geliştirme) ve okuma geçmişi */
+function NfcPanel({ p, d, onDone }: { p: PassRow; d: PassResp; onDone: (t: string) => void }) {
+  const h = useApi<NfcRead[]>(`/dijitai-pass/${p.id}/okumalar`);
+  const [dev, setDev] = useState(d.readers[0]?.id ?? '');
+  const [err, setErr] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  async function enrollNow() {
+    if (busy || !dev) return;
+    setBusy(true); setErr(null);
+    try { await api(`/dijitai-pass/${p.id}/nfc-tanimla`, { method: 'POST', json: { deviceId: dev } }); onDone(`${p.serialNo} okuyucuda tanımlandı (simülasyon, gerçek kart değil)`); }
+    catch (e) { setErr(msgOf(e)); } finally { setBusy(false); }
+  }
+  return (
+    <div className="stack">
+      {!d.nfcSimulator ? <Alert tone="warning" title="Gerçek NFC okuyucu entegrasyonu henüz doğrulanmadı">Bu ortamda kart tanımlama kapalıdır. Güvenli kart (NTAG 424 DNA) ve okuyucu ile saha doğrulaması yapılmadan NFC kullanıma açılmaz.</Alert> : <Alert tone="info" title="Simülasyon kipi">Gerçek donanım yok; tanımlama ve okutmalar yazılım benzetimiyle yapılır. Canlı kullanım için hazır değildir.</Alert>}
+      {err ? <Alert tone="critical" title={err} /> : null}
+      {d.readers.length ? (
+        <div className="row" style={{ gap: 8, alignItems: 'flex-end', flexWrap: 'wrap' }}>
+          <Field label="Yetkili okuyucu">{(id) => <select id={id} value={dev} onChange={(e) => setDev(e.target.value)}>{d.readers.map((r) => <option key={r.id} value={r.id}>{r.label} · {r.branchName}</option>)}</select>}</Field>
+          <Button variant="primary" busy={busy} disabled={!d.nfcSimulator} onClick={() => void enrollNow()}>{p.chip?.enrolled ? 'Yeniden tanımla' : 'Okuyucuda tanımla'}</Button>
+        </div>
+      ) : <EmptyState title="NFC okuyucu yok" reason="Yetkili cihazlar bölümünde bir şube cihazını NFC okuyucu olarak işaretleyin." />}
+      <h3 className="dj-small" style={{ margin: 0 }}>Okuma geçmişi</h3>
+      {h.data ? (h.data.length ? (
+        <ul className="dj-task-list">{h.data.map((x, i) => <li key={i}><span><StatusBadge tone={x.ok ? 'good' : 'critical'}>{x.resultLabel}</StatusBadge> {x.purposeLabel}<br /><span className="dj-small muted">{dateTime(x.at)} · {x.device} · {x.branch}{x.user ? ` · ${x.user}` : ''}</span></span></li>)}</ul>
+      ) : <p className="muted dj-small" style={{ margin: 0 }}>Henüz okuma yok.</p>) : <Loading />}
+    </div>
+  );
+}
+
+function hexRgb(h: string): [number, number, number] {
+  const n = parseInt(h.replace('#', '').padEnd(6, '0').slice(0, 6), 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+/** WCAG kontrast oranı (sunucu da aynı kuralla 4,5 altını reddeder) */
+function contrast(a: string, b: string): number {
+  const lum = (h: string) => hexRgb(h).map((c) => { const v = c / 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }).reduce((s, v, i) => s + v * [0.2126, 0.7152, 0.0722][i], 0);
+  const [x, y] = [lum(a), lum(b)].sort((m, n) => n - m);
+  return (x + 0.05) / (y + 0.05);
 }

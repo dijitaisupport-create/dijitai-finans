@@ -45,7 +45,7 @@ async function setup(label: string) {
   await y.put(`/api/sube-ayarlari/${br.id}`).send({ cashAccountId: cash.id, autoApproveLimit: '0', dailyAutoLimit: null, documentRequiredAbove: '0', requireQr: false });
   await y.put('/api/baglanti-ayarlari').send({ ocrProvider: 'local', ocrUnitCost: 0, ocrMonthlyLimit: null });
   const email = `p9-${t.slug}@sube.test`;
-  expect((await y.post('/api/kullanicilar').send({ email, name: 'Personel (sentetik)', role: 'BRANCH_STAFF', password: PW, scopes: [{ branchId: br.id }] })).status).toBe(201);
+  expect((await y.post('/api/kullanicilar').send({ email, name: 'Personel (sentetik)', role: 'BRANCH_STAFF', password: PW, permissions: ['branch_cash'], scopes: [{ branchId: br.id }] })).status).toBe(201);
   const a = request.agent(app.getHttpServer());
   expect((await a.post('/api/auth/giris').send({ email, password: PW })).status).toBe(200);
   return { t, y, a, br };

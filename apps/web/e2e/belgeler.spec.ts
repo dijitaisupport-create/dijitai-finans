@@ -31,7 +31,7 @@ test('eksik belgeler: kayda dekont eklenir, listeden çıkar, gerekçeyle kaldı
   await page.waitForURL(new RegExp(href));
 
   await expect(page.getByText('Bu kayda bağlı belge yok')).toBeVisible();
-  await page.getByLabel('Dosya').setInputFiles({ name: 'dekont kasım.pdf', mimeType: 'application/pdf', buffer: pdf('a') });
+  await page.getByLabel('Dosya', { exact: true }).setInputFiles({ name: 'dekont kasım.pdf', mimeType: 'application/pdf', buffer: pdf('a') });
   await page.getByRole('button', { name: 'Belgeyi ekle' }).click();
   await expect(page.getByRole('link', { name: 'dekont kasım.pdf' })).toBeVisible();
   await noHorizontalOverflow(page);

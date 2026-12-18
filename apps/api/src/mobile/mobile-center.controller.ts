@@ -3,8 +3,8 @@ import { z } from 'zod';
 import * as core from '@dijitai-finans/core';
 import { PrismaService, Tx } from '../common/prisma.service';
 import { DomainError } from '../common/errors';
-import { fmtDate, isoDate, uuid } from '../common/validate';
-import { Auth, CenterStaff, Roles } from '../auth/decorators';
+import { fmtDate, uuid } from '../common/validate';
+import { Auth, Roles } from '../auth/decorators';
 import { AuthContext, hasPermission, inScope } from '../auth/context';
 import { AppConfig, CONFIG } from '../config';
 import { businessOfBranch } from '../branchops/common';
@@ -28,19 +28,6 @@ const SettingsDto = z
   .strict();
 const DecisionDto = z.object({ approve: z.boolean(), note: z.string().trim().max(300).nullable().optional() }).strict();
 const TemplateDto = z.object({ id: uuid.optional(), jobRoleId: uuid.nullable().optional(), branchId: uuid.nullable().optional(), name: z.string().trim().min(2).max(80), kind: z.enum(['GOODS_RECEIPT', 'STOCK_COUNT', 'WASTE', 'CASH', 'CLEANING', 'GENERAL']), active: z.boolean().optional() }).strict();
-const qty = z.union([z.string(), z.number()]).transform((v) => String(v).trim().replace(',', '.')).refine((v) => /^\d{1,12}(\.\d{1,3})?$/.test(v) && Number(v) > 0, 'Miktar sıfırdan büyük, en çok 3 ondalık olmalı');
-const DeliveryDto = z
-  .object({
-    businessId: uuid,
-    branchId: uuid,
-    warehouseId: uuid.nullable().optional(),
-    counterpartyId: uuid,
-    waybillNo: z.string().trim().min(1).max(60),
-    waybillDate: isoDate,
-    expectedDate: isoDate,
-    lines: z.array(z.object({ name: z.string().trim().min(1).max(200), unit: z.string().trim().max(20).nullable().optional(), quantity: qty, itemId: uuid.nullable().optional() }).strict()).min(1).max(200),
-  })
-  .strict();
 
 /**
  * Ara paket 09.24–09.29 merkez tarafı (Personel › Mobil personel): şube özellik anahtarları ve konum ayarı, kişisel
@@ -301,56 +288,6 @@ export class MobileCenterController {
     return this.db.tx(ctx, async (tx) => {
       await this.ownEmployee(tx, ctx, id);
       return this.work.removeCustody(tx, ctx, id, zid);
-    });
-  }
-}
-
-/** Beklenen teslimat (merkez ekibi: yönetici ve finans çalışanı, kapsam içinde) */
-@Controller('mal-kabul/beklenen')
-@CenterStaff()
-export class ExpectedDeliveryController {
-  constructor(
-    private readonly db: PrismaService,
-    private readonly work: StaffWorkService,
-  ) {}
-
-  @Get()
-  list(@Auth() ctx: AuthContext) {
-    return this.db.tx(ctx, async (tx) => {
-      const rows = (await tx.expectedDelivery.findMany({ orderBy: [{ expectedDate: 'desc' }], take: 200 })).filter((r) => inScope(ctx.scope, r.businessId, r.branchId));
-      const cps = new Map((await tx.counterparty.findMany({ where: { id: { in: rows.map((r) => r.counterpartyId) } }, select: { id: true, name: true } })).map((c) => [c.id, c.name]));
-      const brs = new Map((await tx.branch.findMany({ where: { id: { in: rows.map((r) => r.branchId) } }, select: { id: true, name: true } })).map((b) => [b.id, b.name]));
-      const lines = await tx.expectedDeliveryLine.findMany({ where: { deliveryId: { in: rows.map((r) => r.id) } }, orderBy: { lineNo: 'asc' } });
-      return rows.map((r) => ({
-        id: r.id,
-        status: r.status,
-        statusLabel: r.status === 'EXPECTED' ? 'Bekleniyor' : r.status === 'RECEIVED' ? 'Teslim alındı' : 'İptal',
-        supplier: cps.get(r.counterpartyId) ?? '—',
-        branchName: brs.get(r.branchId) ?? '—',
-        waybillNo: r.waybillNo,
-        expectedDate: fmtDate(r.expectedDate),
-        receiptId: r.receiptId,
-        lines: lines.filter((l) => l.deliveryId === r.id).map((l) => ({ name: l.name, unit: l.unit, expected: l.expectedQty.toFixed(3), received: l.receivedQty?.toFixed(3) ?? null })),
-      }));
-    });
-  }
-
-  @Post()
-  @HttpCode(201)
-  create(@Auth() ctx: AuthContext, @Body() body: unknown) {
-    const d = DeliveryDto.parse(body);
-    if (!inScope(ctx.scope, d.businessId, d.branchId)) throw new DomainError('Kapsam dışı işletme', 'OUT_OF_SCOPE', 403);
-    return this.db.tx(ctx, (tx) => this.work.createDelivery(tx, ctx, d));
-  }
-
-  @Post(':id/iptal')
-  @HttpCode(200)
-  cancel(@Auth() ctx: AuthContext, @Param('id') id: string) {
-    uuid.parse(id);
-    return this.db.tx(ctx, async (tx) => {
-      const d = await tx.expectedDelivery.findUnique({ where: { id } });
-      if (!d || !inScope(ctx.scope, d.businessId, d.branchId)) throw new NotFoundException({ message: 'Teslimat bulunamadı', code: 'NOT_FOUND' });
-      return this.work.cancelDelivery(tx, ctx, id);
     });
   }
 }

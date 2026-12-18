@@ -72,7 +72,10 @@ import { MobileService } from './mobile/mobile.service';
 import { StaffWorkService } from './mobile/staff-work.service';
 import { MobileStaffController } from './mobile/mobile-staff.controller';
 import { MobileBranchController } from './mobile/mobile-branch.controller';
-import { ExpectedDeliveryController, MobileCenterController } from './mobile/mobile-center.controller';
+import { MobileCenterController } from './mobile/mobile-center.controller';
+import { ShipmentCenterController, ShipmentIntegrationController, TerminalController } from './shipments/shipments.controller';
+import { ShipmentService } from './shipments/shipment.service';
+import { NfcService } from './shipments/nfc.service';
 import { DataHealthService } from './reports/data-health.service';
 import { IntegrationsController } from './integrations/integrations.controller';
 import { IntegrationSettingsController } from './settings/integration-settings.controller';
@@ -82,7 +85,7 @@ export class AppModule {
   static forRoot(config: AppConfig): DynamicModule {
     return {
       module: AppModule,
-      controllers: [ExpectedDeliveryController, HealthController, AuthController, OrgController, AccountsController, TransactionsController, TransfersController, ReconciliationController, PeriodsController, StockController, UsersController, ReportsController, SummaryController, ImportsController, SetupController,
+      controllers: [ShipmentCenterController, ShipmentIntegrationController, TerminalController, HealthController, AuthController, OrgController, AccountsController, TransactionsController, TransfersController, ReconciliationController, PeriodsController, StockController, UsersController, ReportsController, SummaryController, ImportsController, SetupController,
     GoLiveController, CounterpartiesController, ExpensesController, EInvoicesController, LeasesController, EmployeesController, DocumentsController, ForecastController, LoansController, BudgetController, ProfitabilityController, DayEndController, IntercoController, CorrectionsController, BriefController, CashBookController, BillsController, ControlSettingsController, NotificationsController, PayrollController, ReceiptsController, IntegrationSettingsController, BranchPanelController, BranchCenterController, DayEndCenterController, IntegrationsController, OpsController, UatController, AiController, PartnersController, PlanningController, OcrLabController, StaffBranchController, StaffCenterController, LoginCardsController, MobileStaffController, MobileBranchController, MobileCenterController],
       providers: [
         { provide: CONFIG, useValue: config },
@@ -105,6 +108,8 @@ export class AppModule {
         DayEndService,
         MobileService,
         StaffWorkService,
+        ShipmentService,
+        NfcService,
         OcrService,
         StaffService,
         { provide: APP_GUARD, useClass: AuthGuard },

@@ -50,6 +50,7 @@ const REQUEST_TTL_MS = 3 * 60_000;
 export const ACTIVATION_DAYS = 14;
 
 const MSG = {
+  staffNoPasskey: 'Şube personeli için parmak izi veya yüz ile giriş kullanılmıyor. Kullanıcı adı ve parola ya da şubedeki kart ve PIN ile girin.',
   rejected: 'Bu kart bu cihazda kullanılamıyor. Sorun sürerse merkez yöneticisine başvurun.',
   verify: 'Kart veya PIN doğrulanamadı.',
   locked: `Çok fazla hatalı deneme. ${core.LOCK_MIN} dakika sonra tekrar deneyin veya merkez yöneticisine başvurun.`,
@@ -391,6 +392,72 @@ export class QuickLoginService {
     return { token, ctx, shift: ok.shift, greeting: ok.name };
   }
 
+  // ------------------------------------------------------------ Paket 09.30: yetkili terminal ve kart sahibi doğrulaması
+
+  /** Yetkili şube cihazı (eşleştirilmiş, imza zorunlu). Hızlı giriş anahtarından bağımsızdır (teslim alma, NFC okuyucu). */
+  async terminal(deviceSecret: string | undefined, proof: { nonce: string; signature: string } | undefined) {
+    const d = await this.requireDevice(deviceSecret);
+    this.throttle(`term:${d.id}`, 60);
+    this.checkProof(d, proof);
+    return d;
+  }
+
+  /** Eşleştirilmiş terminal (imzasız; yalnız önceden imzayla verilmiş tek kullanımlık doğrulamayla birlikte kullanılır) */
+  async terminalDevice(deviceSecret: string | undefined) {
+    const d = await this.requireDevice(deviceSecret);
+    this.throttle(`term:${d.id}`, 60);
+    return d;
+  }
+
+  /** Terminal sınaması (hızlı giriş kapalı olsa da teslim/NFC için) */
+  async terminalChallenge(deviceSecret: string | undefined) {
+    const d = await this.requireDevice(deviceSecret);
+    this.throttle(`nonce:${d.id}`, 60);
+    const now = Date.now();
+    if (this.nonces.size > 5000) for (const [k, v] of this.nonces) if (v.until < now) this.nonces.delete(k);
+    const nonce = randomBytes(24).toString('base64url');
+    this.nonces.set(nonce, { deviceId: d.id, until: now + 60_000 });
+    return { nonce };
+  }
+
+  /** QR kart içeriğinden kart kimliği (yalnız cihazın müşterisinde) */
+  async cardIdFromQr(text: string, tenantId: string) {
+    const hit = await this.cardByPayload(text);
+    return hit && hit.tenantId === tenantId ? hit.id : null;
+  }
+
+  /**
+   * Kart sahibini PIN ile doğrular; oturum AÇMAZ, kayıt oluşturmaz (teslim alma gibi işlem onayı için). Hatalı PIN aynı
+   * deneme sınırına sayılır (10 dk'da 5 hata → kart kilidi). Kimlik ancak doğru PIN'den sonra döner.
+   */
+  async verifyHolder(device: { id: string; tenantId: string; branchId: string }, cardId: string, pin: string, method: 'CARD' = 'CARD') {
+    type Out = { fail: Fail } | { ok: { cardId: string; userId: string; employeeId: string } };
+    const out = await this.db.tx({ tenantId: device.tenantId }, async (tx): Promise<Out> => {
+      await tx.$queryRaw`SELECT id FROM staff_login_card WHERE id = ${cardId}::uuid FOR UPDATE`;
+      const c = (await tx.staffLoginCard.findUnique({ where: { id: cardId } })) as CardRow | null;
+      if (!c) return { fail: { status: 403, code: 'CARD_REJECTED', message: MSG.rejected } };
+      const now = new Date();
+      if (c.lockedUntil && c.lockedUntil > now) return { fail: { status: 423, code: 'CARD_LOCKED', message: MSG.locked } };
+      const dev = await tx.branchDevice.findUnique({ where: { id: device.id }, select: { lockedUntil: true } });
+      if (dev?.lockedUntil && dev.lockedUntil > now) return { fail: { status: 423, code: 'DEVICE_LOCKED', message: `Bu cihazda çok fazla hatalı deneme yapıldı. ${core.LOCK_MIN} dakika sonra tekrar deneyin.` } };
+      const problem = await this.cardProblem(tx, c, device.branchId);
+      if (problem) {
+        await tx.loginEvent.create({ data: loginEventData({ tenantId: c.tenantId, kind: 'SCAN_REJECTED', method, reason: problem, cardId: c.id, deviceId: device.id, branchId: device.branchId }) });
+        return { fail: { status: 403, code: 'CARD_REJECTED', message: MSG.rejected } };
+      }
+      if (!c.pinHash) return { fail: { status: 409, code: 'CARD_NOT_ACTIVE', message: 'Kart henüz etkinleştirilmedi. Önce kartla bir kez giriş yapıp PIN belirleyin.' } };
+      if (!(await verifySecret(pin, c.pinHash))) {
+        const f = await this.registerFail(tx, { tenantId: c.tenantId, card: c, deviceId: device.id, branchId: device.branchId, requestId: null, method, reason: 'HOLDER_PIN_WRONG' });
+        if (f.locked) return { fail: { status: 423, code: 'CARD_LOCKED', message: MSG.locked } };
+        return { fail: { status: 401, code: 'VERIFY_FAILED', message: `${MSG.verify} Kalan deneme: ${f.left}.`, extra: { attemptsLeft: f.left } } };
+      }
+      await tx.staffLoginCard.update({ where: { id: c.id }, data: { failResetAt: now, lastUsedAt: now } });
+      return { ok: { cardId: c.id, userId: c.userId, employeeId: c.employeeId } };
+    });
+    if ('fail' in out) return fail(out.fail);
+    return out.ok;
+  }
+
   /** Vazgeç: bekleyen okutma yarım kalır */
   async cancel(requestId: string, deviceSecret: string | undefined) {
     const device = await this.requireDevice(deviceSecret);
@@ -483,7 +550,7 @@ export class QuickLoginService {
     if (input.password) {
       const u = await this.db.tx(ctx, (tx) => tx.user.findUnique({ where: { id: ctx.userId }, select: { passwordHash: true } }));
       ok = !!u && (await verifyPassword(input.password, u.passwordHash));
-    } else if (input.challengeId && input.response) {
+    } else if (input.challengeId && input.response && ctx.role !== 'BRANCH_STAFF') {
       const expectedChallenge = this.takeChallenge(input.challengeId, { userId: ctx.userId, purpose: 'stepup' });
       ok = (await this.verifyAssertion(ctx.tenantId, input.response, expectedChallenge, ctx.userId)) != null;
     }
@@ -502,6 +569,7 @@ export class QuickLoginService {
 
   async stepUpOptions(ctx: AuthContext) {
     this.enabled();
+    if (ctx.role === 'BRANCH_STAFF') throw new DomainError('Parolanızla doğrulayın.', 'STAFF_NO_PASSKEY', 403);
     const rp = this.rp();
     const creds = await this.db.tx(ctx, (tx) => tx.passkeyCredential.findMany({ where: { userId: ctx.userId, revokedAt: null }, select: { credentialId: true, transports: true } }));
     if (!creds.length) throw new DomainError('Tanımlı geçiş anahtarınız yok. Parolanızla doğrulayın.', 'NO_PASSKEY', 404);
@@ -600,6 +668,7 @@ export class QuickLoginService {
   async registrationOptions(ctx: AuthContext) {
     this.enabled();
     // Ortak şube cihazına kişisel geçiş anahtarı eklenmez (bir sonraki kişi o anahtarla giremesin)
+    if (ctx.role === 'BRANCH_STAFF') throw new DomainError(MSG.staffNoPasskey, 'STAFF_NO_PASSKEY', 403);
     if (ctx.deviceId) throw new DomainError('Ortak şube cihazına geçiş anahtarı eklenmez. Kendi telefonunuzdan ekleyin.', 'SHARED_DEVICE', 403);
     if (ctx.via === 'CARD') throw new DomainError('Kartla açılan oturumda geçiş anahtarı eklenmez', 'SHARED_DEVICE', 403);
     const rp = this.rp();
@@ -622,6 +691,7 @@ export class QuickLoginService {
 
   async register(ctx: AuthContext, challengeId: string, response: RegistrationResponseJSON, label: string) {
     this.enabled();
+    if (ctx.role === 'BRANCH_STAFF') throw new DomainError(MSG.staffNoPasskey, 'STAFF_NO_PASSKEY', 403);
     if (ctx.deviceId || ctx.via === 'CARD') throw new DomainError('Ortak şube cihazına geçiş anahtarı eklenmez. Kendi telefonunuzdan ekleyin.', 'SHARED_DEVICE', 403);
     const rp = this.rp();
     const expectedChallenge = this.takeChallenge(challengeId, { userId: ctx.userId, purpose: 'register' });
@@ -678,7 +748,7 @@ export class QuickLoginService {
     return ok ? { tenantId: hit.tenantId, userId: hit.userId } : null;
   }
 
-  async passkeyLogin(challengeId: string | undefined, response: AuthenticationResponseJSON, deviceSecret: string | undefined, durationMs?: number) {
+  async passkeyLogin(challengeId: string | undefined, response: AuthenticationResponseJSON, _deviceSecret: string | undefined, durationMs?: number) {
     this.enabled();
     const expectedChallenge = this.takeChallenge(challengeId, { purpose: 'login' });
     const credId = typeof response?.id === 'string' && response.id.length <= 1024 ? response.id : '';
@@ -693,19 +763,12 @@ export class QuickLoginService {
       await this.auth.recordEvent({ tenantId: who.tenantId, kind: 'LOGIN_FAIL', method: 'PASSKEY', userId: who.userId, reason: 'ACCOUNT_DISABLED' });
       throw new UnauthorizedException({ message: 'Hesap kapalı. Merkez yöneticisine başvurun.', code: 'ACCOUNT_DISABLED' });
     }
-    let br: string | undefined;
-    let dv: string | undefined;
+    const br: string | undefined = undefined;
+    const dv: string | undefined = undefined;
+    // Paket 09.30: şube personeli geçiş anahtarı (parmak izi/yüz) ile giriş yapmaz; kayıtlı anahtar varsa da kabul edilmez
     if (u.role === 'BRANCH_STAFF') {
-      const device = await this.auth.lookupDevice(deviceSecret);
-      try {
-        const r = await this.auth.branchForLogin(u.tenantId, u.id, undefined, device, true);
-        br = r.branchId;
-        dv = r.deviceId;
-        if (br && !(await this.branchEnabled(u.tenantId, br))) throw new UnauthorizedException({ message: MSG.branchOff, code: 'QUICK_LOGIN_BRANCH_OFF' });
-      } catch (e) {
-        await this.auth.recordEvent({ tenantId: u.tenantId, kind: 'LOGIN_FAIL', method: 'PASSKEY', userId: u.id, reason: 'BRANCH_REQUIRED', deviceId: device?.id ?? null, branchId: device?.branchId ?? null });
-        throw e;
-      }
+      await this.auth.recordEvent({ tenantId: u.tenantId, kind: 'LOGIN_FAIL', method: 'PASSKEY', userId: u.id, reason: 'STAFF_NO_PASSKEY' });
+      throw new UnauthorizedException({ message: MSG.staffNoPasskey, code: 'STAFF_NO_PASSKEY' });
     }
     await this.auth.loadContext(u.tenantId, u.id, u.scopeVersion, br);
     const sid = await this.db.tx({ tenantId: u.tenantId, userId: u.id }, (tx) => this.auth.startSession(tx, { tenantId: u.tenantId, userId: u.id, method: 'PASSKEY', branchId: br ?? null, deviceId: dv ?? null }, { durationMs }));
@@ -719,6 +782,8 @@ export class QuickLoginService {
    */
   async cardPasskeyStart(input: { card: string; scanKey: string }) {
     this.enabled();
+    // Paket 09.30: kişisel telefonda kart + geçiş anahtarı akışı kapatıldı (personelde biyometri yok)
+    fail({ status: 403, code: 'STAFF_NO_PASSKEY', message: MSG.staffNoPasskey });
     const hit = await this.cardByPayload(input.card);
     if (!hit) fail({ status: 403, code: 'CARD_REJECTED', message: 'Bu kart kullanılamıyor. Kullanıcı adı ve parolayla giriş yapın.' });
     const out = await this.db.tx({ tenantId: hit!.tenantId }, async (tx): Promise<{ fail: Fail; event?: LoginEventInput } | { requestId: string; userId: string; creds: { credentialId: string; transports: string[] }[]; branchId: string | null }> => {

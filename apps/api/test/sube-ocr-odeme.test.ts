@@ -61,7 +61,7 @@ async function setup(a: NestExpressApplication, label: string, ocr: boolean) {
   ok(await y.put(`/api/sube-ayarlari/${br.id}`).send({ cashAccountId: cash.id, autoApproveLimit: '0', dailyAutoLimit: null, documentRequiredAbove: '0', requireQr: false }), 200);
   if (ocr) ok(await y.put('/api/baglanti-ayarlari').send({ ocrProvider: 'local', ocrUnitCost: 0, ocrMonthlyLimit: null }), 200);
   const email = `kasa-${t.slug}@sube.test`;
-  ok(await y.post('/api/kullanicilar').send({ email, name: 'Kasa (sentetik)', role: 'BRANCH_STAFF', password: PW, scopes: [{ branchId: br.id }] }));
+  ok(await y.post('/api/kullanicilar').send({ email, name: 'Kasa (sentetik)', role: 'BRANCH_STAFF', password: PW, permissions: ['branch_cash'], scopes: [{ branchId: br.id }] }));
   const z = request.agent(a.getHttpServer());
   ok(await z.post('/api/auth/giris').send({ email, password: PW }), 200);
   const cat = await t.db.expenseCategory.findFirstOrThrow({ where: { tenantId: t.tenantId, name: 'Temizlik' } });

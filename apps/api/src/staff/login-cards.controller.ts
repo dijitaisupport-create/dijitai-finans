@@ -1,4 +1,6 @@
-import { Body, Controller, ForbiddenException, Get, HttpCode, Inject, NotFoundException, Param, Post, Put, Query } from '@nestjs/common';
+import { Body, Controller, Delete, ForbiddenException, Get, HttpCode, Inject, NotFoundException, Param, Post, Put, Query, Res, UploadedFile, UseInterceptors } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import type { Response } from 'express';
 import { randomBytes } from 'node:crypto';
 import { z } from 'zod';
 import * as core from '@dijitai-finans/core';
@@ -11,6 +13,7 @@ import { endSessionsTx, linkHash, loginEventData } from '../auth/auth.service';
 import { ACTIVATION_DAYS, hashSecret, newCardSecrets, shortName } from '../auth/quick-login.service';
 import { AppConfig, CONFIG } from '../config';
 import { businessOfBranch } from '../branchops/common';
+import { NfcService } from '../shipments/nfc.service';
 
 const IssueDto = z.object({ employeeIds: z.array(uuid).min(1, 'En az bir personel seçin').max(100) }).strict();
 const RevokeDto = z.object({ reason: z.enum(['LOST', 'MANUAL']), note: z.string().trim().max(300).optional() }).strict();
@@ -123,6 +126,7 @@ export class LoginCardsController {
   constructor(
     private readonly db: PrismaService,
     @Inject(CONFIG) private readonly config: AppConfig,
+    private readonly nfc: NfcService,
   ) {}
 
   private manage(ctx: AuthContext) {
@@ -408,7 +412,7 @@ export class LoginCardsController {
     return this.db.tx(ctx, async (tx) => {
       const branches = await this.branchesInScope(tx, ctx);
       const bizIds = [...new Set(branches.map((b) => b.businessId))];
-      const businesses = (await tx.business.findMany({ where: { active: true }, select: { id: true, name: true, shortName: true, passColor: true }, orderBy: { name: 'asc' } })).filter((b) => ctx.scope.all || ctx.scope.businessIds.includes(b.id) || bizIds.includes(b.id));
+      const businesses = (await tx.business.findMany({ where: { active: true }, select: { id: true, name: true, shortName: true, passColor: true, passTextColor: true, passLogoAt: true }, orderBy: { name: 'asc' } })).filter((b) => ctx.scope.all || ctx.scope.businessIds.includes(b.id) || bizIds.includes(b.id));
       const passes = await tx.passCard.findMany({ where: { businessId: { in: businesses.map((b) => b.id) } }, orderBy: { serialNo: 'asc' } });
       const cards = await tx.staffLoginCard.findMany({ where: { passCardId: { in: passes.map((p) => p.id) } }, orderBy: { createdAt: 'asc' } });
       const emps = new Map((await tx.employee.findMany({ where: { id: { in: [...new Set(cards.map((c) => c.employeeId))] } }, select: { id: true, fullName: true, businessId: true, branchId: true } })).map((e) => [e.id, e]));
@@ -419,7 +423,9 @@ export class LoginCardsController {
       };
       return {
         canManage: hasPermission(ctx, 'manage_users'),
-        businesses: businesses.map((b) => ({ id: b.id, name: b.shortName || b.name, passColor: b.passColor })),
+        businesses: businesses.map((b) => ({ id: b.id, name: b.shortName || b.name, passColor: b.passColor, passTextColor: b.passTextColor, logo: b.passLogoAt ? `/api/dijitai-pass/isletme/${b.id}/logo?v=${b.passLogoAt.getTime()}` : null })),
+        nfcSimulator: this.nfc.simulator(),
+        readers: (await tx.branchDevice.findMany({ where: { branchId: { in: branches.map((b) => b.id) }, nfcReader: true, revokedAt: null, secretHash: { not: null } }, select: { id: true, label: true, nfcReaderLabel: true, branchId: true } })).map((d) => ({ id: d.id, label: d.nfcReaderLabel || d.label, branchName: bname.get(d.branchId) ?? '' })),
         passes: passes.map((p) => {
           const mine = cards.filter((c) => c.passCardId === p.id);
           const live = mine.find((c) => c.status !== 'REVOKED') ?? null;
@@ -427,6 +433,9 @@ export class LoginCardsController {
             id: p.id,
             serialNo: p.serialNo,
             businessId: p.businessId,
+            kind: p.kind,
+            kindLabel: p.kind === 'NFC' ? 'NFC kart' : 'QR kart',
+            chip: p.kind === 'NFC' ? { enrolled: !!p.chipEnrolledAt, mode: p.chipAuth, modeLabel: p.chipAuth === 'SIMULATED' ? 'Simülasyon (gerçek kart değil)' : p.chipAuth === 'NTAG424_SUN' ? 'NTAG 424 DNA' : 'Tanımlanmadı', enrolledAt: p.chipEnrolledAt?.toISOString() ?? null } : null,
             status: p.status,
             statusLabel: PASS_STATUS_LABEL[p.status] ?? p.status,
             holder: live ? { employeeId: live.employeeId, name: visibleName(live.employeeId), branchName: bname.get(emps.get(live.employeeId)?.branchId ?? '') ?? null, card: this.cardView(live) } : null,
@@ -441,17 +450,18 @@ export class LoginCardsController {
   @HttpCode(201)
   passCreate(@Auth() ctx: AuthContext, @Body() body: unknown) {
     this.manage(ctx);
-    const d = z.object({ businessId: uuid, count: z.number().int().min(1, 'En az 1 kart').max(200, 'Tek seferde en çok 200 kart') }).strict().parse(body);
+    const d = z.object({ businessId: uuid, count: z.number().int().min(1, 'En az 1 kart').max(200, 'Tek seferde en çok 200 kart'), kind: z.enum(['QR', 'NFC']).default('QR') }).strict().parse(body);
+    const prefix = d.kind === 'NFC' ? 'DN-' : 'DP-';
     return this.db.tx(ctx, async (tx) => {
       if (!ctx.scope.all && !ctx.scope.businessIds.includes(d.businessId)) throw new NotFoundException({ message: 'İşletme bulunamadı', code: 'NOT_FOUND' });
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`pass:${ctx.tenantId}`}))`;
-      const last = await tx.passCard.findFirst({ orderBy: { serialNo: 'desc' }, select: { serialNo: true } });
+      const last = await tx.passCard.findFirst({ where: { kind: d.kind }, orderBy: { serialNo: 'desc' }, select: { serialNo: true } });
       let n = last ? Number(last.serialNo.slice(3)) : 0;
       const serials: string[] = [];
-      for (let i = 0; i < d.count; i++) serials.push(`DP-${String(++n).padStart(6, '0')}`);
-      await tx.passCard.createMany({ data: serials.map((serialNo) => ({ tenantId: ctx.tenantId, businessId: d.businessId, serialNo, createdById: ctx.userId })) });
-      await tx.auditLog.create({ data: { tenantId: ctx.tenantId, userId: ctx.userId, action: 'pass_card.create', entity: 'business', entityId: d.businessId, data: { count: d.count, from: serials[0], to: serials[serials.length - 1] } } });
-      return { serials };
+      for (let i = 0; i < d.count; i++) serials.push(`${prefix}${String(++n).padStart(6, '0')}`);
+      await tx.passCard.createMany({ data: serials.map((serialNo) => ({ tenantId: ctx.tenantId, businessId: d.businessId, serialNo, kind: d.kind, createdById: ctx.userId })) });
+      await tx.auditLog.create({ data: { tenantId: ctx.tenantId, userId: ctx.userId, action: 'pass_card.create', entity: 'business', entityId: d.businessId, data: { count: d.count, kind: d.kind, from: serials[0], to: serials[serials.length - 1] } } });
+      return { serials, kind: d.kind };
     });
   }
 
@@ -532,11 +542,111 @@ export class LoginCardsController {
   passColor(@Auth() ctx: AuthContext, @Param('businessId') businessId: string, @Body() body: unknown) {
     this.manage(ctx);
     uuid.parse(businessId);
-    const { color } = z.object({ color: z.string().regex(/^#[0-9A-Fa-f]{6}$/, 'Renk #RRGGBB biçiminde olmalı').nullable() }).strict().parse(body);
+    const hex = z.string().regex(/^#[0-9A-Fa-f]{6}$/, 'Renk #RRGGBB biçiminde olmalı').nullable();
+    const d = z.object({ color: hex, textColor: hex.optional() }).strict().parse(body);
     return this.db.tx(ctx, async (tx) => {
       if (!ctx.scope.all && !ctx.scope.businessIds.includes(businessId)) throw new NotFoundException({ message: 'İşletme bulunamadı', code: 'NOT_FOUND' });
-      await tx.business.update({ where: { id: businessId }, data: { passColor: color } });
-      await tx.auditLog.create({ data: { tenantId: ctx.tenantId, userId: ctx.userId, action: 'business.pass_color', entity: 'business', entityId: businessId, data: { color } } });
+      const textColor = d.textColor === undefined ? undefined : d.textColor;
+      if (d.color && textColor && core.contrastRatio(d.color, textColor) < 4.5) throw new DomainError(`Yazı rengi zemin üzerinde okunmuyor (kontrast ${core.contrastRatio(d.color, textColor).toFixed(1)}:1, en az 4,5:1)`, 'LOW_CONTRAST');
+      await tx.business.update({ where: { id: businessId }, data: { passColor: d.color, ...(textColor !== undefined ? { passTextColor: textColor } : {}) } });
+      await tx.auditLog.create({ data: { tenantId: ctx.tenantId, userId: ctx.userId, action: 'business.pass_color', entity: 'business', entityId: businessId, data: { color: d.color, textColor: textColor ?? null } } });
+      return { ok: true };
+    });
+  }
+
+  /** İşletme logosu (kartın ön yüzü): PNG, JPEG veya WebP, en çok 256 KB. SVG kabul edilmez (betik taşıyabilir). */
+  @Put('dijitai-pass/isletme/:businessId/logo')
+  @UseInterceptors(FileInterceptor('logo', { limits: { fileSize: core.PASS_LOGO_MAX_BYTES } }))
+  passLogo(@Auth() ctx: AuthContext, @Param('businessId') businessId: string, @UploadedFile() file: Express.Multer.File | undefined) {
+    this.manage(ctx);
+    uuid.parse(businessId);
+    if (!file) throw new DomainError('Logo dosyası seçin', 'FILE_REQUIRED');
+    const type = core.logoImageType(file.buffer);
+    if (!type) throw new DomainError('Logo PNG, JPEG veya WebP olmalı (SVG kabul edilmez)', 'FILE_TYPE');
+    if (file.size > core.PASS_LOGO_MAX_BYTES) throw new DomainError('Logo en çok 256 KB olabilir', 'FILE_TOO_LARGE');
+    return this.db.tx(ctx, async (tx) => {
+      if (!ctx.scope.all && !ctx.scope.businessIds.includes(businessId)) throw new NotFoundException({ message: 'İşletme bulunamadı', code: 'NOT_FOUND' });
+      const at = new Date();
+      await tx.business.update({ where: { id: businessId }, data: { passLogo: new Uint8Array(file.buffer), passLogoType: type, passLogoAt: at } });
+      await tx.auditLog.create({ data: { tenantId: ctx.tenantId, userId: ctx.userId, action: 'business.pass_logo', entity: 'business', entityId: businessId, data: { bytes: file.size, type } } });
+      return { ok: true, logo: `/api/dijitai-pass/isletme/${businessId}/logo?v=${at.getTime()}` };
+    });
+  }
+
+  @Delete('dijitai-pass/isletme/:businessId/logo')
+  passLogoRemove(@Auth() ctx: AuthContext, @Param('businessId') businessId: string) {
+    this.manage(ctx);
+    uuid.parse(businessId);
+    return this.db.tx(ctx, async (tx) => {
+      if (!ctx.scope.all && !ctx.scope.businessIds.includes(businessId)) throw new NotFoundException({ message: 'İşletme bulunamadı', code: 'NOT_FOUND' });
+      await tx.business.update({ where: { id: businessId }, data: { passLogo: null, passLogoType: null, passLogoAt: null } });
+      await tx.auditLog.create({ data: { tenantId: ctx.tenantId, userId: ctx.userId, action: 'business.pass_logo_remove', entity: 'business', entityId: businessId } });
+      return { ok: true };
+    });
+  }
+
+  @Get('dijitai-pass/isletme/:businessId/logo')
+  async passLogoGet(@Auth() ctx: AuthContext, @Param('businessId') businessId: string, @Res() res: Response) {
+    uuid.parse(businessId);
+    const b = await this.db.tx(ctx, async (tx) => {
+      const branches = await this.branchesInScope(tx, ctx);
+      if (!(ctx.scope.all || ctx.scope.businessIds.includes(businessId) || branches.some((x) => x.businessId === businessId))) return null;
+      return tx.business.findUnique({ where: { id: businessId }, select: { passLogo: true, passLogoType: true } });
+    });
+    if (!b?.passLogo || !b.passLogoType) throw new NotFoundException({ message: 'Logo yok', code: 'NOT_FOUND' });
+    res.setHeader('Content-Type', b.passLogoType);
+    res.setHeader('Cache-Control', 'private, max-age=86400');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Security-Policy', "default-src 'none'");
+    res.end(Buffer.from(b.passLogo));
+  }
+
+  // ------------------------------------------------------------ NFC (Paket 09.30)
+
+  /** NFC kartı okuyucu cihazda tanımla (simülasyon dışında: gerçek doğrulayıcı hazır değil) */
+  @Post('dijitai-pass/:id/nfc-tanimla')
+  @HttpCode(200)
+  passEnroll(@Auth() ctx: AuthContext, @Param('id') id: string, @Body() body: unknown) {
+    this.manage(ctx);
+    uuid.parse(id);
+    const { deviceId } = z.object({ deviceId: uuid }).strict().parse(body);
+    return this.db.tx(ctx, async (tx) => {
+      const p = await this.ownPass(tx, ctx, id);
+      const { dev } = await this.ownDevice(tx, ctx, deviceId);
+      return this.nfc.enroll(tx, ctx, p, dev);
+    });
+  }
+
+  /** Yalnız geliştirme/test: kartın bir sonraki okumasını üretir (gerçek ortamda kapalı) */
+  @Post('dijitai-pass/:id/nfc-simule')
+  @HttpCode(200)
+  passSimulate(@Auth() ctx: AuthContext, @Param('id') id: string) {
+    this.manage(ctx);
+    uuid.parse(id);
+    if (!this.nfc.simulator()) throw new NotFoundException({ message: 'Bulunamadı', code: 'NOT_FOUND' });
+    return this.db.tx(ctx, async (tx) => this.nfc.simulateTap(ctx.tenantId, await this.ownPass(tx, ctx, id)));
+  }
+
+  @Get('dijitai-pass/:id/okumalar')
+  passReads(@Auth() ctx: AuthContext, @Param('id') id: string) {
+    uuid.parse(id);
+    return this.db.tx(ctx, async (tx) => {
+      await this.ownPass(tx, ctx, id);
+      return this.nfc.history(tx, id);
+    });
+  }
+
+  /** Şube cihazına NFC okuyucu yetkisi ver / kaldır */
+  @Put('sube-cihazlari/:id/nfc')
+  deviceNfc(@Auth() ctx: AuthContext, @Param('id') id: string, @Body() body: unknown) {
+    this.manage(ctx);
+    uuid.parse(id);
+    const d = z.object({ reader: z.boolean(), label: z.string().trim().min(2).max(60).nullable().optional() }).strict().parse(body);
+    return this.db.tx(ctx, async (tx) => {
+      const { dev } = await this.ownDevice(tx, ctx, id);
+      if (d.reader && (dev.revokedAt || !dev.secretHash)) throw new DomainError('Yalnız eşleştirilmiş, etkin cihaz NFC okuyucu olabilir', 'DEVICE_STATE', 409);
+      await tx.branchDevice.update({ where: { id }, data: { nfcReader: d.reader, nfcReaderLabel: d.reader ? (d.label ?? null) : null } });
+      await tx.auditLog.create({ data: { tenantId: ctx.tenantId, userId: ctx.userId, action: d.reader ? 'branch_device.nfc_on' : 'branch_device.nfc_off', entity: 'branch_device', entityId: id, data: { branchId: dev.branchId } } });
       return { ok: true };
     });
   }
@@ -606,6 +716,8 @@ export class LoginCardsController {
       lastSeenAt: d.lastSeenAt?.toISOString() ?? null,
       lockedUntil: d.lockedUntil && d.lockedUntil > now ? d.lockedUntil.toISOString() : null,
       revokedAt: d.revokedAt?.toISOString() ?? null,
+      nfcReader: d.nfcReader,
+      nfcReaderLabel: d.nfcReaderLabel,
     }));
   }
 

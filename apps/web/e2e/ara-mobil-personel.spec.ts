@@ -148,7 +148,7 @@ test('Dijitai Pass kişiye atanır, basılır ve teslim alınır; beklenen tesli
   await page.goto('/personel/giris-kartlari?g=pass');
   const biz = meta.businesses.find((b: { id: string }) => b.id === br.businessId);
   await page.getByLabel('İşletme').selectOption(br.businessId);
-  await page.getByLabel('Seri no veya kişi ara').fill(serial);
+  await page.getByLabel('Envanter no veya kişi ara').fill(serial);
   const row = page.getByRole('row').filter({ hasText: serial });
   await expect(row.getByText('Boşta')).toBeVisible();
   await row.getByRole('button', { name: 'Kişiye ata' }).click();
@@ -175,14 +175,26 @@ test('Dijitai Pass kişiye atanır, basılır ve teslim alınır; beklenen tesli
   const today = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Istanbul' });
   const del = await admin.post('/api/mal-kabul/beklenen', { data: { businessId: br.businessId, branchId: br.id, counterpartyId: sup.id, waybillNo: `IRS-${run}`, waybillDate: today, expectedDate: today, lines: [{ name: 'Süt 1 L', unit: 'adet', quantity: '30' }, { name: 'Kahve 1 kg', unit: 'paket', quantity: '10' }] } });
   expect(del.status(), await del.text()).toBe(201);
+  // 09.30: teslim alma kayıtlı kişisel telefonla imzalanır → önce telefon kaydı ve merkez onayı
+  expect((await admin.put(`/api/personel/mobil/ayarlar/${br.id}`, { data: { staffMobileEnabled: true, geoClockEnabled: true, geoLat: BRANCH.latitude, geoLng: BRANCH.longitude, geoRadiusM: 75, geoMaxAccuracyM: 30, geoMaxAgeSec: 60, geoCheckOnEnd: true, tasksEnabled: true } })).status()).toBe(200);
   await page.context().clearCookies();
   expect((await page.request.post('/api/auth/giris', { data: { email, password: PW } })).status()).toBe(200);
+  await page.goto('/sube');
+  await page.getByRole('button', { name: 'Cihaz talebi oluştur' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Talebi gönder' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Tamam' }).click();
+  const ov = await (await admin.get('/api/personel/mobil')).json();
+  const pending = ov.people.find((p: { employeeId: string }) => p.employeeId === emp).pending;
+  expect((await admin.post(`/api/personel/mobil/cihazlar/${pending.id}/onayla`, { data: {} })).status()).toBe(200);
   await page.goto('/sube/teslimat');
-  await page.getByRole('listitem').filter({ hasText: `IRS-${run}` }).getByRole('link', { name: 'Malı teslim al' }).click();
-  await page.getByLabel(/Kahve 1 kg gelen miktar/).fill('9');
-  await page.getByRole('button', { name: 'Mal kabulünü kaydet' }).click();
-  await expect(page.getByText('Fark merkeze bildirildi')).toBeVisible();
-  await expect(page.getByText('Kahve 1 kg: 1 eksik')).toBeVisible();
+  await page.getByRole('listitem').filter({ hasText: `IRS-${run}` }).getByRole('link', { name: 'Aç' }).click();
+  await expect(page.getByText('Alıcı şube')).toBeVisible();
+  await page.getByRole('button', { name: /^Fark var/ }).click();
+  await page.getByLabel(/Kahve 1 kg · gelen/).fill('9');
+  await page.getByRole('button', { name: 'Farkla teslim al' }).click();
+  await expect(page.getByText('Fark merkeze incelemeye gönderildi: Kahve 1 kg: 1 eksik')).toBeVisible();
+  // Özet güncellenir: kahve 9 geldi, 1 kalan (sevkiyat kapandı, eksik incelemede)
+  await expect(page.getByRole('row').filter({ hasText: 'Kahve 1 kg' }).getByRole('cell', { name: '9', exact: true })).toBeVisible();
   await noOverflow(page);
   await admin.dispose();
 });

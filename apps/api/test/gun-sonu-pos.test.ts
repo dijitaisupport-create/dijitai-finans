@@ -40,7 +40,7 @@ async function setup(label: string, terminals = 3) {
   ok(await y.put(`/api/sube-ayarlari/${br.id}`).send({ cashAccountId: cash.id, autoApproveLimit: '0', dailyAutoLimit: null, documentRequiredAbove: '0', requireQr: false }), 200);
   const staff = async (n: string) => {
     const email = `${n}-${t.slug}@sube.test`;
-    ok(await y.post('/api/kullanicilar').send({ email, name: `${n} (sentetik)`, role: 'BRANCH_STAFF', password: PW, scopes: [{ branchId: br.id }] }));
+    ok(await y.post('/api/kullanicilar').send({ email, name: `${n} (sentetik)`, role: 'BRANCH_STAFF', password: PW, permissions: ['branch_cash'], scopes: [{ branchId: br.id }] }));
     const a = request.agent(app.getHttpServer());
     ok(await a.post('/api/auth/giris').send({ email, password: PW }), 200);
     return a;
@@ -268,7 +268,7 @@ describe('Gün sonu: belge, düzeltme, başka kaynak, gece yarısı, yetki', () 
     // Başka şubenin personeli
     const other = branchOf(t, 'KF-02');
     const email = `diger-${t.slug}@sube.test`;
-    ok(await y.post('/api/kullanicilar').send({ email, name: 'Diğer (sentetik)', role: 'BRANCH_STAFF', password: PW, scopes: [{ branchId: other.id }] }));
+    ok(await y.post('/api/kullanicilar').send({ email, name: 'Diğer (sentetik)', role: 'BRANCH_STAFF', password: PW, permissions: ['branch_cash'], scopes: [{ branchId: other.id }] }));
     const o = request.agent(app.getHttpServer());
     ok(await o.post('/api/auth/giris').send({ email, password: PW }), 200);
     expect((await o.get(`/api/sube/gun-sonu/${sent.id}`)).status).toBe(404);

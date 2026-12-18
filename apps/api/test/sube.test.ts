@@ -29,7 +29,7 @@ async function setup(label: string) {
   const br = branchOf(t, 'KF-01');
   const mk = async (name: string) => {
     const email = `${name}-${t.slug}@sube.test`;
-    const r = await y.post('/api/kullanicilar').send({ email, name: `${name} (sentetik)`, role: 'BRANCH_STAFF', password: PW, scopes: [{ branchId: br.id }] });
+    const r = await y.post('/api/kullanicilar').send({ email, name: `${name} (sentetik)`, role: 'BRANCH_STAFF', password: PW, permissions: ['branch_cash'], scopes: [{ branchId: br.id }] });
     expect(r.status).toBe(201);
     return { id: r.body.id as string, email };
   };
@@ -52,7 +52,7 @@ describe('Şube personeli rolü ve QR giriş', () => {
     // Kural: şube personeline işlem izni ve işletme kapsamı verilemez
     const bp = await y.post('/api/kullanicilar').send({ email: `x-${t.slug}@sube.test`, name: 'Xx Personel', role: 'BRANCH_STAFF', password: PW, permissions: ['approve'], scopes: [{ branchId: br.id }] });
     expect(bp.status, JSON.stringify(bp.body)).toBe(422);
-    const bs = await y.post('/api/kullanicilar').send({ email: `x-${t.slug}@sube.test`, name: 'Xx Personel', role: 'BRANCH_STAFF', password: PW, scopes: [{ businessId: t.businesses.A }] });
+    const bs = await y.post('/api/kullanicilar').send({ email: `x-${t.slug}@sube.test`, name: 'Xx Personel', role: 'BRANCH_STAFF', password: PW, permissions: ['branch_cash'], scopes: [{ businessId: t.businesses.A }] });
     expect(bs.status, JSON.stringify(bs.body)).toBe(422);
 
     const { agent: a, r } = await staffLogin(ali.email);

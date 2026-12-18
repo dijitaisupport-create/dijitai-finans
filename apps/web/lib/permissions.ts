@@ -1,5 +1,5 @@
 /** Merkez işlem izinleri (Kullanıcılar ekranı ve personel kartından hesap açma ortak listesi) */
-export type Perm = 'approve' | 'payroll' | 'import' | 'period_close' | 'manage_users' | 'documents' | 'informal_cash' | 'partners' | 'branch_manager';
+export type Perm = 'approve' | 'payroll' | 'import' | 'period_close' | 'manage_users' | 'documents' | 'informal_cash' | 'partners' | 'branch_manager' | 'branch_cash';
 
 export const PERMS: { id: Perm; label: string; hint: string }[] = [
   { id: 'import', label: 'İçe aktarma', hint: 'CSV/Excel ve e-Fatura yükleme, onaylı aktarım' },

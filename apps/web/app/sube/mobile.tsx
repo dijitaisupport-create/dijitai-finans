@@ -1,8 +1,10 @@
 'use client';
 /**
  * Ara paket 09.24–09.28: personelin kendi telefonundaki günlük ekran. Üstte tek ana eylem (mesai), altında bugünkü
- * işler ve bağlantılar. Konum yalnız "Mesaiye başla / bitir" sırasında bir kez alınır; koordinat bu dosyada hiçbir
- * yere yazılmaz (state, localStorage, günlük yok), yalnız o isteğin gövdesinde sunucuya gider.
+ * işler ve bağlantılar. Paket 09.30: ekran açılınca kayıtlı cihaz ve konum uygunluğu BİR KEZ kontrol edilir (sürekli
+ * veya arka planda konum takibi yok). Mesai işleminde ölçüm, sunucunun verdiği sınamadan SONRA yeniden alınır (eski
+ * ölçüm kullanılmaz). Koordinat bu dosyada hiçbir yere yazılmaz (state, localStorage, günlük yok), yalnız o isteğin
+ * gövdesinde sunucuya gider.
  */
 import Link from 'next/link';
 import { ReactNode, useCallback, useEffect, useRef, useState } from 'react';
@@ -42,13 +44,18 @@ type Geo =
   | { kind: 'ok'; branchId: string | null }
   | { kind: 'outside' }
   | { kind: 'unsure' }
+  | { kind: 'denied' }
   | { kind: 'offline' }
   | { kind: 'choose'; branches: { id: string; name: string }[] };
 
 const hhmm = (iso: string | null | undefined) => (iso ? iso.slice(11, 16) : '');
+const DENIED_HELP = 'Tarayıcı ayarlarından bu site için konum iznini açın, sonra “Tekrar dene”ye dokunun. Konum yalnız dokunduğunuz anda bir kez kullanılır.';
 const PURPOSE = 'Konumunuz yalnız şubede olduğunuzu doğrulamak için bu dokunuşta bir kez kullanılır ve saklanmaz.';
 
-/** Tek seferlik, ön plan konumu. Hata: izin yok / zaman aşımı → "doğrulanamadı" durumu. */
+/**
+ * Tek seferlik, ön plan konumu (izleme yok, arka plan yok, önbellekteki eski konum kabul edilmez: maximumAge 0).
+ * Hata: izin yok → "izin verilmedi"; zaman aşımı → "doğrulanamadı".
+ */
 function locate(): Promise<Sample> {
   return new Promise((resolve, reject) => {
     if (typeof navigator === 'undefined' || !navigator.geolocation) return reject(new Error('NO_GEO'));
@@ -113,7 +120,7 @@ export function MobileHome({ p, shared }: { p: ReturnType<typeof useMobilePanel>
       <nav className="dj-mlinks" aria-label="Kişisel bölümler">
         <Link href="/sube/takvim">Takvimim</Link>
         <Link href="/sube/sorumluluklar">Sorumluluklarım</Link>
-        {d.deliveries != null ? <Link href="/sube/teslimat">Beklenen teslimatlar{d.deliveries ? ` (${d.deliveries})` : ''}</Link> : null}
+        {d.deliveries != null ? <Link href="/sube/teslimat">Teslimatlar{d.deliveries ? ` (${d.deliveries})` : ''}</Link> : null}
         <Link href="/sube/mesai">Mesai kayıtlarım</Link>
         <a href="#gonderilerim">Gönderilerim</a>
       </nav>
@@ -153,8 +160,8 @@ function ClockAction({ d, reload }: { d: MobilePanelData; reload: () => Promise<
     let sample: Sample | null = null;
     try {
       sample = await locate();
-    } catch {
-      return setGeo({ kind: 'unsure' });
+    } catch (e) {
+      return setGeo({ kind: (e as Error).message === 'DENIED' ? 'denied' : 'unsure' });
     }
     try {
       const r = await api<{ result: string; message: string; branchId?: string; branches?: { id: string; name: string }[] }>('/benim/mesai/kontrol', { method: 'POST', json: { action, sample, branchId: chosen ?? branchId } });
@@ -168,12 +175,23 @@ function ClockAction({ d, reload }: { d: MobilePanelData; reload: () => Promise<
     }
   }, [action, branchId]);
 
-  // İzin daha önce verildiyse ekran açılınca bir kez kontrol edilir; verilmediyse kullanıcı dokununca istenir
+  // Ekran açılınca bir kez kontrol (izin sorulmamışsa tarayıcı burada sorar). Reddedilmişse yardım metni gösterilir.
+  const autoRef = useRef(false);
   useEffect(() => {
-    if (action !== 'START' || !needsGeo || !hasKey || d.device !== 'ACTIVE' || d.chooseBranch) return;
+    if (autoRef.current || action !== 'START' || !needsGeo || !hasKey || d.device !== 'ACTIVE' || d.chooseBranch) return;
+    autoRef.current = true;
     let stop = false;
     const perms = (navigator as Navigator & { permissions?: Permissions }).permissions;
-    void perms?.query({ name: 'geolocation' as PermissionName }).then((s) => { if (!stop && s.state === 'granted') void check(null, true); }).catch(() => undefined);
+    const query = perms?.query
+      ? perms.query({ name: 'geolocation' as PermissionName })
+      : Promise.resolve({ state: 'prompt' } as Pick<PermissionStatus, 'state'>);
+    void query
+      .then((st) => {
+        if (stop) return;
+        if (st.state === 'denied') setGeo({ kind: 'denied' });
+        else void check(null, true);
+      })
+      .catch(() => { if (!stop) void check(null, true); });
     return () => { stop = true; };
   }, [action, needsGeo, hasKey, d.device, d.chooseBranch, check]);
 
@@ -183,12 +201,13 @@ function ClockAction({ d, reload }: { d: MobilePanelData; reload: () => Promise<
     setMsg(null);
     keyRef.current ??= newKey();
     try {
+      // Önce sunucu sınaması, SONRA taze konum: sunucu sınamadan önce alınmış ölçümü reddeder
+      const { nonce } = await api<{ nonce: string }>('/benim/mesai/sinama', { method: 'POST', json: { action } });
       let sample: Sample | null = null;
       if (needsGeo) {
         setGeo({ kind: 'locating' });
-        try { sample = await locate(); } catch { setGeo({ kind: 'unsure' }); return; }
+        try { sample = await locate(); } catch (e) { setGeo({ kind: (e as Error).message === 'DENIED' ? 'denied' : 'unsure' }); return; }
       }
-      const { nonce } = await api<{ nonce: string }>('/benim/mesai/sinama', { method: 'POST', json: { action } });
       const signature = await signNonce(nonce, 'telefon');
       if (!signature) { setHasKey(false); setGeo({ kind: 'idle' }); return; }
       const path = action === 'START' ? '/benim/mesai/basla' : '/benim/mesai/bitir';
@@ -218,7 +237,10 @@ function ClockAction({ d, reload }: { d: MobilePanelData; reload: () => Promise<
       <div className="dj-clock" data-state="pending">
         <p className="dj-clock-msg" role="status">Telefon kaydınız merkez onayı bekliyor</p>
         <p className="dj-small muted" style={{ margin: 0 }}>Onaylanınca bu ekrandan mesaiye başlayabilirsiniz. Merkezden kod aldıysanız girin.</p>
-        <Button onClick={() => setRegister('new')}>Kodu gir</Button>
+        <div className="dj-clock-actions">
+          <Button variant="primary" disabled>Mesaiye başla</Button>
+          <Button onClick={() => setRegister('new')}>Kodu gir</Button>
+        </div>
         <RegisterDialog mode={register} onClose={() => setRegister(null)} onDone={async () => { setRegister(null); setHasKey(true); await reload(); }} />
       </div>
     );
@@ -229,7 +251,10 @@ function ClockAction({ d, reload }: { d: MobilePanelData; reload: () => Promise<
       <div className="dj-clock" data-state="no-device">
         <p className="dj-clock-msg" role="status">Bu telefon kayıtlı değil</p>
         <p className="dj-small muted" style={{ margin: 0 }}>{reset ? 'Bu tarayıcıda telefon anahtarı bulunamadı (tarayıcı verisi silinmiş olabilir). Yeni talep merkez onayıyla etkinleşir.' : 'Mesaiye telefondan başlamak için bu telefonu bir kez kaydedin. Kayıt merkez onayıyla veya merkezin verdiği kodla etkinleşir.'}</p>
-        <Button variant="primary" onClick={() => setRegister(reset ? 'reset' : 'new')}>Cihaz talebi oluştur</Button>
+        <div className="dj-clock-actions">
+          {d.open ? null : <Button variant="primary" disabled data-testid="mesai-basla-pasif">Mesaiye başla</Button>}
+          <Button variant={d.open ? 'primary' : undefined} onClick={() => setRegister(reset ? 'reset' : 'new')}>Cihaz talebi oluştur</Button>
+        </div>
         <RegisterDialog mode={register} onClose={() => setRegister(null)} onDone={async () => { setRegister(null); setHasKey(true); await reload(); }} />
       </div>
     );
@@ -248,10 +273,11 @@ function ClockAction({ d, reload }: { d: MobilePanelData; reload: () => Promise<
         <p className="dj-clock-msg" role="status">Başlangıç saati <strong>{hhmm(d.open.start)}</strong>{d.open.branchName ? ` · ${d.open.branchName}` : ''}</p>
         {geo.kind === 'outside' ? <p className="dj-small" role="alert" style={{ margin: 0 }}>Mesaiyi bitirmek için şubede olmalısınız. Şubeden ayrıldıysanız “Yardım iste” ile saat düzeltmesi isteyin.</p> : null}
         {geo.kind === 'unsure' ? <p className="dj-small" role="alert" style={{ margin: 0 }}>Konum doğrulanamadı.</p> : null}
+        {geo.kind === 'denied' ? <p className="dj-small" role="alert" style={{ margin: 0 }}>{DENIED_HELP}</p> : null}
         {geo.kind === 'offline' ? <p className="dj-small" role="alert" style={{ margin: 0 }}>Bağlantı kurulamadı.</p> : null}
-        <Button variant="primary" busy={busy} disabled={locating} onClick={() => void act()} data-testid="mesai-bitir">{locating ? 'Konum kontrol ediliyor' : geo.kind === 'offline' || geo.kind === 'unsure' ? 'Tekrar dene' : 'Mesaiyi bitir'}</Button>
+        <Button variant="primary" busy={busy} disabled={locating} onClick={() => void act()} data-testid="mesai-bitir">{locating ? 'Konum kontrol ediliyor' : geo.kind === 'offline' || geo.kind === 'unsure' || geo.kind === 'denied' ? 'Tekrar dene' : 'Mesaiyi bitir'}</Button>
         {needsGeo ? <p className="dj-small muted" style={{ margin: 0 }}>{PURPOSE}</p> : null}
-        {geo.kind === 'outside' || geo.kind === 'unsure' ? <Link className="dj-linklike" href="/sube/mesai?yardim=1">Yardım iste</Link> : null}
+        {geo.kind === 'outside' || geo.kind === 'unsure' || geo.kind === 'denied' ? <Link className="dj-linklike" href="/sube/mesai?yardim=1">Yardım iste</Link> : null}
       </div>
     );
   }
@@ -274,7 +300,11 @@ function ClockAction({ d, reload }: { d: MobilePanelData; reload: () => Promise<
       break;
     case 'unsure':
       text = 'Konum doğrulanamadı';
-      button = <><Button onClick={() => void check()}>Tekrar dene</Button><Link className="dj-btn" href="/sube/mesai?yardim=1">Yardım iste</Link></>;
+      button = <><Button variant="primary" disabled>Mesaiye başla</Button><Button onClick={() => void check()}>Tekrar dene</Button><Link className="dj-btn" href="/sube/mesai?yardim=1">Yardım iste</Link></>;
+      break;
+    case 'denied':
+      text = 'Konum izni verilmedi';
+      button = <><Button variant="primary" disabled>Mesaiye başla</Button><Button onClick={() => void check()}>Tekrar dene</Button><Link className="dj-btn" href="/sube/mesai?yardim=1">Yardım iste</Link></>;
       break;
     case 'offline':
       text = 'Bağlantı kurulamadı';
@@ -294,6 +324,7 @@ function ClockAction({ d, reload }: { d: MobilePanelData; reload: () => Promise<
     <div className="dj-clock" data-state={geo.kind}>
       {result}
       <p className="dj-clock-msg" role="status" aria-live="polite">{text}</p>
+      {geo.kind === 'denied' ? <p className="dj-small" style={{ margin: 0 }}>{DENIED_HELP}</p> : null}
       <div className="dj-clock-actions">{button}</div>
       <p className="dj-small muted" style={{ margin: 0 }}>{PURPOSE}</p>
     </div>

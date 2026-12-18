@@ -58,7 +58,7 @@ describe('Gerçek kullanıcı senaryosu (uçtan uca)', () => {
     ok(await y.put('/api/sube-ayarlari/kendiliginden-onay').send({ enabled: true }), 200);
     ok(await y.put('/api/baglanti-ayarlari').send({ ocrProvider: 'local', ocrUnitCost: 0, ocrMonthlyLimit: null }), 200);
     const email = `zeynep-${t.slug}@senaryo.test`;
-    ok(await y.post('/api/kullanicilar').send({ email, name: 'Zeynep (sentetik)', role: 'BRANCH_STAFF', password: PW, scopes: [{ branchId: br }] }));
+    ok(await y.post('/api/kullanicilar').send({ email, name: 'Zeynep (sentetik)', role: 'BRANCH_STAFF', password: PW, permissions: ['branch_cash'], scopes: [{ branchId: br }] }));
     const ownerEmail = `sahip-${t.slug}@senaryo.test`;
     ok(await y.post('/api/kullanicilar').send({ email: ownerEmail, name: 'Sahip (sentetik)', role: 'OWNER', password: PW, scopes: [{ businessId: biz }] }));
     const link = ok(await y.post(`/api/sube-ayarlari/${br}/baglanti`).send({ label: 'Kasa tableti' }));

@@ -44,6 +44,8 @@ const AccountDto = z
     email: z.string().trim().email('Geçerli bir e-posta girin'),
     role: z.enum(['BRANCH_STAFF', 'FINANCE_STAFF', 'CENTER_ADMIN']),
     branchManager: z.boolean().optional(),
+    /** Paket 09.30: kasa vardiyası, gün sonu ve nakit işlemleri (şube personeli) */
+    cashAccess: z.boolean().optional(),
     permissions: z.array(PermissionEnum).default([]),
     /** Şube personelinde boşsa kartın ana şubesi; merkez rollerinde işletme/şube kapsamı (merkez yöneticisinde boş = tümü) */
     scopes: z.array(z.object({ businessId: uuid.optional(), branchId: uuid.optional() })).max(50).optional(),
@@ -208,10 +210,10 @@ export class StaffCenterController {
           if (!e.branchId) throw new DomainError('Kartta ana şube yok; şube kapsamını seçin', 'BRANCH_SCOPE_REQUIRED');
           scopes = [{ branchId: e.branchId }];
         }
-        permissions = d.branchManager ? ['branch_manager'] : [];
-        if (d.permissions.length && d.permissions.some((x) => x !== 'branch_manager')) throw new DomainError('Şube personeline merkez işlem izni verilemez', 'BRANCH_NO_PERMISSIONS');
+        permissions = [...(d.branchManager ? (['branch_manager'] as const) : []), ...(d.cashAccess ? (['branch_cash'] as const) : [])];
+        if (d.permissions.length && d.permissions.some((x) => x !== 'branch_manager' && x !== 'branch_cash')) throw new DomainError('Şube personeline merkez işlem izni verilemez', 'BRANCH_NO_PERMISSIONS');
         branchStaffRules(permissions, scopes);
-      } else if (d.branchManager || permissions.includes('branch_manager')) {
+      } else if (d.branchManager || d.cashAccess || permissions.includes('branch_manager') || permissions.includes('branch_cash')) {
         throw new DomainError('Şube yöneticisi profili yalnız şube personeline verilir', 'BRANCH_MANAGER_ROLE');
       } else if (d.role === 'FINANCE_STAFF' && !scopes.length) {
         throw new DomainError('Finans çalışanı için işletme veya şube kapsamı seçin', 'SCOPE_REQUIRED');

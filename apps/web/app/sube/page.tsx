@@ -1,5 +1,5 @@
 'use client';
-import { FormEvent, useState } from 'react';
+import { FormEvent, useState, type ReactNode } from 'react';
 import { Brandmark, ThemeSelect } from '@/components/brand';
 import { api, ApiError, newKey } from '@/lib/api';
 import { useApi, useSubmit, type Me } from '@/lib/hooks';
@@ -12,10 +12,12 @@ import { DocPicker } from '@/components/doc-picker';
 import { DayEndWizard } from './day-end';
 import { ManagerSummary, MyShiftCard, RecordsView, RequestsView, ScheduleView, TasksView, TeamView, type StaffView } from './staff';
 import { MobileHome, useMobilePanel } from './mobile';
-import { BranchAccount, QuickSetupHint, StepUpCard, switchUser, TerminalGuard } from './account';
+import { BranchAccount, StepUpCard, switchUser, TerminalGuard } from './account';
 
 interface Expense { id: string; date: string; amount: string; category: string; description: string; paidFrom: PaidFrom; status: 'PENDING' | 'APPROVED' | 'REJECTED' | 'CANCELLED'; statusLabel: string; autoApproved: boolean; reason: string | null; documents: (string | null)[]; reimbursed: string | null }
 interface Durum {
+  /** Paket 09.30: kasa vardiyası, gün sonu, kasa devri, nakit teslimi ve kasadan masraf yetkisi */
+  canCash?: boolean;
   branch: { id: string; name: string };
   business: { id: string; name: string };
   today: string;
@@ -78,7 +80,10 @@ export default function BranchPanel() {
   const finish = async (msg: { tone: Tone; title: string; text?: string }) => { setPanel(null); setDraftId(null); setFixId(null); setDone(msg); await Promise.all([d.reload(), drafts.reload()]); window.scrollTo({ top: 0, behavior: 'smooth' }); };
   const openDraft = (id: string) => { setDraftId(id); setPanel('photo'); };
   const closePhoto = () => { setPanel(null); setDraftId(null); void drafts.reload(); };
-  const data = d.data;
+  const raw = d.data;
+  // Kasa yetkisi yoksa kasa işlemleri hiç gösterilmez (sunucu da reddeder); kasadan masraf seçeneği kalkar
+  const canCash = raw?.canCash !== false;
+  const data = raw ? (canCash ? raw : { ...raw, cash: null }) : raw;
   const s = data?.shift;
   const myShift = !!s?.mine;
   const branchRequired = d.error?.code === 'BRANCH_REQUIRED';
@@ -132,24 +137,22 @@ export default function BranchPanel() {
                 <h1>{data.branch.name}</h1>
                 <p className="muted">{data.business.name} · {date(data.today)}{data.hours.defined ? (data.hours.closedDay ? ' · Bugün kapalı gün' : ` · ${data.hours.opensAt}–${data.hours.closesAt}`) : ''}</p>
               </div>
-              <ShiftBadge d={data} />
+              {canCash ? <ShiftBadge d={data} /> : null}
             </section>
             {shared ? <p className="dj-small muted" role="note" style={{ margin: 0 }}>Ortak şube cihazındasınız. İşiniz bitince “Çıkış / Personel değiştir”e dokunun. {terminal?.lockMinutes ?? 2} dakika işlem yapılmazsa ekran kilitlenir, {terminal?.closeMinutes ?? 15} dakikada oturum kapanır.</p> : (
-              <>
-                <QuickSetupHint onOpen={() => { setAccountOpen(true); window.setTimeout(() => document.getElementById('hesabim')?.scrollIntoView({ behavior: 'smooth' }), 50); }} />
-                <InstallHint who="Şube paneli" />
-              </>
+<InstallHint who="Şube paneli" />
             )}
             {done ? <Alert tone={done.tone} title={done.title} action={<button className="dj-linklike" onClick={() => setDone(null)}>Kapat</button>}>{done.text}</Alert> : null}
-            {!data.cash ? <Alert tone="warning" title="Şube kasası tanımlı değil">Vardiya ve kasadan masraf girişi için merkez yöneticisi şubenin kasasını seçmeli. Kendi cebinizden yaptığınız masrafı yine de girebilirsiniz.</Alert> : null}
+            {canCash && !data.cash ? <Alert tone="warning" title="Şube kasası tanımlı değil">Vardiya ve kasadan masraf girişi için merkez yöneticisi şubenin kasasını seçmeli. Kendi cebinizden yaptığınız masrafı yine de girebilirsiniz.</Alert> : null}
 
             {/* Sabah: önce vardiyam ve ekip (açılış); gün içi: masraf/belge; akşam: gün sonu */}
             <MobileHome p={mobile} shared={shared} />
             {phase(data) === 'morning' && !mobileOn ? <MyShiftCard /> : null}
             {phase(data) === 'morning' && isManager ? <ManagerSummary onOpen={setView} onDayEnd={() => setPanel('dayend')} /> : null}
-            {/* Sıradaki iş: duruma göre tek ana eylem */}
-            <NextAction d={data} myShift={myShift} onPanel={(p) => { if (p === 'photo') setDraftId(null); setPanel(p); }} onCancelHandover={cancelHandover} />
-
+            {/* Ana eylem: telefonla personel paneli açıksa mesai (yukarıda). Kasa ve masraf işlemleri ikincil, tek bölümde. */}
+            <SecondaryActions collapsed={mobileOn && !myShift && !data.handoverToMe} canCash={canCash}>
+            {/* Sıradaki iş: duruma göre tek kasa eylemi (yalnız kasa yetkilisi) */}
+            {canCash ? <NextAction d={data} myShift={myShift} onPanel={(p) => { if (p === 'photo') setDraftId(null); setPanel(p); }} onCancelHandover={cancelHandover} /> : null}
             {fixes.length ? (
               <Card title="Düzeltme istenen gönderiler">
                 <ul className="dj-draft-list">
@@ -166,12 +169,13 @@ export default function BranchPanel() {
             <section className="dj-branch-actions" aria-label="İşlemler">
               <Button variant={myShift && !closingTime(data) ? 'primary' : 'secondary'} onClick={() => { setDraftId(null); setPanel('photo'); }}>Fiş çek</Button>
               <Button onClick={() => setPanel('expense')}>Fişsiz masraf gir</Button>
-              {myShift ? <Button onClick={() => setPanel('remit')}>Nakit teslim et</Button> : null}
-              {myShift ? <Button onClick={() => setPanel('handover')} disabled={!data.colleagues.length} title={!data.colleagues.length ? 'Şubede başka personel hesabı yok' : undefined}>Vardiyayı devret</Button> : null}
+              {myShift && canCash ? <Button onClick={() => setPanel('remit')}>Nakit teslim et</Button> : null}
+              {myShift ? <Button onClick={() => setPanel('handover')} disabled={!data.colleagues.length} title={!data.colleagues.length ? 'Şubede başka personel hesabı yok' : undefined}>Kasayı devret</Button> : null}
               {myShift ? <Button onClick={() => setPanel('doc')}>Belge ekle</Button> : null}
               {/* Kapanış saatinde "Gün sonu gir" üstteki Sıradaki iş kartında; burada tekrar edilmez */}
               {myShift && !closingTime(data) ? <Button onClick={() => setPanel('dayend')}>Gün sonu gir</Button> : null}
             </section>
+            </SecondaryActions>
 
             {phase(data) === 'evening' && isManager ? <ManagerSummary onOpen={setView} onDayEnd={() => setPanel('dayend')} /> : null}
 
@@ -198,12 +202,12 @@ export default function BranchPanel() {
             {phase(data) === 'day' && isManager ? <ManagerSummary onOpen={setView} onDayEnd={() => setPanel('dayend')} /> : null}
 
             <Card id="gonderilerim" title="Gönderilerim" subtitle="Merkeze gönderdiğiniz gün sonu, masraf ve nakit teslimleri. Bekleyenler merkez kararıyla sonuçlanır.">
-              <Segmented label="Gönderi türü" value={tab} onChange={setTab} options={[
+              {canCash ? <Segmented label="Gönderi türü" value={tab} onChange={setTab} options={[
                 { value: 'dayend', label: `Gün sonu${pendingCount.dayend ? ` (${pendingCount.dayend})` : ''}` },
                 { value: 'expense', label: `Masraf${pendingCount.expense ? ` (${pendingCount.expense})` : ''}` },
                 { value: 'remit', label: `Nakit${pendingCount.remit ? ` (${pendingCount.remit})` : ''}` },
-              ]} />
-              {tab === 'dayend' ? (
+              ]} /> : null}
+              {tab === 'dayend' && canCash ? (
                 data.dayEnds.length ? (
                   <ul className="dj-draft-list">
                     {data.dayEnds.map((x) => (
@@ -215,8 +219,8 @@ export default function BranchPanel() {
                   </ul>
                 ) : <EmptyState title="Henüz gün sonu göndermediniz" reason="Vardiya sonunda “Gün sonu gir” ile nakit ve POS tutarlarını girip kasayı sayın." />
               ) : null}
-              {tab === 'expense' ? (data.expenses.length ? <ExpenseList items={data.expenses} onDone={finish} /> : <EmptyState title="Henüz masraf girmediniz" reason="Şube için yaptığınız harcamada “Fiş çek” ile fişin fotoğrafını çekin veya “Fişsiz masraf gir” ile tutarı yazın." />) : null}
-              {tab === 'remit' ? (
+              {tab === 'expense' || !canCash ? (data.expenses.length ? <ExpenseList items={data.expenses} onDone={finish} /> : <EmptyState title="Henüz masraf girmediniz" reason="Şube için yaptığınız harcamada “Fiş çek” ile fişin fotoğrafını çekin veya “Fişsiz masraf gir” ile tutarı yazın." />) : null}
+              {tab === 'remit' && canCash ? (
                 data.remittances.length ? (
                   <ul className="dj-draft-list">
                     {data.remittances.map((r) => (
@@ -236,16 +240,16 @@ export default function BranchPanel() {
             <details className="dj-branch-more" id="hesabim" open={accountOpen || undefined} onToggle={(e) => setAccountOpen((e.target as HTMLDetailsElement).open)}>
               <summary>Hesabım ve görünüm</summary>
               <div className="stack">
-                <BranchAccount via={me.data?.user.via} sharedDevice={shared} />
+                <BranchAccount />
                 <ThemeSelect />
               </div>
             </details>
           </div>
         ) : null}
 
-        <Dialog open={panel === 'open'} onClose={() => setPanel(null)} title="Vardiyayı aç">
+        <Dialog open={panel === 'open'} onClose={() => setPanel(null)} title="Kasa vardiyasını aç">
           {panel === 'open' ? (
-          <CountForm label="Kasada saydığınız para" hint="Kasadaki tüm nakdi sayın. Sistemdeki tutar size gösterilmez; fark varsa merkez inceler." submit="Vardiyayı aç"
+          <CountForm label="Kasada saydığınız para" hint="Kasadaki tüm nakdi sayın. Sistemdeki tutar size gösterilmez; fark varsa merkez inceler." submit="Kasa vardiyasını aç"
             onSubmit={async (v) => { const r = await api<{ late: boolean }>('/sube/vardiya-ac', { method: 'POST', json: v }); await finish({ tone: 'good', title: 'Vardiya açıldı', text: r.late ? 'Açılış saatinden geç açıldığı merkeze bildirildi.' : undefined }); }} />
           ) : null}
         </Dialog>
@@ -286,12 +290,26 @@ export default function BranchPanel() {
 
 const fmt = (v: string) => Number(v).toLocaleString('tr-TR', { minimumFractionDigits: 0, maximumFractionDigits: 2 });
 
+/**
+ * Paket 09.30: kasa, masraf ve belge işlemleri. Telefonla personel paneli açıkken ana eylem mesai olduğundan bu bölüm
+ * kapalı başlar (kasa kişide açıksa veya devir bekliyorsa açık).
+ */
+function SecondaryActions({ collapsed, canCash, children }: { collapsed: boolean; canCash: boolean; children: ReactNode }) {
+  if (!collapsed) return <>{children}</>;
+  return (
+    <details className="dj-branch-more" data-testid="diger-islemler">
+      <summary>{canCash ? 'Kasa, masraf ve belge işlemleri' : 'Masraf işlemleri'}</summary>
+      <div className="stack">{children}</div>
+    </details>
+  );
+}
+
 function ShiftBadge({ d }: { d: Durum }) {
   if (d.handoverToMe) return <StatusBadge tone="warning">Teslim almanız bekleniyor</StatusBadge>;
   if (d.handoverFromMe) return <StatusBadge tone="info">Devir onayı bekleniyor</StatusBadge>;
-  if (!d.shift) return <StatusBadge tone="neutral">Vardiya kapalı</StatusBadge>;
-  if (d.shift.mine) return <StatusBadge tone="good">Vardiya sizde · {time(d.shift.openedAt)}</StatusBadge>;
-  return <StatusBadge tone="info">Vardiya: {d.shift.openedBy}</StatusBadge>;
+  if (!d.shift) return <StatusBadge tone="neutral">Kasa vardiyası kapalı</StatusBadge>;
+  if (d.shift.mine) return <StatusBadge tone="good">Kasa sizde · {time(d.shift.openedAt)}</StatusBadge>;
+  return <StatusBadge tone="info">Kasa: {d.shift.openedBy}</StatusBadge>;
 }
 
 /** Kapanışa 30 dakika kala (veya kapanış saati tanımlı değilse 20:00'den sonra) "Gün sonu gir" öne çıkar */
@@ -319,9 +337,9 @@ function NextAction({ d, myShift, onPanel, onCancelHandover }: { d: Durum; myShi
   if (d.handoverToMe) return <Card title="Size kasa devredildi" subtitle={`${d.handoverToMe.from} kasayı ${time(d.handoverToMe.createdAt)} saatinde size devretti. Kasadaki parayı sayın ve girin.`}><Button variant="primary" onClick={() => onPanel('receive')}>Kasayı sayıp teslim al</Button></Card>;
   if (d.handoverFromMe) return <Card title="Kasa devri onay bekliyor" subtitle={`${d.handoverFromMe.to} kasayı sayıp teslim alınca devir tamamlanır.`}><Button onClick={onCancelHandover}>Devri geri al</Button></Card>;
   if (!d.cash) return null;
-  if (!s && d.todayClose) return <Card title="Bugünün gün sonu yapıldı" subtitle={`${d.todayClose.by} ${time(d.todayClose.closedAt)} saatinde günü kapattı. Satışlar: ${d.todayClose.salesLabel.toLocaleLowerCase('tr')}.`}><Button variant="primary" onClick={() => onPanel('open')}>Vardiyayı aç</Button></Card>;
-  if (!s) return <Card title="Sıradaki iş: vardiyayı açın" subtitle="Güne başlamadan önce kasadaki parayı sayıp vardiyayı açın."><Button variant="primary" onClick={() => onPanel('open')}>Vardiyayı aç</Button></Card>;
-  if (!myShift) return <Card title="Kasa başka personelde" subtitle={`Açık vardiya ${s.openedBy} üzerinde (${time(s.openedAt)}). Kasayı devralmak için ondan kasa devri isteyin.`}><span /></Card>;
+  if (!s && d.todayClose) return <Card title="Bugünün gün sonu yapıldı" subtitle={`${d.todayClose.by} ${time(d.todayClose.closedAt)} saatinde günü kapattı. Satışlar: ${d.todayClose.salesLabel.toLocaleLowerCase('tr')}.`}><Button variant="primary" onClick={() => onPanel('open')}>Kasa vardiyasını aç</Button></Card>;
+  if (!s) return <Card title="Kasa: vardiya kapalı" subtitle="Kasayı kullanmadan önce kasadaki parayı sayıp kasa vardiyasını açın. Mesai başlatmaktan ayrı bir işlemdir."><Button variant="primary" onClick={() => onPanel('open')}>Kasa vardiyasını aç</Button></Card>;
+  if (!myShift) return <Card title="Kasa başka personelde" subtitle={`Açık kasa vardiyası ${s.openedBy} üzerinde (${time(s.openedAt)}). Kasayı devralmak için ondan kasa devri isteyin.`}><span /></Card>;
   if (closingTime(d)) return <Card title="Sıradaki iş: gün sonu" subtitle={`Nakit ve ${d.terminalCount ? `${d.terminalCount} POS cihazının` : 'kartlı'} tutarlarını girin, belgeleri ekleyin, kasayı sayın.`}><Button variant="primary" onClick={() => onPanel('dayend')}>Gün sonu gir</Button></Card>;
   // Olağan vardiya: ayrı kart yok; aşağıdaki işlemlerde "Fiş çek" zaten birincil (aynı düğme iki kez gösterilmez)
   return null;

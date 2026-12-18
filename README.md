@@ -90,6 +90,12 @@ Ekran görüntüleri `artifacts/ekran/` altına yazılır (depoya alınmaz).
 
 Şube bazında varsayılan kapalıdır. Merkez › Personel › Mobil personel › Şube ayarları altında açılır: mobil panel, konum kontrollü mesai (şube koordinatı "enlem, boylam"; yarıçap 75 m, doğruluk 30 m, ölçüm yaşı 60 sn varsayılan) ve günlük görevler. Yerelde konum denemesi için Chromium'da sanal konum kullanılır (e2e `ara-mobil-personel.spec.ts`). Yeni ortam değişkeni yoktur.
 
+## Dijitai Pass NFC ve sevkiyat terminali (Paket 09.30)
+
+- NFC kartlar geliştirmede yazılım simülatörüyle denenir (`NFC_SIMULATOR`, üretim dışında varsayılan açık; üretimde açılamaz). Kart satırında "Okuyucuda tanımla", okutma içeriği merkezdeki `POST /api/dijitai-pass/:id/nfc-simule` ucundan alınır.
+- Şube terminali: eşleştirilmiş ortak cihazda `/sube/terminal` (NFC veya QR kart + PIN → teslimat QR → teslim al). E2E: `e2e/paket0930.spec.ts`.
+- Kasa işlemleri kullanıcıda ayrı izindir ("Kasa işlemleri", `branch_cash`).
+
 ## Yedek ve yayın
 
 Bkz. `DEPLOYMENT.md` §4. İlk kurulum `deploy/scripts/install-app.sh <adım>`, sonraki sürümler `deploy/scripts/release.sh <ref>` ile sunucuda yapılır.

@@ -338,6 +338,8 @@ export class AuthService {
         const manager = (u.permissions as Permission[]).includes('branch_manager');
         const needsStepUp = manager && via === 'CARD' && !session?.elevatedAt;
         const permissions: Permission[] = manager && !needsStepUp ? ['branch_manager'] : [];
+        // Paket 09.30: kasa yetkisi oturum türünden bağımsızdır (ortak cihazda kartla da kasa işlemi yapılır)
+        if ((u.permissions as Permission[]).includes('branch_cash')) permissions.push('branch_cash');
         return { userId: u.id, tenantId, role, name: u.name, permissions, scope: { all: false, businessIds: [], branchIds: active ? [active] : branchIds }, branchId: active, ...base, stepUpAvailable: needsStepUp };
       }
       if (via === 'CARD') throw new UnauthorizedException({ message: 'Kartla giriş yalnız şube personeli içindir', code: 'CARD_ROLE' });
