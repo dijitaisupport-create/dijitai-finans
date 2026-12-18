@@ -1,5 +1,9 @@
 # Devir notu (HANDOVER)
 
+## Yayın hazırlığı 09.24–09.33 (18.12.2026)
+- Dal `claude/yayin-hazirligi-09-24-09-33` (09.33 üstüne). Yayında değil. Yayın sırası, prova sonuçları, pilot açılış listesi ve bekleyen kararlar: `docs/yayin-09.24-09.33/YAYIN-HAZIRLIGI.md`.
+- Paket 10 kapsamı hâlâ tanımsız; kullanıcıya seçenek kartı soruldu.
+
 ## Paket 09.33 — personel operasyonlarının tamamlanması (dal `claude/paket-09-33-personel-operasyon`, 415083b üstüne) — YAYIN YOK
 - Kapsam: gerçek mola (`work_break`, mesai kaydına bağlı, telefon imzası, açık molada mesai bitirme onayı, mola düzeltme talebi); personel izin merkezi `/sube/izin` (6 tür, saatlik, belge, geri çekme, İnceleniyor); izin–vardiya çakışmasında açık seçim (`resolve: REPLACE_SHIFTS`); vardiya grubu elle seçimi ve değiş tokuş; yayımlı haftada tekil değişiklik bildirimi; personel detayı 4 bölüm; ekip merkezi yeni sıra + dokunulabilir sayaçlar; uyarı seviyeleri Kritik/Dikkat/Bilgilendirme; merkez şube takibinde karşılaştırma. Kod: `apps/api/src/mobile/mobile.service.ts`, `apps/api/src/staff/team.*`, `packages/core/src/breaks.ts`, `apps/web/app/sube/{izin/page.tsx,team-center.tsx,mobile.tsx}`.
 - +1 ekleyici migration `20261230010000_paket_0933` (bu dal yayınlanırsa canlı 48→52). Rapor `docs/paket-09.33/PAKET-09.33-TESLIM-RAPORU.md`; ekranlar `/mnt/project-files/paket-09.33/ekranlar/`.

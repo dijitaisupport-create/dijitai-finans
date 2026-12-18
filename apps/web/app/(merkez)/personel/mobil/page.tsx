@@ -12,7 +12,7 @@ import { date, dateTime } from '@/lib/format';
 import { Alert, Button, Card, Dialog, EmptyState, ErrorState, Field, Loading, PageHeader, ProcedureNote, Segmented, StatusBadge, trMatch, useConfirm, type Tone } from '@/components/ui';
 
 interface DeviceV { id: string; label: string; status: string; statusLabel: string; createdAt: string; requestedAt: string | null; decidedAt: string | null; lastUsedAt: string | null; endedAt: string | null; endReasonLabel: string | null }
-interface BranchS { id: string; name: string; staffMobileEnabled: boolean; geoClockEnabled: boolean; geoLat: number | null; geoLng: number | null; geoRadiusM: number; geoMaxAccuracyM: number; geoMaxAgeSec: number; geoCheckOnEnd: boolean; tasksEnabled: boolean }
+interface BranchS { id: string; name: string; staffMobileEnabled: boolean; geoClockEnabled: boolean; geoLat: number | null; geoLng: number | null; geoRadiusM: number; geoMaxAccuracyM: number; geoMaxAgeSec: number; geoCheckOnEnd: boolean; tasksEnabled: boolean; maxConcurrentBreaks: number | null; lateGraceMinutes: number }
 interface PersonV { employeeId: string; name: string; branchName: string; hasAccount: boolean; active: DeviceV | null; pending: DeviceV | null; history: DeviceV[] }
 interface Overview { branches: BranchS[]; people: PersonV[]; pendingDevices: number; pendingCorrections: number; flaggedRecords: number }
 type View = 'telefonlar' | 'talepler' | 'ayarlar' | 'sablonlar';
@@ -175,7 +175,7 @@ function Settings({ branches, reload }: { branches: BranchS[]; reload: () => Pro
 }
 
 function SettingsForm({ b, onDone }: { b: BranchS; onDone: () => Promise<void> }) {
-  const [v, setV] = useState({ ...b, coord: b.geoLat != null ? `${b.geoLat}, ${b.geoLng}` : '' });
+  const [v, setV] = useState({ ...b, coord: b.geoLat != null ? `${b.geoLat}, ${b.geoLng}` : '', breaks: b.maxConcurrentBreaks != null ? String(b.maxConcurrentBreaks) : '' });
   const [err, setErr] = useState<ApiError | null>(null);
   const [busy, setBusy] = useState(false);
   const parsed = (() => {
@@ -183,13 +183,15 @@ function SettingsForm({ b, onDone }: { b: BranchS; onDone: () => Promise<void> }
     return m ? { lat: Number(m[1]), lng: Number(m[2]) } : null;
   })();
   const coordBad = v.coord.trim() !== '' && !parsed;
+  const breaksBad = v.breaks.trim() !== '' && !/^([1-9]|[1-4]\d|50)$/.test(v.breaks.trim());
+  const graceBad = !Number.isInteger(v.lateGraceMinutes) || v.lateGraceMinutes < 0 || v.lateGraceMinutes > 120;
   async function submit(e: FormEvent) {
     e.preventDefault();
-    if (busy || coordBad) return;
+    if (busy || coordBad || breaksBad || graceBad) return;
     setBusy(true);
     setErr(null);
     try {
-      await api(`/personel/mobil/ayarlar/${b.id}`, { method: 'PUT', json: { staffMobileEnabled: v.staffMobileEnabled, geoClockEnabled: v.geoClockEnabled, geoLat: parsed?.lat ?? null, geoLng: parsed?.lng ?? null, geoRadiusM: Number(v.geoRadiusM), geoMaxAccuracyM: Number(v.geoMaxAccuracyM), geoMaxAgeSec: Number(v.geoMaxAgeSec), geoCheckOnEnd: v.geoCheckOnEnd, tasksEnabled: v.tasksEnabled } });
+      await api(`/personel/mobil/ayarlar/${b.id}`, { method: 'PUT', json: { staffMobileEnabled: v.staffMobileEnabled, geoClockEnabled: v.geoClockEnabled, geoLat: parsed?.lat ?? null, geoLng: parsed?.lng ?? null, geoRadiusM: Number(v.geoRadiusM), geoMaxAccuracyM: Number(v.geoMaxAccuracyM), geoMaxAgeSec: Number(v.geoMaxAgeSec), geoCheckOnEnd: v.geoCheckOnEnd, tasksEnabled: v.tasksEnabled, maxConcurrentBreaks: v.breaks.trim() ? Number(v.breaks) : null, lateGraceMinutes: v.lateGraceMinutes } });
       await onDone();
     } catch (x) {
       setErr(x instanceof ApiError ? x : new ApiError(0, 'NETWORK', 'Sunucuya ulaşılamadı'));
@@ -216,8 +218,16 @@ function SettingsForm({ b, onDone }: { b: BranchS; onDone: () => Promise<void> }
         {cb('geoCheckOnEnd', 'Mesai bitirirken de konum kontrolü')}
         <p className="dj-small muted" style={{ margin: 0 }}>Şubeye uzaklık yarıçaptan küçük veya eşit olmalıdır; doğruluk payı yarıçapa eklenmez. Personel koordinatı saklanmaz.</p>
       </fieldset>
+      <fieldset className="stack" style={{ border: '1px solid var(--dj-border)', borderRadius: 'var(--dj-radius-md)', padding: 'var(--dj-space-3)' }}>
+        <legend className="dj-small">Ekip merkezi uyarıları</legend>
+        <div className="dj-form-row">
+          <Field label="Geç kalma toleransı (dk)" hint="Vardiya başlangıcından bu kadar dakika sonrasına kadar giriş geç sayılmaz. Önerilen 10" error={graceBad ? '0 ile 120 arasında tam sayı yazın' : undefined}>{(id) => <input id={id} type="number" min={0} max={120} value={Number.isNaN(v.lateGraceMinutes) ? '' : v.lateGraceMinutes} onChange={(e) => setV({ ...v, lateGraceMinutes: e.target.value === '' ? Number.NaN : Number(e.target.value) })} />}</Field>
+          <Field label="Aynı anda en çok moladaki kişi" optional hint="Aşılırsa şube yöneticisine uyarı çıkar. Boş bırakılırsa bu uyarı çıkmaz" error={breaksBad ? '1 ile 50 arasında tam sayı yazın veya boş bırakın' : undefined}>{(id) => <input id={id} type="number" min={1} max={50} value={v.breaks} onChange={(e) => setV({ ...v, breaks: e.target.value })} />}</Field>
+        </div>
+        <p className="dj-small muted" style={{ margin: 0 }}>Bu ayarlar yalnız uyarı üretir; maaş, puantaj veya disiplin kaydı oluşturmaz.</p>
+      </fieldset>
       {err ? <Alert tone="critical" title="Kaydedilemedi">{err.message}</Alert> : null}
-      <Button variant="primary" type="submit" busy={busy} disabled={coordBad}>Ayarları kaydet</Button>
+      <Button variant="primary" type="submit" busy={busy} disabled={coordBad || breaksBad || graceBad}>Ayarları kaydet</Button>
     </form>
   );
 }

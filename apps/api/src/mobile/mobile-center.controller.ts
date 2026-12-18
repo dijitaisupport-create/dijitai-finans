@@ -26,6 +26,8 @@ const SettingsDto = z
     tasksEnabled: z.boolean(),
     /** 09.33: aynı anda molada olabilecek kişi (aşılırsa ekip merkezinde uyarı; boş = uyarı yok) */
     maxConcurrentBreaks: z.number().int().min(1, 'En az 1 kişi').max(50, 'En çok 50 kişi').nullable().optional(),
+    /** 09.32: vardiya başlangıcından sonra kaç dakika içinde giriş "geç" sayılmaz */
+    lateGraceMinutes: z.number().int().min(0, 'En az 0 dakika').max(120, 'En çok 120 dakika').optional(),
   })
   .strict();
 const DecisionDto = z.object({ approve: z.boolean(), note: z.string().trim().max(300).nullable().optional() }).strict();
@@ -87,7 +89,7 @@ export class MobileCenterController {
       return {
         branches: branches.map((b) => {
           const s = settings.find((x) => x.branchId === b.id);
-          return { id: b.id, name: b.name, staffMobileEnabled: !!s?.staffMobileEnabled, geoClockEnabled: !!s?.geoClockEnabled, geoLat: s?.geoLat != null ? Number(s.geoLat) : null, geoLng: s?.geoLng != null ? Number(s.geoLng) : null, geoRadiusM: s?.geoRadiusM ?? core.GEO_DEFAULTS.radiusM, geoMaxAccuracyM: s?.geoMaxAccuracyM ?? core.GEO_DEFAULTS.maxAccuracyM, geoMaxAgeSec: s?.geoMaxAgeSec ?? core.GEO_DEFAULTS.maxAgeSec, geoCheckOnEnd: s?.geoCheckOnEnd ?? true, tasksEnabled: !!s?.tasksEnabled, maxConcurrentBreaks: s?.maxConcurrentBreaks ?? null };
+          return { id: b.id, name: b.name, staffMobileEnabled: !!s?.staffMobileEnabled, geoClockEnabled: !!s?.geoClockEnabled, geoLat: s?.geoLat != null ? Number(s.geoLat) : null, geoLng: s?.geoLng != null ? Number(s.geoLng) : null, geoRadiusM: s?.geoRadiusM ?? core.GEO_DEFAULTS.radiusM, geoMaxAccuracyM: s?.geoMaxAccuracyM ?? core.GEO_DEFAULTS.maxAccuracyM, geoMaxAgeSec: s?.geoMaxAgeSec ?? core.GEO_DEFAULTS.maxAgeSec, geoCheckOnEnd: s?.geoCheckOnEnd ?? true, tasksEnabled: !!s?.tasksEnabled, maxConcurrentBreaks: s?.maxConcurrentBreaks ?? null, lateGraceMinutes: s?.lateGraceMinutes ?? 10 };
         }),
         people: visible
           .map((e) => {
@@ -119,7 +121,7 @@ export class MobileCenterController {
       const old = await tx.branchSetting.findFirst({ where: { branchId } });
       const data = { ...d, geoLat: d.geoLat != null ? d.geoLat.toFixed(6) : null, geoLng: d.geoLng != null ? d.geoLng.toFixed(6) : null, updatedById: ctx.userId, updatedAt: new Date() };
       await tx.branchSetting.upsert({ where: { tenantId_branchId: { tenantId: ctx.tenantId, branchId } }, create: { tenantId: ctx.tenantId, branchId, ...data }, update: data });
-      const before = old ? { staffMobileEnabled: old.staffMobileEnabled, geoClockEnabled: old.geoClockEnabled, geoLat: old.geoLat?.toFixed(6) ?? null, geoLng: old.geoLng?.toFixed(6) ?? null, geoRadiusM: old.geoRadiusM, geoMaxAccuracyM: old.geoMaxAccuracyM, geoMaxAgeSec: old.geoMaxAgeSec, geoCheckOnEnd: old.geoCheckOnEnd, tasksEnabled: old.tasksEnabled } : null;
+      const before = old ? { staffMobileEnabled: old.staffMobileEnabled, geoClockEnabled: old.geoClockEnabled, geoLat: old.geoLat?.toFixed(6) ?? null, geoLng: old.geoLng?.toFixed(6) ?? null, geoRadiusM: old.geoRadiusM, geoMaxAccuracyM: old.geoMaxAccuracyM, geoMaxAgeSec: old.geoMaxAgeSec, geoCheckOnEnd: old.geoCheckOnEnd, tasksEnabled: old.tasksEnabled, maxConcurrentBreaks: old.maxConcurrentBreaks, lateGraceMinutes: old.lateGraceMinutes } : null;
       await tx.auditLog.create({ data: { tenantId: ctx.tenantId, userId: ctx.userId, action: 'branch_setting.staff_mobile', entity: 'branch', entityId: branchId, data: { before, after: { ...d, geoLat: data.geoLat, geoLng: data.geoLng } } } });
       return { ok: true };
     });

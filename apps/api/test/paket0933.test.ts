@@ -498,3 +498,28 @@ describe('09.33 personel detayı, izolasyon ve hassas alanlar', () => {
     expect(await finCounts(t.db, t.tenantId)).toEqual(before);
   });
 });
+
+describe('Yayın hazırlığı: ekip merkezi uyarı ayarları', () => {
+  it('geç kalma toleransı ve aynı anda mola sınırı merkezden kaydedilir, sınırlar uygulanır, denetime önceki/sonraki değer yazılır', async () => {
+    const { t, y, br, enable } = await setup('ay');
+    const row = async () => (ok(await y.get('/api/personel/mobil')).branches as { id: string; maxConcurrentBreaks: number | null; lateGraceMinutes: number }[]).find((b) => b.id === br)!;
+    expect(await row()).toMatchObject({ maxConcurrentBreaks: null, lateGraceMinutes: 10 });
+    await enable(br, { maxConcurrentBreaks: 3, lateGraceMinutes: 15 });
+    expect(await row()).toMatchObject({ maxConcurrentBreaks: 3, lateGraceMinutes: 15 });
+    // Alan gönderilmezse değer korunur; null mola sınırını kaldırır
+    await enable(br, { maxConcurrentBreaks: null });
+    expect(await row()).toMatchObject({ maxConcurrentBreaks: null, lateGraceMinutes: 15 });
+    const base = { staffMobileEnabled: true, geoClockEnabled: false, geoLat: null, geoLng: null, geoRadiusM: 75, geoMaxAccuracyM: 30, geoMaxAgeSec: 60, geoCheckOnEnd: true, tasksEnabled: true };
+    for (const bad of [{ lateGraceMinutes: 121 }, { lateGraceMinutes: -1 }, { maxConcurrentBreaks: 0 }, { maxConcurrentBreaks: 51 }, { lateGraceMinutes: 2.5 }]) {
+      expect((await y.put(`/api/personel/mobil/ayarlar/${br}`).send({ ...base, ...bad })).status).toBe(400);
+    }
+    expect(await row()).toMatchObject({ maxConcurrentBreaks: null, lateGraceMinutes: 15 });
+    const audits = await t.db.auditLog.findMany({ where: { tenantId: t.tenantId, action: 'branch_setting.staff_mobile', entityId: br }, orderBy: { createdAt: 'asc' } });
+    const last = audits.at(-1)!.data as { before: Record<string, unknown>; after: Record<string, unknown> };
+    expect(last.before).toMatchObject({ maxConcurrentBreaks: 3, lateGraceMinutes: 15 });
+    expect(last.after).toMatchObject({ maxConcurrentBreaks: null });
+    // Patron bu ayarı değiştiremez
+    const patron = await login(app, `patron@${t.slug}.test`);
+    expect((await patron.put(`/api/personel/mobil/ayarlar/${br}`).send({ ...base, lateGraceMinutes: 0 })).status).toBe(403);
+  });
+});

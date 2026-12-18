@@ -123,6 +123,20 @@ test('personel telefonu kaydeder, şubede mesaiye başlar, işini tamamlar; yön
   await expect(page.getByRole('heading', { name: 'Kişisel telefonlar' })).toBeVisible();
   await page.getByRole('button', { name: /^Şube ayarları/ }).click();
   await expect(page.getByRole('row').filter({ hasText: 'Kafe Pasaj' })).toBeVisible();
+  // Ekip merkezi uyarı ayarları: geç kalma toleransı ve aynı anda mola sınırı (alan bazlı hata, sonra kayıt)
+  await page.getByRole('row').filter({ hasText: 'Kafe Pasaj' }).getByRole('button', { name: 'Ayarları düzenle' }).click();
+  const sd = page.getByRole('dialog');
+  await sd.getByLabel(/Aynı anda en çok moladaki kişi/).fill('0');
+  await expect(sd.getByText('1 ile 50 arasında tam sayı yazın veya boş bırakın')).toBeVisible();
+  await expect(sd.getByRole('button', { name: 'Ayarları kaydet' })).toBeDisabled();
+  await sd.getByLabel(/Aynı anda en çok moladaki kişi/).fill('2');
+  await sd.getByLabel(/Geç kalma toleransı/).fill('12');
+  await noOverflow(page);
+  await sd.getByRole('button', { name: 'Ayarları kaydet' }).click();
+  await expect(sd).toHaveCount(0);
+  const saved = (await (await page.request.get('/api/personel/mobil')).json()).branches.find((b: { name: string }) => b.name === 'Kafe Pasaj');
+  expect(saved).toMatchObject({ maxConcurrentBreaks: 2, lateGraceMinutes: 12 });
+  expect((await admin.put(`/api/personel/mobil/ayarlar/${saved.id}`, { data: { staffMobileEnabled: saved.staffMobileEnabled, geoClockEnabled: saved.geoClockEnabled, geoLat: saved.geoLat, geoLng: saved.geoLng, geoRadiusM: saved.geoRadiusM, geoMaxAccuracyM: saved.geoMaxAccuracyM, geoMaxAgeSec: saved.geoMaxAgeSec, geoCheckOnEnd: saved.geoCheckOnEnd, tasksEnabled: saved.tasksEnabled, maxConcurrentBreaks: null, lateGraceMinutes: 10 } })).status()).toBe(200);
   await page.goto('/personel/giris-kartlari?g=pass');
   await expect(page.getByRole('heading', { name: 'Kart envanteri' })).toBeVisible();
   await noOverflow(page);

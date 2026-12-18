@@ -480,3 +480,8 @@ Yayın adayı f843ff5 korunuyor; yeni commit'ler aynı dalda (`claude/project-th
 - Testler: core 253, API 298 (paket0933 13 kabul testi), e2e 156/156, eski kod 41a8b65 52 migration'lı şemada 249/249, migration provası 51→52 (415083b verisiyle). Lint/tsc/derleme temiz.
 - Performans: şube kapsam kontrolündeki N+1 giderildi; şube takibi şube sayısıyla doğrusal (rapor §9).
 - Ekranlar `/mnt/project-files/paket-09.33/ekranlar/` (105). Rapor `docs/paket-09.33/PAKET-09.33-TESLIM-RAPORU.md`. Gerçek kullanıcı testi yapılmadı.
+
+## Yayın hazırlığı 09.24–09.33 (18.12.2026, yayında değil)
+- Kullanıcı "sıradaki aşamaya geç" dedi; Paket 10 kapsamı tanımlı olmadığından seçenek kartı soruldu, önerilen yayın hazırlığı yapıldı.
+- 48→52 yerel prova: `compare-snapshot.sh` GEÇTİ, eski tablo sayıları ve finans karmaları aynı; eski ve yeni kod duman testi geçti. Ayrıntı `docs/yayin-09.24-09.33/YAYIN-HAZIRLIGI.md`.
+- Merkez Şube ayarlarına geç kalma toleransı ve aynı anda mola sınırı eklendi. API 299 geçti (3 atlandı), ilgili e2e 6/6.
