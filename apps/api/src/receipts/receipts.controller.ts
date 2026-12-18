@@ -9,6 +9,7 @@ import { DomainError } from '../common/errors';
 import { dateOf, fmtDate, isoDate, uuid } from '../common/validate';
 import { Auth, CenterStaff, RequirePermission } from '../auth/decorators';
 import { AuthContext, inScope } from '../auth/context';
+import { reopenDeliveryForReceipt } from '../mobile/delivery-link';
 import { controlSettings } from '../settings/control-settings.controller';
 
 const qty = z.union([z.string(), z.number()]).transform((v) => String(v).trim().replace(',', '.')).refine((v) => /^\d{1,12}(\.\d{1,3})?$/.test(v) && Number(v) > 0, 'Miktar sıfırdan büyük, en çok 3 ondalık olmalı');
@@ -32,6 +33,55 @@ const ReturnDto = z.object({ waybillNo: z.string().trim().min(1).max(60), date: 
 const ExternalDto = ReceiptDto.extend({ externalRef: z.string().trim().min(3).max(120) }).strict();
 
 type LineRow = { id: string; receiptId: string; lineNo: number; itemId: string | null; name: string; unit: string | null; quantity: string; unitPrice: string | null; returned: string; invoiced: string };
+
+export type ReceiptInput = z.infer<typeof ReceiptDto>;
+
+/** Şube, verilen tarihte bu işletmeye bağlı mı (tarihçeli bağ) */
+export async function receiptBranchOf(tx: Tx, branchId: string, businessId: string, date: string) {
+  const a = await tx.$queryRaw<{ businessId: string }[]>`
+    SELECT "businessId" FROM branch_assignment WHERE "branchId" = ${branchId}::uuid
+      AND "validFrom" <= ${date}::date AND ("validTo" IS NULL OR "validTo" >= ${date}::date)`;
+  return a[0]?.businessId === businessId;
+}
+
+
+/** Ortak kayıt: elle veya Depo Operasyon'dan. Stok, depo seçiliyse ve satır ürüne bağlanabiliyorsa tutulur. */
+export async function createGoodsReceipt(tx: Tx, ctx: AuthContext, dto: ReceiptInput, source: 'MANUAL' | 'DEPO_OPERASYON', externalRef: string | null) {
+  if (dto.receivedDate > core.todayInTz()) throw new DomainError('Gelecek tarihli mal kabulü girilemez', 'FUTURE_DATE');
+  if (!inScope(ctx.scope, dto.businessId, dto.branchId ?? null)) throw new DomainError('Kapsam dışı işletme', 'OUT_OF_SCOPE', 403);
+  const cp = await tx.counterparty.findUnique({ where: { id: dto.counterpartyId } });
+  if (!cp || !cp.active) throw new DomainError('Tedarikçi (cari) bulunamadı', 'INVALID_REFERENCE');
+  if (cp.kind === 'CUSTOMER') throw new DomainError('Mal kabulü tedarikçi carisine girilir', 'COUNTERPARTY_KIND');
+  if (dto.branchId && !(await receiptBranchOf(tx, dto.branchId, dto.businessId, dto.receivedDate))) throw new DomainError('Şube kabul tarihinde bu işletmeye bağlı değil', 'BRANCH_BUSINESS');
+  let wh: { id: string; businessId: string } | null = null;
+  if (dto.warehouseId) {
+    wh = await tx.warehouse.findUnique({ where: { id: dto.warehouseId } });
+    if (!wh || wh.businessId !== dto.businessId) throw new DomainError('Depo bu işletmeye ait değil', 'INVALID_REFERENCE');
+  }
+  const prev = await tx.goodsReceipt.findFirst({ where: { businessId: dto.businessId, counterpartyId: dto.counterpartyId, kind: 'RECEIPT', cancelledAt: null, waybillNo: { equals: dto.waybillNo, mode: 'insensitive' } } });
+  if (prev) throw new DomainError(`${dto.waybillNo} numaralı irsaliye bu tedarikçiden zaten kabul edildi (${fmtDate(prev.receivedDate)})`, 'DUPLICATE_WAYBILL', 409, { receiptId: prev.id });
+  const r = await tx.goodsReceipt.create({ data: { tenantId: ctx.tenantId, businessId: dto.businessId, branchId: dto.branchId ?? null, warehouseId: wh?.id ?? null, counterpartyId: dto.counterpartyId, waybillNo: dto.waybillNo, waybillDate: dateOf(dto.waybillDate), receivedDate: dateOf(dto.receivedDate), source, externalRef, note: dto.note ?? null, createdById: ctx.userId } });
+  const items = wh ? await tx.stockItem.findMany({ where: { active: true } }) : [];
+  for (const [i, l] of dto.lines.entries()) {
+    let itemId: string | null = l.itemId ?? null;
+    if (itemId && !(await tx.stockItem.findUnique({ where: { id: itemId } }))) throw new DomainError(`${i + 1}. satırın ürünü bulunamadı`, 'INVALID_REFERENCE');
+    if (wh && !itemId) {
+      // Harici depo yoksa temel stok: aynı ad ve birimdeki ürün kartı kullanılır, yoksa açılır
+      const key = `${l.name.toLocaleLowerCase('tr-TR').trim()}|${(l.unit ?? 'adet').toLocaleLowerCase('tr-TR')}`;
+      let it = items.find((x) => `${x.name.toLocaleLowerCase('tr-TR').trim()}|${x.unit.toLocaleLowerCase('tr-TR')}` === key);
+      if (!it) {
+        it = await tx.stockItem.create({ data: { tenantId: ctx.tenantId, name: l.name, unit: l.unit ?? 'adet' } });
+        items.push(it);
+      }
+      itemId = it.id;
+    }
+    await tx.goodsReceiptLine.create({ data: { tenantId: ctx.tenantId, receiptId: r.id, lineNo: i + 1, itemId, name: l.name, unit: l.unit ?? null, quantity: l.quantity, unitPrice: l.unitPrice ?? null } });
+    if (wh && itemId) await tx.stockMovement.create({ data: { tenantId: ctx.tenantId, itemId, warehouseId: wh.id, quantity: l.quantity, type: 'RECEIPT', groupId: r.id, receiptId: r.id, date: dateOf(dto.receivedDate), createdById: ctx.userId } });
+  }
+  await tx.auditLog.create({ data: { tenantId: ctx.tenantId, userId: ctx.userId, action: 'goods_receipt.create', entity: 'goods_receipt', entityId: r.id, data: { source, externalRef, waybillNo: dto.waybillNo, lines: dto.lines.length } } });
+  return r;
+}
+
 
 /**
  * Mal kabulü ve irsaliye: teslim alınan mal irsaliye satırlarıyla kaydedilir; iade ayrı irsaliyeyle düşülür; fatura gelince
@@ -111,7 +161,7 @@ export class ReceiptsController {
     const dto = z.object({ businessId: uuid, branchId: uuid.nullable().optional(), name: z.string().trim().min(2).max(80) }).strict().parse(body);
     return this.db.tx(ctx, async (tx) => {
       if (!inScope(ctx.scope, dto.businessId, dto.branchId ?? null)) throw new DomainError('Kapsam dışı işletme', 'OUT_OF_SCOPE', 403);
-      if (dto.branchId && !(await this.branchOf(tx, dto.branchId, dto.businessId, core.todayInTz()))) throw new DomainError('Şube bu işletmeye bağlı değil', 'BRANCH_BUSINESS');
+      if (dto.branchId && !(await receiptBranchOf(tx, dto.branchId, dto.businessId, core.todayInTz()))) throw new DomainError('Şube bu işletmeye bağlı değil', 'BRANCH_BUSINESS');
       const dup = (await tx.warehouse.findMany({ where: { businessId: dto.businessId, active: true } })).find((w) => w.name.toLocaleLowerCase('tr-TR') === dto.name.toLocaleLowerCase('tr-TR'));
       if (dup) throw new DomainError(`"${dup.name}" deposu zaten var`, 'DUPLICATE', 409);
       const w = await tx.warehouse.create({ data: { tenantId: ctx.tenantId, businessId: dto.businessId, branchId: dto.branchId ?? null, name: dto.name } });
@@ -162,54 +212,9 @@ export class ReceiptsController {
     });
   }
 
-  /** Şube, verilen tarihte bu işletmeye bağlı mı (tarihçeli bağ) */
-  private async branchOf(tx: Tx, branchId: string, businessId: string, date: string) {
-    const a = await tx.$queryRaw<{ businessId: string }[]>`
-      SELECT "businessId" FROM branch_assignment WHERE "branchId" = ${branchId}::uuid
-        AND "validFrom" <= ${date}::date AND ("validTo" IS NULL OR "validTo" >= ${date}::date)`;
-    return a[0]?.businessId === businessId;
-  }
-
   private async visible(tx: Tx, ctx: AuthContext, id: string) {
     const r = await tx.goodsReceipt.findUnique({ where: { id } });
     if (!r || !inScope(ctx.scope, r.businessId, r.branchId)) throw new DomainError('Mal kabulü bulunamadı', 'NOT_FOUND', 404);
-    return r;
-  }
-
-  /** Ortak kayıt: elle veya Depo Operasyon'dan. Stok, depo seçiliyse ve satır ürüne bağlanabiliyorsa tutulur. */
-  private async create(tx: Tx, ctx: AuthContext, dto: z.infer<typeof ReceiptDto>, source: 'MANUAL' | 'DEPO_OPERASYON', externalRef: string | null) {
-    if (dto.receivedDate > core.todayInTz()) throw new DomainError('Gelecek tarihli mal kabulü girilemez', 'FUTURE_DATE');
-    if (!inScope(ctx.scope, dto.businessId, dto.branchId ?? null)) throw new DomainError('Kapsam dışı işletme', 'OUT_OF_SCOPE', 403);
-    const cp = await tx.counterparty.findUnique({ where: { id: dto.counterpartyId } });
-    if (!cp || !cp.active) throw new DomainError('Tedarikçi (cari) bulunamadı', 'INVALID_REFERENCE');
-    if (cp.kind === 'CUSTOMER') throw new DomainError('Mal kabulü tedarikçi carisine girilir', 'COUNTERPARTY_KIND');
-    if (dto.branchId && !(await this.branchOf(tx, dto.branchId, dto.businessId, dto.receivedDate))) throw new DomainError('Şube kabul tarihinde bu işletmeye bağlı değil', 'BRANCH_BUSINESS');
-    let wh: { id: string; businessId: string } | null = null;
-    if (dto.warehouseId) {
-      wh = await tx.warehouse.findUnique({ where: { id: dto.warehouseId } });
-      if (!wh || wh.businessId !== dto.businessId) throw new DomainError('Depo bu işletmeye ait değil', 'INVALID_REFERENCE');
-    }
-    const prev = await tx.goodsReceipt.findFirst({ where: { businessId: dto.businessId, counterpartyId: dto.counterpartyId, kind: 'RECEIPT', cancelledAt: null, waybillNo: { equals: dto.waybillNo, mode: 'insensitive' } } });
-    if (prev) throw new DomainError(`${dto.waybillNo} numaralı irsaliye bu tedarikçiden zaten kabul edildi (${fmtDate(prev.receivedDate)})`, 'DUPLICATE_WAYBILL', 409, { receiptId: prev.id });
-    const r = await tx.goodsReceipt.create({ data: { tenantId: ctx.tenantId, businessId: dto.businessId, branchId: dto.branchId ?? null, warehouseId: wh?.id ?? null, counterpartyId: dto.counterpartyId, waybillNo: dto.waybillNo, waybillDate: dateOf(dto.waybillDate), receivedDate: dateOf(dto.receivedDate), source, externalRef, note: dto.note ?? null, createdById: ctx.userId } });
-    const items = wh ? await tx.stockItem.findMany({ where: { active: true } }) : [];
-    for (const [i, l] of dto.lines.entries()) {
-      let itemId: string | null = l.itemId ?? null;
-      if (itemId && !(await tx.stockItem.findUnique({ where: { id: itemId } }))) throw new DomainError(`${i + 1}. satırın ürünü bulunamadı`, 'INVALID_REFERENCE');
-      if (wh && !itemId) {
-        // Harici depo yoksa temel stok: aynı ad ve birimdeki ürün kartı kullanılır, yoksa açılır
-        const key = `${l.name.toLocaleLowerCase('tr-TR').trim()}|${(l.unit ?? 'adet').toLocaleLowerCase('tr-TR')}`;
-        let it = items.find((x) => `${x.name.toLocaleLowerCase('tr-TR').trim()}|${x.unit.toLocaleLowerCase('tr-TR')}` === key);
-        if (!it) {
-          it = await tx.stockItem.create({ data: { tenantId: ctx.tenantId, name: l.name, unit: l.unit ?? 'adet' } });
-          items.push(it);
-        }
-        itemId = it.id;
-      }
-      await tx.goodsReceiptLine.create({ data: { tenantId: ctx.tenantId, receiptId: r.id, lineNo: i + 1, itemId, name: l.name, unit: l.unit ?? null, quantity: l.quantity, unitPrice: l.unitPrice ?? null } });
-      if (wh && itemId) await tx.stockMovement.create({ data: { tenantId: ctx.tenantId, itemId, warehouseId: wh.id, quantity: l.quantity, type: 'RECEIPT', groupId: r.id, receiptId: r.id, date: dateOf(dto.receivedDate), createdById: ctx.userId } });
-    }
-    await tx.auditLog.create({ data: { tenantId: ctx.tenantId, userId: ctx.userId, action: 'goods_receipt.create', entity: 'goods_receipt', entityId: r.id, data: { source, externalRef, waybillNo: dto.waybillNo, lines: dto.lines.length } } });
     return r;
   }
 
@@ -217,7 +222,7 @@ export class ReceiptsController {
   @Post()
   add(@Auth() ctx: AuthContext, @Body() body: unknown) {
     const dto = ReceiptDto.parse(body);
-    return this.db.tx(ctx, async (tx) => ({ id: (await this.create(tx, ctx, dto, 'MANUAL', null)).id, created: true }));
+    return this.db.tx(ctx, async (tx) => ({ id: (await createGoodsReceipt(tx, ctx, dto, 'MANUAL', null)).id, created: true }));
   }
 
   /**
@@ -238,7 +243,7 @@ export class ReceiptsController {
         await tx.auditLog.create({ data: { tenantId: ctx.tenantId, userId: ctx.userId, action: 'goods_receipt.external_duplicate', entity: 'goods_receipt', entityId: prev.id, data: { externalRef, businessId: prev.businessId } } });
         return { id: prev.id, created: false };
       }
-      return { id: (await this.create(tx, ctx, rest, 'DEPO_OPERASYON', externalRef)).id, created: true };
+      return { id: (await createGoodsReceipt(tx, ctx, rest, 'DEPO_OPERASYON', externalRef)).id, created: true };
     });
   }
 
@@ -289,6 +294,7 @@ export class ReceiptsController {
       const groupId = randomUUID();
       for (const m of moves) await tx.stockMovement.create({ data: { tenantId: ctx.tenantId, itemId: m.itemId, warehouseId: m.warehouseId, quantity: m.quantity.neg(), type: 'RECEIPT_CANCEL', groupId, receiptId: r.id, date: m.date, createdById: ctx.userId } });
       await tx.goodsReceipt.update({ where: { id: r.id }, data: { cancelledAt: new Date(), cancelReason: dto.reason } });
+      await reopenDeliveryForReceipt(tx, ctx, r.id);
       await tx.auditLog.create({ data: { tenantId: ctx.tenantId, userId: ctx.userId, action: 'goods_receipt.cancel', entity: 'goods_receipt', entityId: r.id, data: dto } });
       return { id, cancelled: true };
     });

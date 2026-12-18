@@ -172,6 +172,8 @@ model Business {
   currency   String   @default("TRY")
   /// Firmasız nakit birimi (ör. lunapark): firmaya bağlı değil, yalnız nakit giriş-çıkışı izlenir; hukuki eşleme beklenmez
   standalone Boolean  @default(false)
+  /// Dijitai Pass kart ön yüz rengi (#RRGGBB)
+  passColor  String?
   active     Boolean  @default(true)
   createdAt  DateTime @default(now())
 
@@ -447,6 +449,12 @@ model WorkRecord {
   centerCheckedById    String?   @db.Uuid
   centerCheckedAt      DateTime?
   createdById          String?   @db.Uuid
+  /// MANAGER, MOBILE, CORRECTION
+  source               String    @default("MANAGER")
+  startKey             String?
+  endKey               String?
+  /// UNPLANNED, OTHER_BRANCH, ON_LEAVE, OFF_SCHEDULE (plandan farklı, inceleme gerekir)
+  reviewFlag           String?
   updatedAt            DateTime  @default(now()) @updatedAt
   createdAt            DateTime  @default(now())
 
@@ -1336,6 +1344,18 @@ model BranchSetting {
   /// Paket 09.23: ortak cihazda ekran kilidi ve sunucuda oturum kapanışı (dakika)
   terminalLockMinutes   Int      @default(2)
   terminalCloseMinutes  Int      @default(15)
+  /// Ara paket 09.24: personelin kendi telefonundan paneli (varsayılan kapalı)
+  staffMobileEnabled    Boolean  @default(false)
+  /// Ara paket 09.25: konum kontrollü mesai (koordinat ve staffMobileEnabled zorunlu)
+  geoClockEnabled       Boolean  @default(false)
+  geoLat                Decimal? @db.Decimal(9, 6)
+  geoLng                Decimal? @db.Decimal(9, 6)
+  geoRadiusM            Int      @default(75)
+  geoMaxAccuracyM       Int      @default(30)
+  geoMaxAgeSec          Int      @default(60)
+  geoCheckOnEnd         Boolean  @default(true)
+  /// Ara paket 09.28: günlük görevler (varsayılan kapalı)
+  tasksEnabled          Boolean  @default(false)
   updatedById           String?  @db.Uuid
   updatedAt             DateTime @default(now())
 
@@ -2043,6 +2063,8 @@ model StaffLoginCard {
   /// LOST, REPLACED, LEFT, MANUAL
   revokeReason        String?
   revokeNote          String?
+  /// Ara paket 09.26: fiziksel Dijitai Pass kartı (varsa)
+  passCardId          String?   @db.Uuid
   createdAt           DateTime  @default(now())
 
   @@unique([tenantId, id], map: "slc_tenant_id")
@@ -2142,4 +2164,227 @@ model LoginEvent {
 
   @@index([tenantId, at], map: "le_at_idx")
   @@map("login_event")
+}
+
+// ── Ara paket 09.24–09.29 ──────────────────────────────────────────────────────────────
+
+/// Kişisel telefon kaydı. Kişi başına tek ETKİN kayıt. Yalnız açık anahtar; IMEI/parmak izi YOK.
+model PersonalDevice {
+  id            String    @id @default(uuid()) @db.Uuid
+  tenantId      String    @db.Uuid
+  userId        String    @db.Uuid
+  employeeId    String    @db.Uuid
+  label         String
+  /// CODE_ISSUED, PENDING, ACTIVE, REJECTED, REVOKED, REPLACED, EXPIRED
+  status        String
+  publicKey     String?
+  codeHash      String?
+  codeExpiresAt DateTime?
+  requestedAt   DateTime?
+  decidedAt     DateTime?
+  decidedById   String?   @db.Uuid
+  lastUsedAt    DateTime?
+  endedAt       DateTime?
+  endedById     String?   @db.Uuid
+  endReason     String?
+  createdById   String?   @db.Uuid
+  createdAt     DateTime  @default(now())
+
+  @@unique([tenantId, id], map: "pd_tenant_id")
+  @@index([tenantId, userId], map: "pd_user_idx")
+  @@map("personal_device")
+}
+
+/// Telefonla mesai denemesi ve sonucu. Koordinat/mesafe/IP YOK.
+model ClockEvent {
+  id           String   @id @default(uuid()) @db.Uuid
+  tenantId     String   @db.Uuid
+  employeeId   String   @db.Uuid
+  userId       String   @db.Uuid
+  branchId     String?  @db.Uuid
+  action       String
+  result       String
+  workRecordId String?  @db.Uuid
+  at           DateTime @default(now())
+
+  @@index([tenantId, at], map: "ce_at_idx")
+  @@map("clock_event")
+}
+
+/// Mesai düzeltme talebi; karar başka bir yetkilidedir
+model WorkCorrection {
+  id             String    @id @default(uuid()) @db.Uuid
+  tenantId       String    @db.Uuid
+  employeeId     String    @db.Uuid
+  branchId       String    @db.Uuid
+  workRecordId   String?   @db.Uuid
+  /// START, END, BOTH
+  kind           String
+  claimedStart   DateTime? @db.Timestamp(0)
+  claimedEnd     DateTime? @db.Timestamp(0)
+  prevStart      DateTime? @db.Timestamp(0)
+  prevEnd        DateTime? @db.Timestamp(0)
+  reason         String
+  /// PENDING, APPROVED, REJECTED, CANCELLED
+  status         String    @default("PENDING")
+  requestedById  String    @db.Uuid
+  requestedAt    DateTime  @default(now())
+  decidedById    String?   @db.Uuid
+  decidedAt      DateTime?
+  decisionNote   String?
+  resultRecordId String?   @db.Uuid
+
+  @@unique([tenantId, id], map: "wc_tenant_id")
+  @@index([tenantId, branchId, status], map: "wc_branch_idx")
+  @@map("work_correction")
+}
+
+/// Dijitai Pass fiziksel kart envanteri. Seri numarası anahtar değildir.
+model PassCard {
+  id          String   @id @default(uuid()) @db.Uuid
+  tenantId    String   @db.Uuid
+  businessId  String   @db.Uuid
+  serialNo    String
+  /// IN_STOCK, ASSIGNED, LOST, RETIRED
+  status      String   @default("IN_STOCK")
+  note        String?
+  createdById String?  @db.Uuid
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @default(now())
+
+  @@unique([tenantId, id], map: "pc_tenant_id")
+  @@unique([tenantId, serialNo], map: "pc_serial")
+  @@map("pass_card")
+}
+
+/// Görev tanımına bağlı sorumluluk şablonu (branchId doluysa yalnız o şube)
+model ResponsibilityTemplate {
+  id          String   @id @default(uuid()) @db.Uuid
+  tenantId    String   @db.Uuid
+  jobRoleId   String?  @db.Uuid
+  branchId    String?  @db.Uuid
+  name        String
+  kind        String   @default("GENERAL")
+  active      Boolean  @default(true)
+  createdById String?  @db.Uuid
+  createdAt   DateTime @default(now())
+
+  @@unique([tenantId, id], map: "rt_tenant_id")
+  @@map("responsibility_template")
+}
+
+/// Kişinin sorumluluğu. Yetki vermez.
+model EmployeeResponsibility {
+  id          String    @id @default(uuid()) @db.Uuid
+  tenantId    String    @db.Uuid
+  employeeId  String    @db.Uuid
+  branchId    String    @db.Uuid
+  templateId  String?   @db.Uuid
+  name        String
+  kind        String    @default("GENERAL")
+  createdById String?   @db.Uuid
+  createdAt   DateTime  @default(now())
+  endedAt     DateTime?
+  endedById   String?   @db.Uuid
+
+  @@unique([tenantId, id], map: "er_tenant_id")
+  @@map("employee_responsibility")
+}
+
+/// Zimmet: yalnız isim
+model CustodyItem {
+  id          String   @id @default(uuid()) @db.Uuid
+  tenantId    String   @db.Uuid
+  employeeId  String   @db.Uuid
+  name        String
+  createdById String?  @db.Uuid
+  createdAt   DateTime @default(now())
+
+  @@index([tenantId, employeeId], map: "ci_employee_idx")
+  @@map("custody_item")
+}
+
+/// Beklenen teslimat; kabul mevcut mal kabulü akışıyla bir kez oluşur
+model ExpectedDelivery {
+  id             String    @id @default(uuid()) @db.Uuid
+  tenantId       String    @db.Uuid
+  businessId     String    @db.Uuid
+  branchId       String    @db.Uuid
+  warehouseId    String?   @db.Uuid
+  counterpartyId String    @db.Uuid
+  waybillNo      String
+  waybillDate    DateTime  @db.Date
+  expectedDate   DateTime  @db.Date
+  /// EXPECTED, RECEIVED, CANCELLED
+  status         String    @default("EXPECTED")
+  receiptId      String?   @db.Uuid
+  receivedById   String?   @db.Uuid
+  receivedAt     DateTime?
+  cancelledAt    DateTime?
+  createdById    String?   @db.Uuid
+  createdAt      DateTime  @default(now())
+
+  @@unique([tenantId, id], map: "ed_tenant_id")
+  @@index([tenantId, branchId, status], map: "ed_branch_idx")
+  @@map("expected_delivery")
+}
+
+model ExpectedDeliveryLine {
+  id          String   @id @default(uuid()) @db.Uuid
+  tenantId    String   @db.Uuid
+  deliveryId  String   @db.Uuid
+  lineNo      Int
+  itemId      String?  @db.Uuid
+  name        String
+  unit        String?
+  expectedQty Decimal  @db.Decimal(18, 3)
+  receivedQty Decimal? @db.Decimal(18, 3)
+
+  @@index([tenantId, deliveryId], map: "edl_delivery_idx")
+  @@map("expected_delivery_line")
+}
+
+/// Görev kuralı: tek seferlik (date) veya haftanın günleri (1=Pzt … 7=Paz)
+model StaffTaskRule {
+  id               String    @id @default(uuid()) @db.Uuid
+  tenantId         String    @db.Uuid
+  branchId         String    @db.Uuid
+  employeeId       String?   @db.Uuid
+  responsibilityId String?   @db.Uuid
+  title            String
+  date             DateTime? @db.Date
+  weekdays         Int[]     @default([])
+  startsOn         DateTime  @db.Date
+  endsOn           DateTime? @db.Date
+  active           Boolean   @default(true)
+  createdById      String?   @db.Uuid
+  createdAt        DateTime  @default(now())
+
+  @@unique([tenantId, id], map: "str_tenant_id")
+  @@map("staff_task_rule")
+}
+
+/// Günün görevi
+model StaffTask {
+  id               String    @id @default(uuid()) @db.Uuid
+  tenantId         String    @db.Uuid
+  branchId         String    @db.Uuid
+  employeeId       String?   @db.Uuid
+  ruleId           String?   @db.Uuid
+  responsibilityId String?   @db.Uuid
+  date             DateTime  @db.Date
+  title            String
+  /// DELIVERY
+  linkType         String?
+  linkId           String?   @db.Uuid
+  /// OPEN, DONE, PROBLEM, CANCELLED
+  status           String    @default("OPEN")
+  note             String?
+  doneAt           DateTime?
+  doneById         String?   @db.Uuid
+  createdById      String?   @db.Uuid
+  createdAt        DateTime  @default(now())
+
+  @@index([tenantId, branchId, date], map: "st_branch_day")
+  @@map("staff_task")
 }

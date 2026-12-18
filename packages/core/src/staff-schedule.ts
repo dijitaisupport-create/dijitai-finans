@@ -58,6 +58,14 @@ export function netMinutes(startsAt: string, endsAt: string, breakMinutes = 0): 
   if (breakMinutes >= m) throw new ScheduleError('Mola çalışma süresinden kısa olmalı');
   return m - breakMinutes;
 }
+/**
+ * Gerçekleşen kayıt için güvenli süre (görünüm/puantaj): hata atmaz. Telefonla birkaç saniyede açılıp kapanan veya
+ * molası süresinden uzun kayıtlar 0 dakika sayılır (inceleme bayrağı ayrıca gösterilir).
+ */
+export function workedMinutes(startsAt: string, endsAt: string, breakMinutes = 0): number {
+  const m = Math.round((ms(endsAt) - ms(startsAt)) / 60000);
+  return Math.max(0, m - Math.max(0, breakMinutes));
+}
 export const fmtMinutes = (m: number) => `${Math.floor(m / 60)} sa${m % 60 ? ` ${m % 60} dk` : ''}`;
 export const hhmm = (localIso: string) => localIso.slice(11, 16);
 
@@ -155,7 +163,7 @@ export function workMetrics(planned: { startsAt: string | null; endsAt: string |
   const plannedMinutes = planned?.startsAt && planned.endsAt ? netMinutes(planned.startsAt, planned.endsAt, planned.breakMinutes) : null;
   if (!actual || actual.status === 'ABSENT' || actual.status === 'LEAVE' || !actual.start) return { netMinutes: actual?.status === 'ABSENT' || actual?.status === 'LEAVE' ? 0 : null, lateMinutes: null, earlyLeaveMinutes: null, plannedMinutes, overPlanMinutes: null };
   const late = planned?.startsAt ? Math.round((ms(actual.start) - ms(planned.startsAt)) / 60000) : null;
-  const net = actual.end ? netMinutes(actual.start, actual.end, actual.breakMinutes) : null;
+  const net = actual.end ? workedMinutes(actual.start, actual.end, actual.breakMinutes) : null;
   const early = planned?.endsAt && actual.end ? Math.round((ms(planned.endsAt) - ms(actual.end)) / 60000) : null;
   return {
     netMinutes: net,

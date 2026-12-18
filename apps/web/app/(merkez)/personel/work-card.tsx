@@ -7,6 +7,7 @@ import { date, dateTime } from '@/lib/format';
 import { Alert, Button, Field, Loading, ErrorState, SelectOptions, StatusBadge, useConfirm } from '@/components/ui';
 import { PERMS, type Perm } from '@/lib/permissions';
 import { useMeta } from '@/components/shell/meta';
+import { ResponsibilityEditor } from '@/components/responsibilities';
 
 interface Card {
   id: string; fullName: string; businessId: string; branchId: string | null; jobRoleId: string | null; extraRoleIds: string[]; department: string | null; managerId: string | null;
@@ -35,6 +36,12 @@ export function WorkCardForm({ id, roles, people, canEdit, onDone }: { id: strin
     <>
       <Form key={c.data.id} card={c.data} roles={roles} people={people.filter((p) => p.id !== id)} users={userList} canEdit={canEdit} onDone={onDone} branches={branches} />
       {canCreate ? <AccessSection key={c.data.id} card={c.data} branches={branches} onChanged={async () => { await c.reload(); users.reload(); }} /> : null}
+      {meta.role === 'CENTER_ADMIN' ? (
+        <details className="dj-more" id="sorumluluklar">
+          <summary>Sorumluluklar ve zimmet</summary>
+          <ResponsibilityEditor base={`/personel/mobil/kisi/${id}`} showMissing />
+        </details>
+      ) : null}
       {meta.role === 'CENTER_ADMIN' ? <LoginCardSection employeeId={id} /> : null}
     </>
   );

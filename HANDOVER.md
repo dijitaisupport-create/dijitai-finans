@@ -1,5 +1,13 @@
 # Devir notu (HANDOVER)
 
+## Ara paket 09.24–09.29 (dal `claude/ara-09-24-09-29`, 255ce85 üstüne) — YAYIN YOK (ayrı yazılı onay gerekir)
+- Kapsam: mobil personel paneli ve kayıtlı telefon, konum kontrollü mesai (ham koordinat saklanmaz), Dijitai Pass kart envanteri ve devri, sorumluluk şablonları ve zimmet ad listesi, günlük görevler, beklenen teslimat ile mal kabulü bağlantısı. Rapor: `docs/ara-09-24-09-29/TESLIM-RAPORU.md`.
+- +1 ekleyici migration `20261227010000_ara_0924_0929` (canlı 48→49). Şube ayarları `staffMobileEnabled`, `geoClockEnabled`, `tasksEnabled` varsayılan KAPALI. Yeni ortam değişkeni ve bağımlılık yok.
+- Testler: core 226, API 264 (61 dosya), e2e 150/150; eski kod (41a8b65) yeni şemada 249/249; dolu eski şemada migration provası geçti.
+- Gerçek cihaz/PWA, iç mekân GPS, gerçek kart baskısı ve kamera, gerçek kullanıcı testi YAPILMADI.
+- Bekleyen kararlar: pilot şube ve koordinatı; mobil panel açık şubede 09.23 geçiş anahtarı kutusunun gizlenmesi; sayım/fire modülü (Paket 10'a bağlı).
+- Geri dönüş (yayından sonra): `release.sh 41a8b657c442984fc2aff098f90a1a3d682b6ab0`; mobil kaynaklı açık mesai varsa önce kapatılmalı.
+
 ## Paket 09.23 — YAYINDA (41a8b65, 2026-12-18 ~09:39 TSİ; kullanıcı yazılı isteği 08:59)
 - Önceki canlı ffba06f. Ön kontrol GEÇTİ: yedek finans_finans_prod_20261218T063306Z.dump.age (R2 kopyası doğrulandı), geçici veritabanına geri yükleme birebir aynı, yeni migration geçici kopyada uygulandı, bakiye/karma 6 satır aynı. Kayıtlar: /root/dijitai-finans-preflight/20261218T063305Z/.
 - Migration 48/48, hatalı 0, son 20261226010000_quick_login. Yayın sonrası snapshot karşılaştırması GEÇTİ (bakiye/karma aynı, ana tablolarda sayı aynı, dengesiz 0; yalnız 6 yeni tablo eklendi, hepsi boş).

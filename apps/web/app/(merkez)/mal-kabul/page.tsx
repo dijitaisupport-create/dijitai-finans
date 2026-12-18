@@ -2,7 +2,7 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { FormEvent, useMemo, useState } from 'react';
-import { api } from '@/lib/api';
+import { api, ApiError } from '@/lib/api';
 import { useApi, useSubmit } from '@/lib/hooks';
 import { date } from '@/lib/format';
 import { Alert, Button, Card, Dialog, EmptyState, ErrorState, Field, Loading, Money, PageHeader, ProcedureNote, SearchSelect, Segmented, SelectOptions, StatusBadge } from '@/components/ui';
@@ -21,7 +21,7 @@ export default function GoodsReceiptsPage() {
   const [durum, setDurum] = useState<'acik' | 'tumu'>('acik');
   const [businessId, setBusiness] = useState('');
   const [adding, setAdding] = useState(false);
-  const [section, setSection] = useState<'kabuller' | 'stok'>('kabuller');
+  const [section, setSection] = useState<'kabuller' | 'beklenen' | 'stok'>('kabuller');
   const qs = new URLSearchParams({ durum });
   if (businessId) qs.set('businessId', businessId);
   const list = useApi<List>(`/mal-kabul?${qs}`);
@@ -41,7 +41,7 @@ export default function GoodsReceiptsPage() {
           <li>Depo seçerseniz ürünler o depoya stok olarak girer. Depo Operasyon programı kullanılıyorsa kabuller oradan otomatik gelir.</li>
         </ul>
       </ProcedureNote>
-      <div style={{ marginBottom: 'var(--dj-space-4)' }}><Segmented label="Bölüm" value={section} onChange={setSection} options={[{ value: 'kabuller', label: 'Kabuller' }, { value: 'stok', label: 'Depo ve stok' }]} /></div>
+      <div style={{ marginBottom: 'var(--dj-space-4)' }}><Segmented label="Bölüm" value={section} onChange={setSection} options={[{ value: 'kabuller', label: 'Kabuller' }, { value: 'beklenen', label: 'Beklenen teslimatlar' }, { value: 'stok', label: 'Depo ve stok' }]} /></div>
       {section === 'kabuller' ? (
         <div className="stack">
           <form className="dj-filters" onSubmit={(e) => e.preventDefault()}>
@@ -77,7 +77,7 @@ export default function GoodsReceiptsPage() {
             )}
           </Card>
         </div>
-      ) : <StockSection canImport={canImport} />}
+      ) : section === 'beklenen' ? <ExpectedSection canImport={canImport} /> : <StockSection canImport={canImport} />}
       <Dialog open={adding} onClose={() => setAdding(false)} title="Mal kabulü gir">
         {adding ? <ReceiptForm onClose={() => setAdding(false)} /> : null}
       </Dialog>
@@ -88,7 +88,7 @@ export default function GoodsReceiptsPage() {
 interface LineState { name: string; unit: string; quantity: string; unitPrice: string }
 const emptyLine = (): LineState => ({ name: '', unit: 'adet', quantity: '', unitPrice: '' });
 
-function ReceiptForm({ onClose }: { onClose: () => void }) {
+function ReceiptForm({ onClose, expected, onSaved }: { onClose: () => void; expected?: boolean; onSaved?: () => Promise<void> }) {
   const meta = useMeta();
   const router = useRouter();
   const cps = useApi<{ items: { id: string; name: string; kind: string; active: boolean }[] }>('/cariler');
@@ -110,6 +110,13 @@ function ReceiptForm({ onClose }: { onClose: () => void }) {
   const setLine = (i: number, p: Partial<LineState>) => setLines((ls) => ls.map((l, j) => (j === i ? { ...l, ...p } : l)));
   const valid = lines.filter((l) => l.name.trim() && l.quantity.trim());
   const save = useSubmit(async () => {
+    // Ara paket 09.29: beklenen teslimat aynı formla girilir; şubedeki sorumlu gelen miktarla kaydeder
+    if (expected) {
+      await api('/mal-kabul/beklenen', { method: 'POST', json: { businessId, branchId, warehouseId: warehouseId || null, counterpartyId, waybillNo: waybillNo.trim(), waybillDate, expectedDate: receivedDate, lines: valid.map((l) => ({ name: l.name.trim(), unit: l.unit.trim() || null, quantity: l.quantity.trim() })) } });
+      await onSaved?.();
+      onClose();
+      return;
+    }
     const r = await api<{ id: string }>('/mal-kabul', {
       method: 'POST',
       json: {
@@ -120,7 +127,7 @@ function ReceiptForm({ onClose }: { onClose: () => void }) {
     onClose();
     router.push(`/mal-kabul/${r.id}`);
   });
-  const ready = businessId && counterpartyId && waybillNo.trim() && waybillDate && receivedDate && valid.length > 0;
+  const ready = businessId && counterpartyId && waybillNo.trim() && waybillDate && receivedDate && valid.length > 0 && (!expected || branchId);
   return (
     <form className="stack" onSubmit={(e: FormEvent) => { e.preventDefault(); void save.run(); }}>
       <div className="dj-form">
@@ -128,29 +135,29 @@ function ReceiptForm({ onClose }: { onClose: () => void }) {
         <Field label="Tedarikçi" hint={cps.data && !suppliers.length ? 'Önce Cari hesaplar ekranında tedarikçi açın' : undefined}>{(id) => <SearchSelect id={id} label="Tedarikçi" value={counterpartyId} onChange={setCp} placeholder="Tedarikçi seçin" options={suppliers} />}</Field>
         <Field label="İrsaliye no">{(id) => <input id={id} value={waybillNo} onChange={(e) => setWaybillNo(e.target.value)} maxLength={60} required autoComplete="off" />}</Field>
         <Field label="İrsaliye tarihi">{(id) => <input id={id} type="date" value={waybillDate} max={today} onChange={(e) => setWaybillDate(e.target.value)} required />}</Field>
-        <Field label="Teslim tarihi">{(id) => <input id={id} type="date" value={receivedDate} max={today} onChange={(e) => setReceivedDate(e.target.value)} required />}</Field>
-        <Field label="Şube" optional hint="Malın geldiği şube">{(id) => <SearchSelect id={id} label="Şube" value={branchId} onChange={setBranch} placeholder={businessId ? 'Şubesiz (merkez)' : 'Önce işletme'} options={branchOpts} />}</Field>
+        <Field label={expected ? 'Beklenen teslim tarihi' : 'Teslim tarihi'}>{(id) => <input id={id} type="date" value={receivedDate} max={expected ? undefined : today} min={expected ? today : undefined} onChange={(e) => setReceivedDate(e.target.value)} required />}</Field>
+        <Field label="Şube" optional={!expected} required={expected} hint={expected ? 'Malı teslim alacak şube' : 'Malın geldiği şube'}>{(id) => <SearchSelect id={id} label="Şube" value={branchId} onChange={setBranch} placeholder={businessId ? 'Şubesiz (merkez)' : 'Önce işletme'} options={branchOpts} />}</Field>
         <Field label="Depo" optional hint={businessId && whs.data && !whOpts.length ? 'Bu işletmede depo yok; “Depo ve stok” bölümünden ekleyebilirsiniz' : 'Seçilirse stoğa girer'}>{(id) => <select id={id} value={warehouseId} onChange={(e) => setWarehouse(e.target.value)} disabled={!whOpts.length}><option value="">Stok tutulmasın</option>{whOpts.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}</select>}</Field>
         <Field label="Not" optional>{(id) => <input id={id} value={note} onChange={(e) => setNote(e.target.value)} maxLength={500} />}</Field>
       </div>
       <fieldset className="dj-lines">
         <legend>İrsaliye satırları</legend>
-        <p className="muted" style={{ margin: 0, fontSize: 13 }}>Birim fiyat isteğe bağlıdır (KDV hariç, TL). Girilirse fatura geldiğinde fiyat farkı kontrol edilir.</p>
+        <p className="muted" style={{ margin: 0, fontSize: 13 }}>{expected ? 'Şube personeli fiyat görmez; yalnız ürün ve miktar.' : 'Birim fiyat isteğe bağlıdır (KDV hariç, TL). Girilirse fatura geldiğinde fiyat farkı kontrol edilir.'}</p>
         {lines.map((l, i) => (
           <div className="dj-line-row" key={i}>
             <Field label={`Ürün ${i + 1}`}>{(id) => <input id={id} value={l.name} onChange={(e) => setLine(i, { name: e.target.value })} maxLength={200} placeholder="ör. Süt 1 L" />}</Field>
             <Field label="Miktar">{(id) => <input id={id} inputMode="decimal" value={l.quantity} onChange={(e) => setLine(i, { quantity: e.target.value })} placeholder="0" />}</Field>
             <Field label="Birim">{(id) => <input id={id} value={l.unit} onChange={(e) => setLine(i, { unit: e.target.value })} maxLength={20} list="dj-units" />}</Field>
-            <Field label="Birim fiyat">{(id) => <input id={id} inputMode="decimal" value={l.unitPrice} onChange={(e) => setLine(i, { unitPrice: e.target.value })} placeholder="—" />}</Field>
+            {expected ? null : <Field label="Birim fiyat">{(id) => <input id={id} inputMode="decimal" value={l.unitPrice} onChange={(e) => setLine(i, { unitPrice: e.target.value })} placeholder="—" />}</Field>}
             {lines.length > 1 ? <Button type="button" size="sm" aria-label={`Ürün ${i + 1} satırını kaldır`} onClick={() => setLines((ls) => ls.filter((_, j) => j !== i))}>Kaldır</Button> : null}
           </div>
         ))}
         <datalist id="dj-units"><option value="adet" /><option value="kg" /><option value="g" /><option value="lt" /><option value="ml" /><option value="koli" /><option value="paket" /></datalist>
         <div><Button type="button" size="sm" onClick={() => setLines((ls) => [...ls, emptyLine()])}>Satır ekle</Button></div>
       </fieldset>
-      <p className="muted" style={{ margin: 0 }}>Kaydedilecek: {valid.length} satır mal kabulü. Para hareketi oluşmaz; gider faturayla yazılır.</p>
+      <p className="muted" style={{ margin: 0 }}>{expected ? `Kaydedilecek: ${valid.length} satır beklenen teslimat. Mal kabulü şubede gelen miktarla kaydedilince oluşur.` : `Kaydedilecek: ${valid.length} satır mal kabulü. Para hareketi oluşmaz; gider faturayla yazılır.`}</p>
       {save.error ? <Alert tone="critical" title="Kaydedilemedi">{save.error.message}</Alert> : null}
-      <div className="dj-form-actions"><Button type="button" onClick={onClose}>Vazgeç</Button><Button variant="primary" type="submit" busy={save.busy} disabled={!ready}>Mal kabulünü kaydet</Button></div>
+      <div className="dj-form-actions"><Button type="button" onClick={onClose}>Vazgeç</Button><Button variant="primary" type="submit" busy={save.busy} disabled={!ready}>{expected ? 'Beklenen teslimatı kaydet' : 'Mal kabulünü kaydet'}</Button></div>
     </form>
   );
 }
@@ -196,5 +203,48 @@ function StockSection({ canImport }: { canImport: boolean }) {
         </Card>
       ) : null}
     </div>
+  );
+}
+
+interface Expected { id: string; status: 'EXPECTED' | 'RECEIVED' | 'CANCELLED'; statusLabel: string; supplier: string; branchName: string; waybillNo: string; expectedDate: string | null; receiptId: string | null; lines: { name: string; unit: string; expected: string; received: string | null }[] }
+const qtyTr = (v: string) => Number(v).toLocaleString('tr-TR', { maximumFractionDigits: 3 });
+
+/**
+ * Ara paket 09.29 — Beklenen teslimatlar: merkez irsaliye satırlarını önceden girer; şubede mal kabulü sorumlusuna
+ * görev düşer. Şube gelen miktarı kaydedince mevcut mal kabulü oluşur (stok bir kez), fark incelemeye gider.
+ */
+function ExpectedSection({ canImport }: { canImport: boolean }) {
+  const r = useApi<Expected[]>('/mal-kabul/beklenen');
+  const [adding, setAdding] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  if (r.error) return <ErrorState error={r.error} onRetry={r.reload} />;
+  if (!r.data) return <Loading />;
+  const cancel = async (id: string) => { setErr(null); try { await api(`/mal-kabul/beklenen/${id}/iptal`, { method: 'POST', json: {} }); await r.reload(); } catch (e) { setErr(e instanceof ApiError ? e.message : 'İptal edilemedi'); } };
+  return (
+    <Card title="Beklenen teslimatlar" subtitle="Şubedeki mal kabulü sorumlusu gelen miktarı telefonundan kaydeder. Eksik veya fazla miktar inceleme kuyruğuna düşer." actions={canImport ? <Button variant="primary" size="sm" onClick={() => setAdding(true)}>Beklenen teslimat gir</Button> : undefined}>
+      {err ? <Alert tone="critical" title={err} /> : null}
+      {r.data.length ? (
+        <div className="dj-table-wrap">
+          <table className="dj-table">
+            <thead><tr><th>Tedarikçi / irsaliye</th><th>Şube</th><th>Beklenen</th><th>Kalemler (beklenen → gelen)</th><th>Durum</th><th><span className="sr-only">İşlem</span></th></tr></thead>
+            <tbody>
+              {r.data.map((d) => (
+                <tr key={d.id}>
+                  <td><strong>{d.supplier}</strong><br /><span className="dj-small muted">{d.waybillNo}</span></td>
+                  <td>{d.branchName}</td>
+                  <td>{d.expectedDate ? date(d.expectedDate) : '—'}</td>
+                  <td className="dj-small">{d.lines.map((l) => `${l.name}: ${qtyTr(l.expected)}${l.received != null ? ` → ${qtyTr(l.received)}` : ''} ${l.unit}`).join(' · ')}</td>
+                  <td><StatusBadge tone={d.status === 'RECEIVED' ? (d.lines.some((l) => l.received != null && Number(l.received) !== Number(l.expected)) ? 'warning' : 'good') : d.status === 'EXPECTED' ? 'info' : 'neutral'}>{d.status === 'RECEIVED' && d.lines.some((l) => l.received != null && Number(l.received) !== Number(l.expected)) ? 'Teslim alındı · fark var' : d.statusLabel}</StatusBadge></td>
+                  <td>{d.receiptId ? <Link className="dj-btn" data-size="sm" href={`/mal-kabul/${d.receiptId}`}>Kabulü aç</Link> : d.status === 'EXPECTED' && canImport ? <Button size="sm" variant="ghost" onClick={() => void cancel(d.id)}>İptal et</Button> : null}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : <EmptyState title="Beklenen teslimat yok" reason="Tedarikçiden mal gelecekse irsaliye satırlarını girin; şubede sorumluya görev düşer." action={canImport ? <Button onClick={() => setAdding(true)}>Beklenen teslimat gir</Button> : undefined} />}
+      <Dialog open={adding} onClose={() => setAdding(false)} title="Beklenen teslimat gir">
+        {adding ? <ReceiptForm expected onClose={() => setAdding(false)} onSaved={r.reload} /> : null}
+      </Dialog>
+    </Card>
   );
 }

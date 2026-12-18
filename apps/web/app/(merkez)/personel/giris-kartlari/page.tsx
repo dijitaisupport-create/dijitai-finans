@@ -14,6 +14,7 @@ import { date, dateTime } from '@/lib/format';
 import { Alert, Button, Card, Dialog, EmptyState, ErrorState, Field, Loading, PageHeader, ProcedureNote, Segmented, StatusBadge, trMatch, useConfirm, type Tone } from '@/components/ui';
 import { CardStateBadge } from '@/components/quick-login';
 import { CardPrintSheet, type PrintableCard } from '@/components/staff-card-print';
+import { PassBack, PassFront, PassPrintSheet, type PassPrint } from '@/components/pass-card';
 
 type CardState = 'AWAITING_ACTIVATION' | 'ACTIVE' | 'SUSPENDED' | 'EXPIRED' | 'REVOKED';
 interface CardInfo { id: string; card: string; state: CardState; stateLabel: string; activationExpiresAt: string | null; lockedUntil: string | null; lastUsedAt: string | null; useCount: number; issuedAt: string; suspendedAt: string | null; revokedAt: string | null; revokeReason: string | null }
@@ -25,7 +26,7 @@ interface ListResp { people: Person[]; branches: Branch[]; devices: Device[]; ca
 type Issued = { cardId: string; employeeId: string; name: string; displayName: string; card: string; cardNo: string; qr: string; activationCode: string; activationExpiresAt: string };
 interface IssueResp { issued: Issued[]; skipped: { employeeId: string; name: string | null; reason: string }[] }
 
-type View = 'kartlar' | 'cihazlar' | 'ayarlar' | 'hareketler';
+type View = 'kartlar' | 'pass' | 'cihazlar' | 'ayarlar' | 'hareketler';
 const ELIGIBLE: Record<Eligible, string> = { OK: '', NEEDS_ACCOUNT: 'Giriş hesabı yok', NOT_BRANCH_STAFF: 'Merkez hesabı (kart verilmez)', ACCOUNT_DISABLED: 'Hesap kapalı', EMPLOYEE_INACTIVE: 'Pasif personel' };
 const REVOKE_LABEL: Record<string, string> = { LOST: 'kayıp', REPLACED: 'yenilendi', LEFT: 'işten ayrıldı', MANUAL: 'merkez iptal etti' };
 const msgOf = (e: unknown) => (e instanceof ApiError ? e.message : 'Sunucuya ulaşılamadı. Tekrar deneyin.');
@@ -39,10 +40,10 @@ export default function QuickLoginPage() {
     <>
       <PageHeader title="Hızlı giriş" description="Şube personeli kişisel QR kartını şubedeki yetkili cihazda okutup 6 haneli PIN’iyle girer; kendi telefonunda geçiş anahtarı kullanabilir. Merkez, finans ve patron hesapları kartla açılmaz." />
       <div className="dj-seg-scroll" style={{ marginBottom: 'var(--dj-space-4)' }}>
-        <Segmented label="Bölüm" value={view} onChange={setView} options={[{ value: 'kartlar', label: 'Kartlar' }, { value: 'cihazlar', label: 'Yetkili cihazlar' }, { value: 'ayarlar', label: 'Şube ayarları' }, { value: 'hareketler', label: 'Giriş hareketleri' }]} />
+        <Segmented label="Bölüm" value={view} onChange={setView} options={[{ value: 'kartlar', label: 'Kartlar' }, { value: 'pass', label: 'Dijitai Pass' }, { value: 'cihazlar', label: 'Yetkili cihazlar' }, { value: 'ayarlar', label: 'Şube ayarları' }, { value: 'hareketler', label: 'Giriş hareketleri' }]} />
       </div>
       {list.loading && !list.data ? <Loading /> : list.error ? <ErrorState error={list.error} onRetry={list.reload} /> : list.data ? (
-        view === 'kartlar' ? <CardsView data={list.data} reload={list.reload} focus={params.get('p')} /> : view === 'cihazlar' ? <DevicesView data={list.data} reload={list.reload} /> : view === 'ayarlar' ? <SettingsView data={list.data} reload={list.reload} /> : <MovesView data={list.data} />
+        view === 'kartlar' ? <CardsView data={list.data} reload={list.reload} focus={params.get('p')} /> : view === 'pass' ? <PassView people={list.data.people} reload={list.reload} /> : view === 'cihazlar' ? <DevicesView data={list.data} reload={list.reload} /> : view === 'ayarlar' ? <SettingsView data={list.data} reload={list.reload} /> : <MovesView data={list.data} />
       ) : null}
     </>
   );
@@ -689,5 +690,107 @@ function EventTable({ title, subtitle, rows }: { title: string; subtitle?: strin
       </div>
       <ShowMore total={rows.length} shown={all} onToggle={() => setAll((v) => !v)} noun="kayıt" />
     </Card>
+  );
+}
+
+// ------------------------------------------------------------------ Ara paket 09.26: Dijitai Pass
+
+interface PassRow { id: string; serialNo: string; businessId: string; status: 'IN_STOCK' | 'ASSIGNED' | 'LOST' | 'RETIRED'; statusLabel: string; holder: { employeeId: string; name: string; branchName: string | null; card: { state: string; stateLabel: string } } | null; history: { employeeName: string; from: string; to: string | null; endLabel: string | null }[] }
+interface PassResp { canManage: boolean; businesses: { id: string; name: string; passColor: string | null }[]; passes: PassRow[] }
+const PASS_TONE: Record<PassRow['status'], Tone> = { IN_STOCK: 'neutral', ASSIGNED: 'good', LOST: 'critical', RETIRED: 'neutral' };
+
+/**
+ * Fiziksel kart envanteri: seri numarası sabittir, kişi bağlantısı zaman aralıklıdır. Devir: "Kartı teslim al" → yeni
+ * kişiye ata. Teslim alınca o kartın oturumları ve bekleyen etkinleştirmeleri kapanır, eski QR reddedilir.
+ */
+function PassView({ people, reload }: { people: Person[]; reload: () => void }) {
+  const r = useApi<PassResp>('/dijitai-pass');
+  const [biz, setBiz] = useState('');
+  const [q, setQ] = useState('');
+  const [msg, setMsg] = useState<{ tone: Tone; text: string } | null>(null);
+  const [assign, setAssign] = useState<PassRow | null>(null);
+  const [hist, setHist] = useState<PassRow | null>(null);
+  const [print, setPrint] = useState<PassPrint | null>(null);
+  const [count, setCount] = useState('10');
+  const [color, setColor] = useState<string | null>(null);
+  const [confirmEl, confirm] = useConfirm();
+  if (r.error) return <ErrorState error={r.error} onRetry={r.reload} />;
+  if (!r.data) return <Loading />;
+  const d = r.data;
+  const bizId = biz || d.businesses[0]?.id || '';
+  const b = d.businesses.find((x) => x.id === bizId);
+  const rows = d.passes.filter((p) => p.businessId === bizId && (!q || trMatch(`${p.serialNo} ${p.holder?.name ?? ''}`, q)));
+  const counts = { stock: rows.filter((p) => p.status === 'IN_STOCK').length, assigned: rows.filter((p) => p.status === 'ASSIGNED').length, lost: rows.filter((p) => p.status === 'LOST').length };
+  const run = async (fn: () => Promise<string>) => { try { setMsg({ tone: 'good', text: await fn() }); await r.reload(); reload(); } catch (e) { setMsg({ tone: 'critical', text: msgOf(e) }); } };
+  const giveBack = async (p: PassRow, reason: 'RETURNED' | 'LOST' | 'RETIRED') => {
+    const t = { RETURNED: { title: `${p.serialNo} teslim alınsın mı?`, message: `${p.holder?.name ?? 'Kişi'} bu kartla artık giriş yapamaz; kartın açık oturumları kapanır. Kart boşa düşer ve başka kişiye atanabilir.`, label: 'Kartı teslim al' }, LOST: { title: `${p.serialNo} kayıp olarak işaretlensin mi?`, message: 'Kart hemen kapanır ve yeniden atanamaz.', label: 'Kayıp bildir' }, RETIRED: { title: `${p.serialNo} kullanımdan kaldırılsın mı?`, message: 'Hasarlı veya iade edilmeyecek kartlar için. Yeniden atanamaz.', label: 'Kullanımdan kaldır' } }[reason];
+    if (!(await confirm({ title: t.title, message: t.message, undo: reason === 'RETURNED' ? 'Kartı aynı kişiye yeniden atayabilirsiniz (yeni QR ve PIN gerekir).' : 'Geri alınmaz.', confirmLabel: t.label, danger: reason !== 'RETURNED' }))) return;
+    await run(async () => { const x = await api<{ endedSessions: number }>(`/dijitai-pass/${p.id}/iade`, { method: 'POST', json: { reason } }); return `${p.serialNo}: ${reason === 'RETURNED' ? 'teslim alındı' : reason === 'LOST' ? 'kayıp bildirildi' : 'kullanımdan kaldırıldı'}${x.endedSessions ? ` · ${x.endedSessions} oturum kapatıldı` : ''}`; });
+  };
+  const eligible = people.filter((p) => p.eligible === 'OK');
+  return (
+    <div className="stack">
+      {confirmEl}
+      <ProcedureNote>Dijitai Pass, işletmenin elindeki numaralı fiziksel karttır. Kartı kişiye atadığınızda arka yüzü QR ile basılır ve kişi ilk okutmada kendi PIN’ini belirler. Personel ayrılınca “Kartı teslim al” deyin; kart boşa düşer, başka kişiye atanınca yeni QR basılır ve eski QR çalışmaz. Kartta ad, fotoğraf ve PIN yoktur.</ProcedureNote>
+      {msg ? <Alert tone={msg.tone} title={msg.text} action={<button className="dj-linklike" onClick={() => setMsg(null)}>Kapat</button>} /> : null}
+      <Card title="Kart envanteri" subtitle={b ? `${b.name}: ${counts.stock} boşta · ${counts.assigned} kişide${counts.lost ? ` · ${counts.lost} kayıp` : ''}` : undefined}>
+        <div className="dj-form-row">
+          <Field label="İşletme">{(id) => <select id={id} value={bizId} onChange={(e) => setBiz(e.target.value)}>{d.businesses.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select>}</Field>
+          <Field label="Seri no veya kişi ara">{(id) => <input id={id} type="search" value={q} onChange={(e) => setQ(e.target.value)} />}</Field>
+        </div>
+        {rows.length ? (
+          <div className="dj-table-wrap">
+            <table className="dj-table">
+              <thead><tr><th>Seri no</th><th>Durum</th><th>Kişi</th><th><span className="sr-only">İşlemler</span></th></tr></thead>
+              <tbody>
+                {rows.map((p) => (
+                  <tr key={p.id}>
+                    <td className="dj-pass-serial">{p.serialNo}</td>
+                    <td><StatusBadge tone={PASS_TONE[p.status]}>{p.statusLabel}</StatusBadge></td>
+                    <td>{p.holder ? <>{p.holder.name}<br /><span className="dj-small muted">{p.holder.branchName ?? ''}{p.holder.card ? ` · ${p.holder.card.stateLabel}` : ''}</span></> : <span className="muted">—</span>}</td>
+                    <td>
+                      <span className="dj-row-actions">
+                        {p.status === 'IN_STOCK' && d.canManage ? <Button size="sm" variant="primary" onClick={() => setAssign(p)}>Kişiye ata</Button> : null}
+                        {p.status === 'ASSIGNED' && d.canManage ? <Button size="sm" onClick={() => void giveBack(p, 'RETURNED')}>Kartı teslim al</Button> : null}
+                        {p.status === 'ASSIGNED' || p.status === 'IN_STOCK' ? <Button size="sm" variant="ghost" onClick={() => void giveBack(p, 'LOST')}>Kayıp</Button> : null}
+                        {p.status === 'IN_STOCK' && d.canManage ? <Button size="sm" variant="ghost" onClick={() => void giveBack(p, 'RETIRED')}>Kullanımdan kaldır</Button> : null}
+                        {p.history.length ? <Button size="sm" variant="ghost" onClick={() => setHist(p)}>Geçmiş</Button> : null}
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : <EmptyState title="Bu işletmede kart yok" reason="Aşağıdan seri numaralı kart ekleyin. Kartlar fiziksel olarak basıldıktan sonra kişiye atanır." />}
+      </Card>
+      {d.canManage && b ? (
+        <Card title="Kart ekle ve görünüm" subtitle="Seri numaraları işletme sırasıyla verilir (DP-000001…). Ön yüzde işletme adı ve rengi yer alır.">
+          <div className="dj-pass" style={{ maxWidth: 560 }}>
+            <PassFront business={b.name} color={color ?? b.passColor} />
+            <PassBack serial="DP-000000" />
+          </div>
+          <div className="row" style={{ gap: 12, alignItems: 'flex-end', flexWrap: 'wrap' }}>
+            <Field label="Kart sayısı">{(id) => <input id={id} type="number" min={1} max={200} value={count} onChange={(e) => setCount(e.target.value)} style={{ width: 100 }} />}</Field>
+            <Button onClick={() => void run(async () => { const x = await api<{ serials: string[] }>('/dijitai-pass/uret', { method: 'POST', json: { businessId: b.id, count: Number(count) } }); return `${x.serials.length} kart eklendi (${x.serials[0]} – ${x.serials[x.serials.length - 1]})`; })}>Kartları envantere ekle</Button>
+            <Field label="Kart rengi">{(id) => <input id={id} type="color" value={color ?? b.passColor ?? '#1b2a4a'} onChange={(e) => setColor(e.target.value)} />}</Field>
+            {color && color !== b.passColor ? <Button onClick={() => void run(async () => { await api(`/dijitai-pass/isletme/${b.id}/renk`, { method: 'PUT', json: { color } }); setColor(null); return 'Kart rengi kaydedildi'; })}>Rengi kaydet</Button> : null}
+          </div>
+        </Card>
+      ) : null}
+      <Dialog open={!!assign} onClose={() => setAssign(null)} title={assign ? `${assign.serialNo}: kişiye ata` : ''}>
+        {assign ? (
+          <form className="stack" onSubmit={(e) => { e.preventDefault(); const emp = new FormData(e.currentTarget).get('emp') as string; if (!emp) return; const pass = assign; const person = eligible.find((x) => x.employeeId === emp); setAssign(null); void run(async () => { const x = await api<Issued & { serialNo: string; replaced: string | null }>(`/dijitai-pass/${pass.id}/ata`, { method: 'POST', json: { employeeId: emp } }); setPrint({ serial: x.serialNo, business: b?.name ?? '', color: b?.passColor ?? null, card: toPrintable(x, person) }); return `${pass.serialNo} ${x.name} kişisine atandı${x.replaced ? `; önceki kartı (${x.replaced}) kapatıldı` : ''}`; }); }}>
+            <p className="dj-small muted" style={{ margin: 0 }}>Yalnız etkin şube personeli hesabı olan kişiler listelenir. Kişinin elindeki önceki kart kapanır.</p>
+            <Field label="Personel" required>{(id) => <select id={id} name="emp" required defaultValue=""><option value="" disabled>Personel seçin</option>{eligible.map((p) => <option key={p.employeeId} value={p.employeeId}>{p.name}{p.branchName ? ` · ${p.branchName}` : ''}{p.hasLiveCard ? ' (kartı var)' : ''}</option>)}</select>}</Field>
+            <Button variant="primary" type="submit">Kartı ata ve bas</Button>
+          </form>
+        ) : null}
+      </Dialog>
+      <Dialog open={!!hist} onClose={() => setHist(null)} title={hist ? `${hist.serialNo}: kart geçmişi` : ''}>
+        {hist ? <ul className="dj-task-list">{hist.history.map((h, i) => <li key={i}><span>{h.employeeName}<br /><span className="dj-small muted">{dateTime(h.from)} – {h.to ? dateTime(h.to) : 'devam ediyor'}{h.endLabel ? ` · ${h.endLabel}` : ''}</span></span></li>)}</ul> : null}
+      </Dialog>
+      {print ? <PassPrintSheet p={print} onDone={() => setPrint(null)} /> : null}
+    </div>
   );
 }

@@ -8,6 +8,8 @@
 const DB = 'dijitai-finans-cihaz';
 const STORE = 'anahtar';
 const ID = 'cihaz';
+/** 09.24: kişisel telefon kaydı ortak şube cihazı anahtarından ayrı yuvada tutulur */
+export type KeySlot = 'cihaz' | 'telefon';
 
 const b64u = (buf: ArrayBuffer) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 
@@ -40,35 +42,35 @@ export function deviceKeySupported(): boolean {
 }
 
 /** Yeni anahtar çifti üretir, öncekinin yerine saklar ve açık anahtarı (SPKI, base64url) döndürür */
-export async function createDeviceKey(): Promise<string> {
+export async function createDeviceKey(slot: KeySlot = ID): Promise<string> {
   const pair = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign', 'verify']);
-  await withStore('readwrite', (s) => s.put({ privateKey: pair.privateKey, publicKey: pair.publicKey }, ID));
+  await withStore('readwrite', (s) => s.put({ privateKey: pair.privateKey, publicKey: pair.publicKey }, slot));
   return b64u(await crypto.subtle.exportKey('spki', pair.publicKey));
 }
 
-async function privateKey(): Promise<CryptoKey | null> {
-  const v = await withStore<{ privateKey: CryptoKey } | undefined>('readonly', (s) => s.get(ID));
+async function privateKey(slot: KeySlot): Promise<CryptoKey | null> {
+  const v = await withStore<{ privateKey: CryptoKey } | undefined>('readonly', (s) => s.get(slot));
   return v?.privateKey ?? null;
 }
 
-export async function hasDeviceKey(): Promise<boolean> {
+export async function hasDeviceKey(slot: KeySlot = ID): Promise<boolean> {
   try {
-    return !!(await privateKey());
+    return !!(await privateKey(slot));
   } catch {
     return false;
   }
 }
 
 /** Sunucu sınamasını imzalar (ECDSA P-256 / SHA-256, ham r||s biçimi) */
-export async function signNonce(nonce: string): Promise<string | null> {
-  const key = await privateKey().catch(() => null);
+export async function signNonce(nonce: string, slot: KeySlot = ID): Promise<string | null> {
+  const key = await privateKey(slot).catch(() => null);
   if (!key) return null;
   const sig = await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, key, new TextEncoder().encode(nonce));
   return b64u(sig);
 }
 
-export async function clearDeviceKey(): Promise<void> {
-  await withStore('readwrite', (s) => s.delete(ID)).catch(() => undefined);
+export async function clearDeviceKey(slot: KeySlot = ID): Promise<void> {
+  await withStore('readwrite', (s) => s.delete(slot)).catch(() => undefined);
 }
 
 /** Tekrar denemeye dayanıklı istek anahtarı (okutma ve doğrulama için) */

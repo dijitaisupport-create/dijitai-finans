@@ -20,3 +20,4 @@ export * from './ocr-validate';
 export * from './counterparty-ledger';
 export * from './staffing';
 export * from './quick-login';
+export * from './staff-mobile';

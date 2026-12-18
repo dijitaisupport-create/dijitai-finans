@@ -458,3 +458,9 @@ Yayın adayı f843ff5 korunuyor; yeni commit'ler aynı dalda (`claude/project-th
 - Ara sıra bozulan `paket09-zpos` testi: okuma belge satırı okunduktan hemen sonra bitince öneri boş ama "okundu" görünüyordu. `withReading` artık bu durumda "okunuyor" der; ekran bir sonraki yoklamada öneriyi alır (6/6 tekrar geçti).
 - Mobil pilot e2e'nin arka arkaya çok çalıştırmada bozulması: IP başına dakikada 120 hızlı giriş isteği sınırı (beklenen davranış; sunucu nginx arkasında gerçek istemci IP'sini kullanıyor). Sınır yükseltilerek 5/5 geçti; tek tam koşuda sorun yok.
 - Testler: core 218, API 249/249, e2e 146/146, lint/tsc/derleme temiz; 360–1440 taşma yok.
+
+## Ara paket 09.24–09.29 (2026-12-18, dal claude/ara-09-24-09-29, YAYIN YOK)
+- Mobil personel paneli (kayıtlı kişisel telefon: merkez onayı veya 24 saatlik tek kullanımlık kod, kişi başı bir telefon), konum kontrollü mesai (sunucu kararı, mesafe ≤ yarıçap, ham koordinat saklanmaz, idempotent), düzeltme talebi (kendi talebine karar yok), Dijitai Pass envanteri/atama/baskı/iade/devir, sorumluluk şablonları + kişiye özel + zimmet ad listesi, günlük görevler (tek sefer/haftalık, Tamamla/Sorun bildir), beklenen teslimat → mal kabulü (fark incelemeye, stok bir kez, finans yok).
+- Testler: core 226, API 264 (61 dosya; 15 yeni kabul testi 01–16), e2e 150/150, lint/tsc/derleme temiz; eski kod 41a8b65 yeni şemada 249/249; dolu eski şemada migration 48→49 provası geçti. 57 ekran görüntüsü (360–1440).
+- Düzeltilenler: DEVICE_PROOF 401→409; çok kısa mobil kayıt ekip ekranını çökertiyordu (core `workedMinutes`); tamamlanan görev dikkat listesine düşüyordu; "Bugün: –"; merkez telefon listesi varsayılan olarak yalnız talep/telefonu olanlar.
+- Yapılmayan: gerçek cihaz/PWA, iç mekân GPS, gerçek kart baskısı ve kamera, gerçek kullanıcı testi. Sayım/fire kaynak modülü yok. Rapor docs/ara-09-24-09-29/TESLIM-RAPORU.md.

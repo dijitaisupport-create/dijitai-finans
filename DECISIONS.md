@@ -225,3 +225,14 @@ Kaynak: kullanıcının yüklediği `docs/DIJITAI-KURUMSAL-TASARIM-STANDARDI-V1.
 - Giriş girişleri puantaj, vardiya, kasa veya teslim kaydı oluşturmaz. Çevrimdışı kimlik doğrulama yok.
 - Hız sınırı, cihaz sınamaları ve geçiş anahtarı sınamaları bellekte (tek API süreci). Birden çok süreçte paylaşılan depoya taşınmalı.
 - Giriş hareketlerinde "Hatalı PIN" yalnız PIN hatalarıdır (giriş, kilit açma, PIN değiştirme); etkinleştirme kodu ve geçiş anahtarı hataları "Başarısız" içinde kalır. "Şüpheli giriş hareketleri" sabit, açıklanmış kurallardır (yapay zekâ veya puan yok); eşik aynı kartta dönemde 3 hatalı deneme. Parola girişindeki kapalı hesap denemeleri kart kuralına sayılmaz. Kart geçmişi dönemden bağımsız tüm yönetici işlemleridir.
+
+## Ara paket 09.24–09.29 (2026-12-18)
+- Kart okutma, giriş, kasa vardiyası ve mesai dört ayrı olaydır; mobil akışta biyometri, selfie, NFC, dinamik QR ve günlük PIN yok.
+- Konum yalnız dokunuşta bir kez okunur; sunucu mesafeyi hesaplar, karar = mesafe ≤ yarıçap (hata payı eklenmez), doğruluk/yaş sınırı aşan ölçüm reddedilir. Saklanan: sonuç kodu ve yuvarlanmış mesafe; ham koordinat hiçbir tabloya, günlüğe veya önbelleğe yazılmaz.
+- Telefon kimliği tarayıcıda üretilen anahtar (WebCrypto, ayrı "telefon" yuvası); sunucu açık anahtarı saklar. Cihaz kanıtı hatası 409 döner (401 girişe yönlendirdiği için).
+- `wr_one_open` tekil kısıtı yalnız MOBILE kaynaklı kayıtlar için (canlıdaki eski yönetici kayıtları migration'ı bozmasın).
+- Düzeltme talebi doğrudan mesai açmaz/kapatmaz; karar şube yöneticisi veya merkezde, kişi kendi talebine karar veremez.
+- Dijitai Pass kartında ad/fotoğraf/PIN yok; devirde yeni sır, eski QR ve oturumlar kapanır. Logo yükleme yok (işletme adı ve rengi).
+- Zimmet yalnız ad listesi; sorumluluklar yetki vermez. Sayım/fire için kaynak modül yok, görev metni olarak kalır.
+- Beklenen teslimat mevcut mal kabulü kodunu kullanır (ikinci sistem yok); iptal teslimatı yeniden açar.
+- Yeni özellikler şube bazında varsayılan kapalı (`staffMobileEnabled`, `geoClockEnabled`, `tasksEnabled`).

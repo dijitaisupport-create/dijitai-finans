@@ -308,6 +308,7 @@ export class StaffBranchController {
       const recent = await tx.branchExpense.findMany({ where: { branchId: b.branchId, date: { gte: since }, status: { in: ['PENDING', 'APPROVED'] }, amount: { gt: b.setting.documentRequiredAbove } }, select: { id: true } });
       const withDoc = new Set((await tx.document.findMany({ where: { branchExpenseId: { in: recent.map((r) => r.id) }, removedAt: null }, select: { branchExpenseId: true } })).map((d) => d.branchExpenseId));
       const dayEnd = await tx.dayEndReport.findFirst({ where: { branchId: b.branchId, businessDate: dateOf(b.today) }, select: { status: true } });
+      const tasksEnabled = !!(await tx.branchSetting.findFirst({ where: { branchId: b.branchId }, select: { tasksEnabled: true } }))?.tasksEnabled;
       return {
         today: b.today,
         team: {
@@ -326,6 +327,12 @@ export class StaffBranchController {
           corrections: await tx.dayEndReport.count({ where: { branchId: b.branchId, status: 'CORRECTION' } }),
         },
         missingDocs: recent.filter((r) => !withDoc.has(r.id)).length,
+        // Ara paket 09.25/09.28: dikkat isteyen görevler ve bekleyen mesai talepleri (yalnız sayı)
+        work: {
+          tasksEnabled,
+          taskAttention: tasksEnabled ? await tx.staffTask.count({ where: { branchId: b.branchId, date: { lte: dateOf(b.today) }, OR: [{ status: 'PROBLEM' }, { status: 'OPEN', date: { lt: dateOf(b.today) } }, { status: 'OPEN', employeeId: null }] } }) : 0,
+          requests: await tx.workCorrection.count({ where: { branchId: b.branchId, status: 'PENDING' } }),
+        },
         dayEnd: dayEnd ? { status: dayEnd.status, label: dayEnd.status === 'DONE' ? 'Merkez kontrol etti' : dayEnd.status === 'CORRECTION' ? 'Düzeltme istendi' : 'Gönderildi, merkezde' } : { status: 'NONE', label: 'Henüz gönderilmedi' },
       };
     });

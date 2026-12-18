@@ -10,7 +10,8 @@ import { InstallHint } from '@/components/install-hint';
 import { PaidFromPicker, PAID_FROM_SHORT, type PaidFrom } from '@/components/paid-from';
 import { DocPicker } from '@/components/doc-picker';
 import { DayEndWizard } from './day-end';
-import { ManagerSummary, MyShiftCard, RecordsView, ScheduleView, TeamView, type StaffView } from './staff';
+import { ManagerSummary, MyShiftCard, RecordsView, RequestsView, ScheduleView, TasksView, TeamView, type StaffView } from './staff';
+import { MobileHome, useMobilePanel } from './mobile';
 import { BranchAccount, QuickSetupHint, StepUpCard, switchUser, TerminalGuard } from './account';
 
 interface Expense { id: string; date: string; amount: string; category: string; description: string; paidFrom: PaidFrom; status: 'PENDING' | 'APPROVED' | 'REJECTED' | 'CANCELLED'; statusLabel: string; autoApproved: boolean; reason: string | null; documents: (string | null)[]; reimbursed: string | null }
@@ -59,12 +60,15 @@ export default function BranchPanel() {
   const [view, setView] = useState<'home' | StaffView>(() => {
     if (typeof window === 'undefined') return 'home';
     const b = new URLSearchParams(window.location.search).get('b');
-    return b === 'vardiya' ? 'schedule' : b === 'ekip' ? 'team' : b === 'calisma' ? 'records' : 'home';
+    return b === 'vardiya' ? 'schedule' : b === 'ekip' ? 'team' : b === 'calisma' ? 'records' : b === 'gorevler' ? 'tasks' : b === 'mesai-talepleri' ? 'requests' : 'home';
   });
   const isManager = !!me.data?.user.permissions.includes('branch_manager');
   const shared = !!me.data?.user.sharedDevice;
   const terminal = me.data?.terminal ?? null;
   const [accountOpen, setAccountOpen] = useState(false);
+  // Ara paket 09.24: şubede telefonla personel paneli açıksa üstte kişisel günlük ekran; kapalıysa eski düzen
+  const mobile = useMobilePanel(me.data?.user.role === 'BRANCH_STAFF');
+  const mobileOn = !!mobile.data?.enabled;
   if (me.data && me.data.user.role !== 'BRANCH_STAFF') {
     if (typeof window !== 'undefined') window.location.replace(me.data.home);
     return <Loading label="Yönlendiriliyor…" />;
@@ -116,9 +120,9 @@ export default function BranchPanel() {
           <div className="stack">
             <div className="row dj-noprint" style={{ alignItems: 'center', gap: 8 }}>
               <Button size="sm" onClick={() => { setView('home'); window.history.replaceState(null, '', '/sube'); }}>‹ Ana ekran</Button>
-              <div className="dj-seg-scroll"><Segmented label="Şube yönetimi" value={view} onChange={setView} options={[{ value: 'schedule', label: 'Haftalık vardiya' }, { value: 'records', label: 'Çalışma' }, { value: 'team', label: 'Ekibim' }]} /></div>
+              <div className="dj-seg-scroll"><Segmented label="Şube yönetimi" value={view} onChange={setView} options={[{ value: 'schedule', label: 'Haftalık vardiya' }, { value: 'records', label: 'Çalışma' }, { value: 'team', label: 'Ekibim' }, { value: 'tasks', label: 'Görevler' }, { value: 'requests', label: 'Mesai talepleri' }]} /></div>
             </div>
-            {view === 'schedule' ? <ScheduleView /> : view === 'records' ? <RecordsView /> : <TeamView />}
+            {view === 'schedule' ? <ScheduleView /> : view === 'records' ? <RecordsView /> : view === 'tasks' ? <TasksView /> : view === 'requests' ? <RequestsView /> : <TeamView />}
           </div>
         ) : null}
         {data && (view === 'home' || !isManager) ? (
@@ -140,7 +144,8 @@ export default function BranchPanel() {
             {!data.cash ? <Alert tone="warning" title="Şube kasası tanımlı değil">Vardiya ve kasadan masraf girişi için merkez yöneticisi şubenin kasasını seçmeli. Kendi cebinizden yaptığınız masrafı yine de girebilirsiniz.</Alert> : null}
 
             {/* Sabah: önce vardiyam ve ekip (açılış); gün içi: masraf/belge; akşam: gün sonu */}
-            {phase(data) === 'morning' ? <MyShiftCard /> : null}
+            <MobileHome p={mobile} shared={shared} />
+            {phase(data) === 'morning' && !mobileOn ? <MyShiftCard /> : null}
             {phase(data) === 'morning' && isManager ? <ManagerSummary onOpen={setView} onDayEnd={() => setPanel('dayend')} /> : null}
             {/* Sıradaki iş: duruma göre tek ana eylem */}
             <NextAction d={data} myShift={myShift} onPanel={(p) => { if (p === 'photo') setDraftId(null); setPanel(p); }} onCancelHandover={cancelHandover} />
@@ -189,10 +194,10 @@ export default function BranchPanel() {
               </Card>
             ) : null}
 
-            {phase(data) === 'day' ? <MyShiftCard /> : null}
+            {phase(data) === 'day' && !mobileOn ? <MyShiftCard /> : null}
             {phase(data) === 'day' && isManager ? <ManagerSummary onOpen={setView} onDayEnd={() => setPanel('dayend')} /> : null}
 
-            <Card title="Gönderilerim" subtitle="Merkeze gönderdiğiniz gün sonu, masraf ve nakit teslimleri. Bekleyenler merkez kararıyla sonuçlanır.">
+            <Card id="gonderilerim" title="Gönderilerim" subtitle="Merkeze gönderdiğiniz gün sonu, masraf ve nakit teslimleri. Bekleyenler merkez kararıyla sonuçlanır.">
               <Segmented label="Gönderi türü" value={tab} onChange={setTab} options={[
                 { value: 'dayend', label: `Gün sonu${pendingCount.dayend ? ` (${pendingCount.dayend})` : ''}` },
                 { value: 'expense', label: `Masraf${pendingCount.expense ? ` (${pendingCount.expense})` : ''}` },
@@ -226,7 +231,7 @@ export default function BranchPanel() {
               <p className="dj-small muted" style={{ margin: 0 }}>{Number(data.limits.autoApproveLimit) > 0 ? `${fmt(data.limits.autoApproveLimit)} ₺'ye kadar kasa masrafları kendiliğinden onaylanır; üstü merkez onayına gider.` : 'Tüm masraflar merkez onayına gider.'}</p>
             </Card>
 
-            {phase(data) === 'evening' ? <MyShiftCard /> : null}
+            {phase(data) === 'evening' && !mobileOn ? <MyShiftCard /> : null}
 
             <details className="dj-branch-more" id="hesabim" open={accountOpen || undefined} onToggle={(e) => setAccountOpen((e.target as HTMLDetailsElement).open)}>
               <summary>Hesabım ve görünüm</summary>

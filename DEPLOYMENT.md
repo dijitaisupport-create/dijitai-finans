@@ -194,6 +194,12 @@ Migration içeren her sürümden önce sunucuda root ile çalıştırılır; can
 - Kamera ile QR okuma HTTPS ister (canlıda var). Kart bağlantısı `https://finans.dijitai.tr/sube/kart#k=…`, cihaz eşleştirme `…/sube/cihaz#e=…`; anahtar adres parçasında (#) olduğundan Nginx günlüğüne yazılmaz. Nginx'te ek kural gerekmez.
 - Geri dönüş: şema ekleyici; ffba06f yeni tabloları kullanmaz. Eski sürüme dönülürse kart ve geçiş anahtarı girişleri çalışmaz, parola ve QR bağlantılı giriş çalışmaya devam eder; kayıtlar korunur.
 
+### 9.10 Ara paket 09.24–09.29 — mobil personel, konumlu mesai, Dijitai Pass, görevler (yayında değil)
+- Migration (ekleyici): `20261227010000_ara_0924_0929` (canlı 48→49). Yeni tablolar personal_device, clock_event, work_correction, pass_card, responsibility_template, employee_responsibility, custody_item, expected_delivery(+_line), staff_task_rule, staff_task; branch_setting'e özellik ve konum sütunları, work_record'a source/startKey/endKey/reviewFlag, staff_login_card'a passCardId, business'a passColor. `wr_one_open` yalnız MOBILE kayıtlar için tekil.
+- Yeni ortam değişkeni ve bağımlılık yok. Özellikler tüm şubelerde varsayılan kapalı; yayın sonrası `staffMobileEnabled/geoClockEnabled/tasksEnabled` hepsi false doğrulanmalı.
+- Konum için HTTPS gerekir (canlıda var). Ham koordinat saklanmaz; Nginx erişim günlüğüne gövde yazılmaz (POST gövdesiyle gönderilir).
+- Geri dönüş: şema ekleyici; 41a8b65 yeni tabloları kullanmaz (eski kod yeni şemada 249/249). Mobil kaynaklı açık mesai varsa önce kapatılmalı.
+
 ## 10. Yayın kapısı (her sürüm)
 
 - Birim, gerçek PostgreSQL entegrasyon, Playwright (masaüstü + mobil), tip kontrolü, lint ve derleme geçti.

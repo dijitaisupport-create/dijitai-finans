@@ -86,6 +86,10 @@ cd apps/api && pnpm exec tsx src/scripts/ocr-bench.ts --dir test/fixtures/sentet
 
 Ekran görüntüleri `artifacts/ekran/` altına yazılır (depoya alınmaz).
 
+## Mobil personel (ara paket 09.24–09.29)
+
+Şube bazında varsayılan kapalıdır. Merkez › Personel › Mobil personel › Şube ayarları altında açılır: mobil panel, konum kontrollü mesai (şube koordinatı "enlem, boylam"; yarıçap 75 m, doğruluk 30 m, ölçüm yaşı 60 sn varsayılan) ve günlük görevler. Yerelde konum denemesi için Chromium'da sanal konum kullanılır (e2e `ara-mobil-personel.spec.ts`). Yeni ortam değişkeni yoktur.
+
 ## Yedek ve yayın
 
 Bkz. `DEPLOYMENT.md` §4. İlk kurulum `deploy/scripts/install-app.sh <adım>`, sonraki sürümler `deploy/scripts/release.sh <ref>` ile sunucuda yapılır.

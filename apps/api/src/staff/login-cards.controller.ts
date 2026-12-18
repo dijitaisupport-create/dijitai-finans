@@ -74,6 +74,8 @@ export const REASON_LABEL: Record<string, string> = {
   DEVICE_REPEATED_LOCK: 'Cihazda tekrarlanan kilit',
   CARD_ISSUE: 'Kart üretildi',
   CARD_RENEW: 'Kart yenilendi',
+  PASS_ASSIGN: 'Dijitai Pass atandı',
+  PASS_RETURN: 'Dijitai Pass teslim alındı',
   CARD_SUSPEND: 'Kart askıya alındı',
   CARD_RESUME: 'Kart yeniden etkinleştirildi',
   CARD_REVOKE: 'Kart iptal edildi',
@@ -88,7 +90,8 @@ export const REASON_LABEL: Record<string, string> = {
   DEVICE_UNLOCK: 'Cihaz kilidi açıldı',
   BRANCH_SETTING: 'Şube hızlı giriş ayarı',
 };
-const REVOKE_LABEL: Record<string, string> = { LOST: 'Kayıp', REPLACED: 'Yenilendi', LEFT: 'Personel ayrıldı', MANUAL: 'Elle iptal' };
+const REVOKE_LABEL: Record<string, string> = { LOST: 'Kayıp', REPLACED: 'Yenilendi', LEFT: 'Personel ayrıldı', MANUAL: 'Elle iptal', RETURNED: 'Kart teslim alındı' };
+const PASS_STATUS_LABEL: Record<string, string> = { IN_STOCK: 'Boşta', ASSIGNED: 'Kişide', LOST: 'Kayıp', RETIRED: 'Kullanım dışı' };
 
 export const KIND_LABEL: Record<string, string> = {
   SCAN_ACCEPTED: 'Uygulamada okutma',
@@ -392,6 +395,152 @@ export class LoginCardsController {
     });
   }
 
+  // ------------------------------------------------------------ Dijitai Pass (ara paket 09.26)
+
+  /**
+   * Fiziksel kart envanteri. Görünen seri numarası (DP-000001) erişim anahtarı değildir; kimlik ve yetki her atamada
+   * yeni üretilen gizli kart tanımlayıcısından (QR) ve bağımsız PIN sürecinden gelir. Kartın ön yüzünde yalnız işletme
+   * adı ve rengi, arka yüzünde "Dijitai Pass", seri numarası ve yenilenebilir QR alanı bulunur (ad, fotoğraf, görev,
+   * şube, yetki, PIN veya etkinleştirme kodu yok).
+   */
+  @Get('dijitai-pass')
+  passList(@Auth() ctx: AuthContext) {
+    return this.db.tx(ctx, async (tx) => {
+      const branches = await this.branchesInScope(tx, ctx);
+      const bizIds = [...new Set(branches.map((b) => b.businessId))];
+      const businesses = (await tx.business.findMany({ where: { active: true }, select: { id: true, name: true, shortName: true, passColor: true }, orderBy: { name: 'asc' } })).filter((b) => ctx.scope.all || ctx.scope.businessIds.includes(b.id) || bizIds.includes(b.id));
+      const passes = await tx.passCard.findMany({ where: { businessId: { in: businesses.map((b) => b.id) } }, orderBy: { serialNo: 'asc' } });
+      const cards = await tx.staffLoginCard.findMany({ where: { passCardId: { in: passes.map((p) => p.id) } }, orderBy: { createdAt: 'asc' } });
+      const emps = new Map((await tx.employee.findMany({ where: { id: { in: [...new Set(cards.map((c) => c.employeeId))] } }, select: { id: true, fullName: true, businessId: true, branchId: true } })).map((e) => [e.id, e]));
+      const bname = new Map(branches.map((b) => [b.id, b.name]));
+      const visibleName = (id: string) => {
+        const e = emps.get(id);
+        return e && inScope(ctx.scope, e.businessId, e.branchId) ? e.fullName : 'Kapsam dışı personel';
+      };
+      return {
+        canManage: hasPermission(ctx, 'manage_users'),
+        businesses: businesses.map((b) => ({ id: b.id, name: b.shortName || b.name, passColor: b.passColor })),
+        passes: passes.map((p) => {
+          const mine = cards.filter((c) => c.passCardId === p.id);
+          const live = mine.find((c) => c.status !== 'REVOKED') ?? null;
+          return {
+            id: p.id,
+            serialNo: p.serialNo,
+            businessId: p.businessId,
+            status: p.status,
+            statusLabel: PASS_STATUS_LABEL[p.status] ?? p.status,
+            holder: live ? { employeeId: live.employeeId, name: visibleName(live.employeeId), branchName: bname.get(emps.get(live.employeeId)?.branchId ?? '') ?? null, card: this.cardView(live) } : null,
+            history: mine.map((c) => ({ employeeName: visibleName(c.employeeId), from: c.createdAt.toISOString(), to: c.revokedAt?.toISOString() ?? null, endLabel: c.revokeReason ? (REVOKE_LABEL[c.revokeReason] ?? c.revokeReason) : null })).reverse(),
+          };
+        }),
+      };
+    });
+  }
+
+  @Post('dijitai-pass/uret')
+  @HttpCode(201)
+  passCreate(@Auth() ctx: AuthContext, @Body() body: unknown) {
+    this.manage(ctx);
+    const d = z.object({ businessId: uuid, count: z.number().int().min(1, 'En az 1 kart').max(200, 'Tek seferde en çok 200 kart') }).strict().parse(body);
+    return this.db.tx(ctx, async (tx) => {
+      if (!ctx.scope.all && !ctx.scope.businessIds.includes(d.businessId)) throw new NotFoundException({ message: 'İşletme bulunamadı', code: 'NOT_FOUND' });
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`pass:${ctx.tenantId}`}))`;
+      const last = await tx.passCard.findFirst({ orderBy: { serialNo: 'desc' }, select: { serialNo: true } });
+      let n = last ? Number(last.serialNo.slice(3)) : 0;
+      const serials: string[] = [];
+      for (let i = 0; i < d.count; i++) serials.push(`DP-${String(++n).padStart(6, '0')}`);
+      await tx.passCard.createMany({ data: serials.map((serialNo) => ({ tenantId: ctx.tenantId, businessId: d.businessId, serialNo, createdById: ctx.userId })) });
+      await tx.auditLog.create({ data: { tenantId: ctx.tenantId, userId: ctx.userId, action: 'pass_card.create', entity: 'business', entityId: d.businessId, data: { count: d.count, from: serials[0], to: serials[serials.length - 1] } } });
+      return { serials };
+    });
+  }
+
+  private async ownPass(tx: Tx, ctx: AuthContext, id: string) {
+    const p = await tx.passCard.findUnique({ where: { id } });
+    if (!p || !(ctx.scope.all || ctx.scope.businessIds.includes(p.businessId) || (await this.branchesInScope(tx, ctx)).some((b) => b.businessId === p.businessId))) throw new NotFoundException({ message: 'Kart bulunamadı', code: 'NOT_FOUND' });
+    return p;
+  }
+
+  /**
+   * Atama: kişi başına tek geçerli kart. Kişinin önceki geçerli kartı "yenilendi" olarak iptal edilir. Yeni gizli
+   * kart tanımlayıcısı ve tek kullanımlık etkinleştirme kodu üretilir; QR'ın kartın arka yüzüne yeniden basılması gerekir.
+   */
+  @Post('dijitai-pass/:id/ata')
+  @HttpCode(201)
+  passAssign(@Auth() ctx: AuthContext, @Param('id') id: string, @Body() body: unknown) {
+    this.manage(ctx);
+    uuid.parse(id);
+    const { employeeId } = z.object({ employeeId: uuid }).strict().parse(body);
+    return this.db.tx(ctx, async (tx) => {
+      const p = await this.ownPass(tx, ctx, id);
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`pass:${id}`}))`;
+      if (p.status !== 'IN_STOCK') throw new DomainError(p.status === 'ASSIGNED' ? 'Kart başka bir kişide. Önce "Kartı teslim al" ile iade alın.' : 'Kayıp veya kullanım dışı kart atanamaz', 'PASS_STATE', 409);
+      const e = await tx.employee.findUnique({ where: { id: employeeId } });
+      if (!e || !inScope(ctx.scope, e.businessId, e.branchId)) throw new NotFoundException({ message: 'Personel bulunamadı', code: 'NOT_FOUND' });
+      if (e.businessId !== p.businessId) throw new DomainError('Kart başka işletmenin envanterinde', 'PASS_BUSINESS', 409);
+      const u = e.userId ? await tx.user.findUnique({ where: { id: e.userId }, select: { role: true, status: true } }) : null;
+      const el = this.eligibility(e, u);
+      if (el !== 'OK') throw new DomainError(el === 'NEEDS_ACCOUNT' ? 'Etkin giriş hesabı yok. Önce personel kartından "Sisteme giriş yetkisi ver" ile hesap açın.' : 'Kart yalnız etkin şube personeli hesabına verilir', 'NOT_ELIGIBLE', 409);
+      let replaced: string | null = null;
+      const prev = await tx.staffLoginCard.findFirst({ where: { employeeId, status: { not: 'REVOKED' } } });
+      if (prev) {
+        await tx.staffLoginCard.update({ where: { id: prev.id }, data: { status: 'REVOKED', revokedAt: new Date(), revokedById: ctx.userId, revokeReason: 'REPLACED', suspendedAt: null } });
+        await endSessionsTx(tx, { tenantId: ctx.tenantId, cardId: prev.id }, 'CARD_REVOKED', ctx.userId);
+        await tx.quickLoginRequest.updateMany({ where: { cardId: prev.id, status: 'PENDING' }, data: { status: 'ABANDONED', finishedAt: new Date() } });
+        if (prev.passCardId) await tx.passCard.update({ where: { id: prev.passCardId }, data: { status: 'IN_STOCK', updatedAt: new Date() } });
+        replaced = core.maskCardNo(prev.cardNo);
+      }
+      const c = await this.createCard(tx, ctx, { id: e.id, fullName: e.fullName, userId: e.userId! });
+      await tx.staffLoginCard.update({ where: { id: c.cardId }, data: { passCardId: p.id } });
+      await tx.passCard.update({ where: { id: p.id }, data: { status: 'ASSIGNED', updatedAt: new Date() } });
+      await this.admin(tx, ctx, 'PASS_ASSIGN', { cardId: c.cardId, userId: e.userId, employeeId: e.id });
+      await tx.auditLog.create({ data: { tenantId: ctx.tenantId, userId: ctx.userId, action: 'pass_card.assign', entity: 'pass_card', entityId: p.id, data: { employeeId: e.id, cardId: c.cardId, replaced } } });
+      return { ...c, serialNo: p.serialNo, replaced };
+    });
+  }
+
+  /**
+   * Teslim al (iade) veya kayıp: kişinin bağlantısı biter, kart oturumları ve bekleyen etkinleştirmeleri kapanır, eski
+   * QR artık reddedilir. Geçmiş hareketler önceki kişinin geçmişinde kalır. Kayıp kart yeniden atanamaz.
+   */
+  @Post('dijitai-pass/:id/iade')
+  @HttpCode(200)
+  passReturn(@Auth() ctx: AuthContext, @Param('id') id: string, @Body() body: unknown) {
+    uuid.parse(id);
+    const { reason } = z.object({ reason: z.enum(['RETURNED', 'LOST', 'RETIRED']) }).strict().parse(body);
+    if (reason !== 'LOST') this.manage(ctx);
+    return this.db.tx(ctx, async (tx) => {
+      const p = await this.ownPass(tx, ctx, id);
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`pass:${id}`}))`;
+      if (p.status === 'LOST' || p.status === 'RETIRED') throw new DomainError('Kart zaten kullanım dışı', 'PASS_STATE', 409);
+      const live = await tx.staffLoginCard.findFirst({ where: { passCardId: id, status: { not: 'REVOKED' } } });
+      let ended = 0;
+      if (live) {
+        await tx.staffLoginCard.update({ where: { id: live.id }, data: { status: 'REVOKED', revokedAt: new Date(), revokedById: ctx.userId, revokeReason: reason === 'LOST' ? 'LOST' : 'RETURNED', suspendedAt: null, activationHash: null } });
+        ended = await endSessionsTx(tx, { tenantId: ctx.tenantId, cardId: live.id }, 'CARD_REVOKED', ctx.userId);
+        await tx.quickLoginRequest.updateMany({ where: { cardId: live.id, status: 'PENDING' }, data: { status: 'ABANDONED', finishedAt: new Date() } });
+        await this.admin(tx, ctx, reason === 'LOST' ? 'CARD_REVOKE_LOST' : 'PASS_RETURN', { cardId: live.id, userId: live.userId, employeeId: live.employeeId });
+      }
+      const status = reason === 'RETURNED' ? 'IN_STOCK' : reason === 'LOST' ? 'LOST' : 'RETIRED';
+      await tx.passCard.update({ where: { id }, data: { status, updatedAt: new Date() } });
+      await tx.auditLog.create({ data: { tenantId: ctx.tenantId, userId: ctx.userId, action: `pass_card.${reason.toLowerCase()}`, entity: 'pass_card', entityId: id, data: { cardId: live?.id ?? null, endedSessions: ended } } });
+      return { ok: true, status, endedSessions: ended };
+    });
+  }
+
+  @Put('dijitai-pass/isletme/:businessId/renk')
+  passColor(@Auth() ctx: AuthContext, @Param('businessId') businessId: string, @Body() body: unknown) {
+    this.manage(ctx);
+    uuid.parse(businessId);
+    const { color } = z.object({ color: z.string().regex(/^#[0-9A-Fa-f]{6}$/, 'Renk #RRGGBB biçiminde olmalı').nullable() }).strict().parse(body);
+    return this.db.tx(ctx, async (tx) => {
+      if (!ctx.scope.all && !ctx.scope.businessIds.includes(businessId)) throw new NotFoundException({ message: 'İşletme bulunamadı', code: 'NOT_FOUND' });
+      await tx.business.update({ where: { id: businessId }, data: { passColor: color } });
+      await tx.auditLog.create({ data: { tenantId: ctx.tenantId, userId: ctx.userId, action: 'business.pass_color', entity: 'business', entityId: businessId, data: { color } } });
+      return { ok: true };
+    });
+  }
+
   /** PIN sıfırlama: PIN silinir, kart oturumları kapanır, yeni tek kullanımlık etkinleştirme kodu (yalnız bu yanıtta) */
   @Post('giris-kartlari/:id/pin-sifirla')
   @HttpCode(200)
@@ -635,13 +784,17 @@ export class LoginCardsController {
         card: e.cardId ? (cardNos.get(e.cardId) ?? null) : null,
         withinShift: e.withinShift,
       });
+      // Ara paket 09.25: telefonla başlatılan mesai ayrı sayılır (kart okutma veya oturum mesai açmaz)
+      const clocks = await tx.clockEvent.groupBy({ by: ['userId'], where: { at: { gte: start, lt: end }, action: 'START', result: 'OK', ...(userFilter ? { userId: userFilter } : {}), ...(f.branchId || f.businessId ? { branchId: { in: ids } } : {}) }, _count: { _all: true } });
       const adminKinds = new Set(['ADMIN', 'LOCKED', 'ALERT', 'RESUME', 'STEP_UP', 'LOGOUT', 'SESSION_END', 'SCREEN_LOCK']);
       return {
         period: f.period,
         from,
         to,
         counters: m.counters,
+        clockIns: clocks.filter((c) => emps.has(c.userId) || ctx.scope.all).reduce((a, c) => a + c._count._all, 0),
         counterNotes: {
+          clockIns: 'Kişisel telefondan konum kontrolüyle başlatılan mesai. Kart okutma, oturum açma ve kasa vardiyası mesai sayılmaz.',
           scans: 'Uygulamada okutma: sunucunun kabul ettiği tekil tarama. Sıradan telefon kamerasıyla yapılan dış taramalar ölçülemez.',
           cardLogins: 'Kart sonrası PIN veya geçiş anahtarıyla açılan yeni oturum (kilit açma ve yenileme hariç).',
           failedVerifications: 'Her hatalı PIN, etkinleştirme kodu veya geçiş anahtarı denemesi.',
@@ -665,6 +818,7 @@ export class LoginCardsController {
             lastBranchName: lastBranchId ? (brName.get(lastBranchId) ?? null) : null,
             lastDevice: lastDeviceId ? (devices.get(lastDeviceId) ?? null) : null,
             devicesUsed: deviceIds.map((d) => devices.get(d)).filter(Boolean) as string[],
+            clockIns: clocks.find((c) => c.userId === p.userId)?._count._all ?? 0,
           }))
           .sort((a, b) => (b.lastLoginAt ?? '').localeCompare(a.lastLoginAt ?? '') || a.name.localeCompare(b.name, 'tr')),
         cards: cardRows.map((c) => {

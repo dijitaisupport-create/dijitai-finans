@@ -3,6 +3,7 @@ import { FormEvent, useMemo, useState } from 'react';
 import { api, ApiError } from '@/lib/api';
 import { useApi, useSubmit } from '@/lib/hooks';
 import { date } from '@/lib/format';
+import { ResponsibilityEditor } from '@/components/responsibilities';
 import { Alert, Button, Card, Dialog, EmptyState, ErrorState, Field, Loading, Segmented, SelectOptions, StatusBadge, type Tone, useConfirm } from '@/components/ui';
 
 /** Paket 09.10–09.13: Vardiyam, şube yöneticisi özeti, ekip, haftalık vardiya ve gerçekleşen çalışma. Maaş bilgisi yok. */
@@ -17,10 +18,10 @@ interface CovDay { date: string; scope: string | null; ranges: CovRange[]; short
 interface Coverage { defined: boolean; days: CovDay[] }
 interface Need { id: string; scope: 'WEEKDAY' | 'WEEKEND' | 'DOW' | 'DATE'; weekday: number | null; date: string | null; label: string | null; jobRoleId: string; jobRole: string; start: string; end: string; count: number }
 interface MySchedule { linked: boolean; today: string; employeeName?: string; shifts: Omit<ShiftRow, 'editable'>[]; unread: number }
-interface Summary { today: string; team: { headcount: number; planned: number; confirmed: number; unconfirmed: number; absent: number; onLeave: number; notPlanned: number }; weeks: { weekStart: string; status: string; label: string; shifts: number }[]; pending: { expenses: number; dayEnds: number; corrections: number }; missingDocs: number; dayEnd: { status: string; label: string } }
+interface Summary { today: string; team: { headcount: number; planned: number; confirmed: number; unconfirmed: number; absent: number; onLeave: number; notPlanned: number }; weeks: { weekStart: string; status: string; label: string; shifts: number }[]; pending: { expenses: number; dayEnds: number; corrections: number }; missingDocs: number; work?: { tasksEnabled: boolean; taskAttention: number; requests: number }; dayEnd: { status: string; label: string } }
 interface DayRecords { date: string; today: string; rows: { shift: ShiftRow & { published: boolean }; record: WorkRec | null }[]; unplanned: { employeeId: string; employeeName: string; record: WorkRec | null }[]; team: { id: string; name: string }[] }
 interface WorkRec { id: string; status: 'STARTED' | 'WORKED' | 'ABSENT' | 'LEAVE'; statusLabel: string; actualStart: string | null; actualEnd: string | null; breakMinutes: number; note: string | null; confirmed: boolean; centerChecked: boolean; netMinutes: number | null; lateMinutes: number | null; earlyLeaveMinutes: number | null }
-export type StaffView = 'team' | 'schedule' | 'records';
+export type StaffView = 'team' | 'schedule' | 'records' | 'tasks' | 'requests';
 
 const DAY = ['Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt', 'Paz'];
 const DAY_LONG = ['Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi', 'Pazar'];
@@ -88,6 +89,15 @@ export function ManagerSummary({ onOpen, onDayEnd }: { onOpen: (v: StaffView) =>
           <span><strong>Personel durumları</strong><br /><span className="dj-small muted">{s.team.headcount} kişilik ekip, görev ve bugünkü durum</span></span>
           <span className="dj-mgr-act"><Button size="sm" onClick={() => onOpen('team')}>Ekibim</Button></span>
         </li>
+        {s.work && (s.work.tasksEnabled || s.work.requests) ? (
+          <li>
+            <span><strong>Görevler ve mesai talepleri</strong><br /><span className="dj-small muted">{s.work.tasksEnabled ? `${s.work.taskAttention} görev dikkat istiyor · ` : ''}{s.work.requests} mesai talebi bekliyor</span></span>
+            <span className="dj-mgr-act">
+              {s.work.tasksEnabled ? <Button size="sm" onClick={() => onOpen('tasks')}>Görevler</Button> : null}
+              <Button size="sm" variant={s.work.requests ? 'primary' : undefined} onClick={() => onOpen('requests')}>Mesai talepleri</Button>
+            </span>
+          </li>
+        ) : null}
         <li>
           <span><strong>Bekleyen işlemler</strong><br /><span className="dj-small muted">{s.pending.expenses} masraf · {s.pending.dayEnds} gün sonu merkezde{s.pending.corrections ? ` · ${s.pending.corrections} düzeltme istendi` : ''}</span></span>
           {s.pending.corrections ? <StatusBadge tone="critical">Düzeltme var</StatusBadge> : null}
@@ -111,6 +121,7 @@ export function TeamView() {
   const r = useApi<{ today: string; people: { id: string; name: string; jobRole: string | null; extraRoles: string[]; department: string | null; weeklyTargetMinutes: number | null; hasAccess: boolean; card: { cardNo: string; state: string; stateLabel: string } | null; today: { kind: Kind; kindLabel: string; start: string | null; end: string | null; branch: string; status: string | null }[] }[] }>('/sube/ekip');
   const [confirmEl, confirm] = useConfirm();
   const [msg, setMsg] = useState<{ tone: 'good' | 'critical'; text: string } | null>(null);
+  const [resp, setResp] = useState<{ id: string; name: string } | null>(null);
   if (r.error) return <ErrorState error={r.error} onRetry={r.reload} />;
   if (!r.data) return <Loading />;
   // Paket 09.23: şube yöneticisi kayıp kartı bildirir (yalnız erişimi kapatır; yeni kartı merkez üretir)
@@ -134,12 +145,16 @@ export function TeamView() {
               </span>
               <span className="dj-row-actions">
                 {p.today.some((t) => t.kind !== 'WORK') ? <StatusBadge tone="neutral">İzinli</StatusBadge> : p.today.length ? <StatusBadge tone={p.today.some((t) => t.status === 'İşe başladı' || t.status === 'Çalıştı') ? 'good' : 'warning'}>{p.today.find((t) => t.status)?.status ?? 'Teyit edilmedi'}</StatusBadge> : <StatusBadge tone="neutral">Planlanmadı</StatusBadge>}
+                <Button size="sm" onClick={() => setResp({ id: p.id, name: p.name })}>Sorumluluk ve zimmet</Button>
                 {p.card ? <Button size="sm" variant="ghost" onClick={() => lost(p)}>Kartı kayıp bildir</Button> : null}
               </span>
             </li>
           ))}
         </ul>
       )}
+      <Dialog open={!!resp} onClose={() => setResp(null)} title={resp ? `${resp.name}: sorumluluk ve zimmet` : ''}>
+        {resp ? <ResponsibilityEditor base={`/sube/ekip/${resp.id}`} /> : null}
+      </Dialog>
     </Card>
   );
 }
@@ -578,6 +593,167 @@ function RecordForm({ date: day, shift, record, team, onDone }: { date: string; 
       <Field label="Açıklama" optional>{(id) => <input id={id} value={note} maxLength={200} onChange={(e) => setNote(e.target.value)} />}</Field>
       {s.error ? <Alert tone="critical" title="Kaydedilemedi">{s.error.message}</Alert> : null}
       <Button type="submit" variant="primary" busy={s.busy} disabled={!shift && !emp}>Çalışmayı kaydet</Button>
+    </form>
+  );
+}
+
+// ------------------------------------------------------------------ Ara paket 09.25 / 09.28: görevler ve mesai talepleri
+
+interface BoardTask { id: string; title: string; status: 'OPEN' | 'DONE' | 'PROBLEM' | 'CANCELLED'; date: string; note: string | null; employeeId: string | null; employeeName: string | null; linked: { type: string; id: string } | null; recurring: boolean; late: boolean; ownerless: boolean; assigneeState: string | null }
+interface Board { enabled: boolean; businessDate?: string; team?: { id: string; name: string }[]; date?: string; attention?: BoardTask[]; today?: BoardTask[]; progress?: { done: number; total: number; problem: number }; rules?: { id: string; title: string; employeeName: string | null; date: string | null; weekdays: number[] }[] }
+const TASK_STATUS: Record<BoardTask['status'], { tone: Tone; label: string }> = { OPEN: { tone: 'neutral', label: 'Açık' }, DONE: { tone: 'good', label: 'Tamamlandı' }, PROBLEM: { tone: 'warning', label: 'Sorun bildirildi' }, CANCELLED: { tone: 'neutral', label: 'İptal' } };
+const why = (t: BoardTask) => [t.status === 'PROBLEM' ? 'Sorun bildirildi' : null, t.late ? 'Gecikti' : null, t.ownerless ? 'Sorumlusu yok' : null, t.assigneeState ? `Sorumlu bugün: ${t.assigneeState}` : null].filter(Boolean).join(' · ');
+
+/** 09.28 Görevler: önce dikkat isteyenler (sorun, geciken, sorumlusuz, sorumlusu izinli), sonra bugünün listesi */
+export function TasksView() {
+  const r = useApi<Board>('/sube/gorevler');
+  const [add, setAdd] = useState(false);
+  const [moving, setMoving] = useState<BoardTask | null>(null);
+  const [msg, setMsg] = useState<string | null>(null);
+  const [confirmEl, confirm] = useConfirm();
+  if (r.error) return <ErrorState error={r.error} onRetry={r.reload} />;
+  if (!r.data) return <Loading />;
+  const b = r.data;
+  if (!b.enabled) return <Card title="Görevler"><EmptyState title="Görevler bu şubede kapalı" reason="Günlük görevleri merkez yöneticisi şube ayarlarından açar." /></Card>;
+  const row = (t: BoardTask, attention: boolean) => (
+    <li key={t.id}>
+      <span><strong>{t.title}</strong>{t.recurring ? <span className="dj-small muted"> · tekrarlı</span> : null}<br />
+        <span className="dj-small muted">{t.employeeName ?? 'Sorumlu yok'}{attention ? ` · ${date(t.date)}` : ''}{t.note ? ` · Not: ${t.note}` : ''}</span>
+        {attention ? <><br /><span className="dj-small">{why(t)}</span></> : null}
+      </span>
+      <span className="dj-task-act">
+        <StatusBadge tone={TASK_STATUS[t.status].tone}>{TASK_STATUS[t.status].label}</StatusBadge>
+        {t.status !== 'DONE' && !t.linked ? <Button size="sm" onClick={() => setMoving(t)}>Sorumluyu değiştir</Button> : null}
+      </span>
+    </li>
+  );
+  return (
+    <div className="stack">
+      {confirmEl}
+      {msg ? <Alert tone="good" title={msg} action={<button className="dj-linklike" onClick={() => setMsg(null)}>Kapat</button>} /> : null}
+      <Card id="dikkat-gorevler" title="Dikkat isteyen görevler" subtitle="Sorun bildirilen, geciken, sorumlusu olmayan veya sorumlusu bugün çalışmayan görevler. Görevler kendiliğinden başkasına aktarılmaz.">
+        {b.attention!.length ? <ul className="dj-task-list">{b.attention!.map((t) => row(t, true))}</ul> : <p className="dj-small muted" style={{ margin: 0 }}>Dikkat isteyen görev yok.</p>}
+      </Card>
+      <Card id="bugun-gorevler" title={`Bugünün görevleri ${b.progress!.done}/${b.progress!.total}`} actions={<Button variant="primary" size="sm" onClick={() => setAdd(true)}>Görev ekle</Button>}>
+        {b.today!.length ? <ul className="dj-task-list">{b.today!.map((t) => row(t, false))}</ul> : <EmptyState title="Bugün için görev yok" reason="“Görev ekle” ile tek seferlik veya haftanın belirli günlerinde tekrarlanan görev tanımlayın." action={<Button onClick={() => setAdd(true)}>Görev ekle</Button>} />}
+      </Card>
+      {b.rules!.length ? (
+        <Card title="Planlı görevler" subtitle="Tek seferlik ve haftanın günlerinde tekrarlanan görevler. Durdurulan görev yeni gün için oluşmaz.">
+          <ul className="dj-task-list">
+            {b.rules!.map((x) => (
+              <li key={x.id}><span>{x.title}<br /><span className="dj-small muted">{x.employeeName ?? 'Sorumlu yok'} · {x.date ? date(x.date) : x.weekdays.map((w) => DAY[w - 1]).join(', ')}</span></span>
+                <Button size="sm" onClick={async () => { if (!(await confirm({ title: `“${x.title}” durdurulsun mu?`, message: 'Yarından itibaren yeni görev oluşmaz. Bugünkü görev ve geçmiş korunur.', undo: 'Gerekirse görevi yeniden ekleyebilirsiniz.', confirmLabel: 'Görevi durdur' }))) return; await api(`/sube/gorevler/kural/${x.id}/durdur`, { method: 'POST', json: {} }); setMsg('Görev durduruldu'); await r.reload(); }}>Durdur</Button>
+              </li>
+            ))}
+          </ul>
+        </Card>
+      ) : null}
+      <Dialog open={add} onClose={() => setAdd(false)} title="Görev ekle">
+        {add ? <TaskForm team={b.team!} today={b.businessDate!} onDone={async () => { setAdd(false); setMsg('Görev eklendi'); await r.reload(); }} /> : null}
+      </Dialog>
+      <Dialog open={!!moving} onClose={() => setMoving(null)} title="Sorumluyu değiştir">
+        {moving ? (
+          <form className="stack" onSubmit={async (e) => { e.preventDefault(); const v = (new FormData(e.currentTarget).get('emp') as string) || null; await api(`/sube/gorevler/${moving.id}`, { method: 'PUT', json: { employeeId: v } }); setMoving(null); setMsg('Sorumlu değiştirildi'); await r.reload(); }}>
+            <p style={{ margin: 0 }}><strong>{moving.title}</strong></p>
+            <Field label="Yeni sorumlu">{(id) => <select id={id} name="emp" defaultValue={moving.employeeId ?? ''}><option value="">Sorumlu yok</option>{b.team!.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>}</Field>
+            <Button variant="primary" type="submit">Sorumluyu kaydet</Button>
+          </form>
+        ) : null}
+      </Dialog>
+    </div>
+  );
+}
+
+function TaskForm({ team, today, onDone }: { team: { id: string; name: string }[]; today: string; onDone: () => Promise<void> }) {
+  const [title, setTitle] = useState('');
+  const [emp, setEmp] = useState('');
+  const [mode, setMode] = useState<'once' | 'weekly'>('once');
+  const [day, setDay] = useState(today);
+  const [days, setDays] = useState<number[]>([]);
+  const s = useSubmit(async (f: () => Promise<void>) => f());
+  return (
+    <form className="stack" onSubmit={(e) => { e.preventDefault(); void s.run(async () => { await api('/sube/gorevler', { method: 'POST', json: { title, employeeId: emp || null, date: mode === 'once' ? day : null, weekdays: mode === 'weekly' ? days : [] } }); await onDone(); }); }}>
+      <Field label="Görev" required hint="Örnek: Bar dolabını kontrol et">{(id) => <input id={id} value={title} onChange={(e) => setTitle(e.target.value)} maxLength={120} required />}</Field>
+      <Field label="Sorumlu" optional>{(id) => <select id={id} value={emp} onChange={(e) => setEmp(e.target.value)}><option value="">Sorumlu yok (sonra atanır)</option>{team.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>}</Field>
+      <Segmented label="Ne zaman?" value={mode} onChange={setMode} options={[{ value: 'once', label: 'Tek sefer' }, { value: 'weekly', label: 'Haftanın günleri' }]} />
+      {mode === 'once' ? <Field label="Tarih" required>{(id) => <input id={id} type="date" min={today} value={day} onChange={(e) => setDay(e.target.value)} required />}</Field> : (
+        <fieldset className="dj-checks">
+          <legend className="dj-small" style={{ marginBottom: 6 }}>Günler</legend>
+          {DAY.map((d, i) => <label key={d}><input type="checkbox" checked={days.includes(i + 1)} onChange={(e) => setDays(e.target.checked ? [...days, i + 1] : days.filter((x) => x !== i + 1))} /> {d}</label>)}
+        </fieldset>
+      )}
+      {s.error ? <Alert tone="critical" title="Görev eklenemedi">{s.error.message}</Alert> : null}
+      <Button variant="primary" type="submit" busy={s.busy} disabled={mode === 'weekly' && !days.length}>Görevi ekle</Button>
+    </form>
+  );
+}
+
+interface Corr { id: string; employeeId: string; employeeName: string; kindLabel: string; claimedStart: string | null; claimedEnd: string | null; prevStart: string | null; prevEnd: string | null; reason: string; status: 'PENDING' | 'APPROVED' | 'REJECTED'; statusLabel: string; requestedAt: string; canDecide: boolean; decisionNote: string | null }
+const CORR_TONE: Record<Corr['status'], Tone> = { PENDING: 'warning', APPROVED: 'good', REJECTED: 'critical' };
+const hmOr = (x: string | null) => (x ? `${date(x.slice(0, 10))} ${x.slice(11, 16)}` : '—');
+
+/** 09.25 Mesai talepleri: ekipten gelen saat düzeltmeleri. Kendi talebine ve kendi açtığı talebe karar verilemez. */
+export function RequestsView() {
+  const r = useApi<{ items: Corr[]; team: { id: string; name: string }[] }>('/sube/mesai-talepleri');
+  const [msg, setMsg] = useState<{ tone: Tone; text: string } | null>(null);
+  const [forOther, setForOther] = useState(false);
+  if (r.error) return <ErrorState error={r.error} onRetry={r.reload} />;
+  if (!r.data) return <Loading />;
+  const decide = async (c: Corr, approve: boolean) => {
+    try { await api(`/sube/mesai-talepleri/${c.id}/karar`, { method: 'POST', json: { approve } }); setMsg({ tone: 'good', text: approve ? `${c.employeeName} talebi onaylandı ve kayda işlendi` : `${c.employeeName} talebi reddedildi` }); await r.reload(); }
+    catch (e) { setMsg({ tone: 'critical', text: e instanceof ApiError ? e.message : 'Karar kaydedilemedi' }); }
+  };
+  const pending = r.data.items.filter((c) => c.status === 'PENDING');
+  const done = r.data.items.filter((c) => c.status !== 'PENDING');
+  const line = (c: Corr) => (
+    <span><strong>{c.employeeName}</strong> · {c.kindLabel}<br />
+      <span className="dj-small">İstenen: {[c.claimedStart ? `başlangıç ${hmOr(c.claimedStart)}` : null, c.claimedEnd ? `bitiş ${hmOr(c.claimedEnd)}` : null].filter(Boolean).join(', ')}{c.prevStart || c.prevEnd ? ` · Kayıtta: ${hmOr(c.prevStart)}–${c.prevEnd ? c.prevEnd.slice(11, 16) : '—'}` : ''}</span><br />
+      <span className="dj-small muted">Gerekçe: {c.reason}</span>
+    </span>
+  );
+  return (
+    <div className="stack">
+      {msg ? <Alert tone={msg.tone} title={msg.text} action={<button className="dj-linklike" onClick={() => setMsg(null)}>Kapat</button>} /> : null}
+      <Card title="Bekleyen mesai talepleri" subtitle="Talep onaylanınca çalışma kaydına işlenir. Kendi talebinize ve sizin açtığınız talebe merkez karar verir." actions={<Button size="sm" onClick={() => setForOther(true)}>Personel için talep aç</Button>}>
+        {pending.length ? (
+          <ul className="dj-task-list">
+            {pending.map((c) => (
+              <li key={c.id}>{line(c)}
+                {c.canDecide ? <span className="dj-task-act"><Button size="sm" variant="primary" onClick={() => void decide(c, true)}>Onayla</Button><Button size="sm" onClick={() => void decide(c, false)}>Reddet</Button></span> : <StatusBadge tone="info">Merkez karar verecek</StatusBadge>}
+              </li>
+            ))}
+          </ul>
+        ) : <EmptyState title="Bekleyen talep yok" reason="Ekipten saat düzeltme talebi gelince burada görünür." />}
+      </Card>
+      {done.length ? (
+        <Card title="Son 14 gün">
+          <ul className="dj-task-list">{done.map((c) => <li key={c.id}>{line(c)}<StatusBadge tone={CORR_TONE[c.status]}>{c.statusLabel}</StatusBadge></li>)}</ul>
+        </Card>
+      ) : null}
+      <Dialog open={forOther} onClose={() => setForOther(false)} title="Personel için mesai talebi">
+        {forOther ? <OnBehalfForm team={r.data.team} onDone={async () => { setForOther(false); setMsg({ tone: 'good', text: 'Talep merkeze gönderildi' }); await r.reload(); }} /> : null}
+      </Dialog>
+    </div>
+  );
+}
+
+/** Telefonu olmayan veya konumu doğrulanamayan personel için: kayıt doğrudan açılmaz, merkez onayına gider */
+function OnBehalfForm({ team, onDone }: { team: { id: string; name: string }[]; onDone: () => Promise<void> }) {
+  const [v, setV] = useState({ employeeId: '', kind: 'BOTH' as 'START' | 'END' | 'BOTH', date: new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Istanbul' }), start: '', end: '', reason: '' });
+  const s = useSubmit(async (f: () => Promise<void>) => f());
+  return (
+    <form className="stack" onSubmit={(e) => { e.preventDefault(); void s.run(async () => { await api('/sube/mesai-talepleri', { method: 'POST', json: { employeeId: v.employeeId, kind: v.kind, date: v.date, start: v.kind !== 'END' ? v.start || null : null, end: v.kind !== 'START' ? v.end || null : null, reason: v.reason } }); await onDone(); }); }}>
+      <p className="dj-small muted" style={{ margin: 0 }}>Talep mesaiyi doğrudan açmaz; merkez onaylayınca kayda işlenir.</p>
+      <Field label="Personel" required>{(id) => <select id={id} value={v.employeeId} onChange={(e) => setV({ ...v, employeeId: e.target.value })} required><SelectOptions items={team} placeholder="Personel seçin" /></select>}</Field>
+      <Segmented label="Ne girilecek?" value={v.kind} onChange={(kind) => setV({ ...v, kind })} options={[{ value: 'START', label: 'Başlangıç' }, { value: 'END', label: 'Bitiş' }, { value: 'BOTH', label: 'İkisi de' }]} />
+      <div className="dj-form-row">
+        <Field label="Gün" required>{(id) => <input id={id} type="date" value={v.date} onChange={(e) => setV({ ...v, date: e.target.value })} required />}</Field>
+        {v.kind !== 'END' ? <Field label="Başlangıç" required>{(id) => <input id={id} type="time" value={v.start} onChange={(e) => setV({ ...v, start: e.target.value })} required />}</Field> : null}
+        {v.kind !== 'START' ? <Field label="Bitiş" required>{(id) => <input id={id} type="time" value={v.end} onChange={(e) => setV({ ...v, end: e.target.value })} required />}</Field> : null}
+      </div>
+      <Field label="Gerekçe" required hint="Örnek: Telefonu yok, 09.00'da işe başladı.">{(id) => <textarea id={id} rows={2} maxLength={300} value={v.reason} onChange={(e) => setV({ ...v, reason: e.target.value })} required />}</Field>
+      {s.error ? <Alert tone="critical" title="Talep gönderilemedi">{s.error.message}</Alert> : null}
+      <Button variant="primary" type="submit" busy={s.busy}>Talebi merkeze gönder</Button>
     </form>
   );
 }
