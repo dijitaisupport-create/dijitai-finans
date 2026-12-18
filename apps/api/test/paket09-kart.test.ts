@@ -9,6 +9,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import request from 'supertest';
 import { freshTenant, login, makeApp } from './helpers';
+import { AuthService, COOKIE_NAME } from '../src/auth/auth.service';
 import { SoftAuthenticator } from './webauthn-soft';
 
 let app: NestExpressApplication;
@@ -717,6 +718,12 @@ describe('09.23 kabul senaryosu 7: girişler puantaj ve kasayı değiştirmez; �
     const r3 = await rows();
     ok(await dev.logout());
     expect(await rows()).toEqual(r3);
+    // Yayından önce açılmış oturumlar (oturum kimliği olmayan çerez) çalışmaya devam eder
+    const u = await S.t.db.user.findUniqueOrThrow({ where: { id: a.userId! } });
+    const legacy = app.get(AuthService).issue(S.t.tenantId, u.id, u.scopeVersion, undefined, undefined as unknown as string);
+    expect(JSON.parse(Buffer.from(legacy.split('.')[1], 'base64url').toString()).sid).toBeUndefined();
+    const lm = await request(app.getHttpServer()).get('/api/auth/ben').set('Cookie', `${COOKIE_NAME}=${legacy}`);
+    expect(lm.status).toBe(200);
     // Ortam anahtarı kapalıysa hızlı giriş tümden kapanır, parola girişi sürer
     const off = await makeApp({ QUICK_LOGIN: 'off', QUICK_LOGIN_IP_PER_MIN: '100000' });
     try {
