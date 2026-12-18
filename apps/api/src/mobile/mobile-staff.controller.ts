@@ -17,10 +17,11 @@ const hm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Saat SS:DD biçiminde 
 /** Konum yalnız bu istek içinde işlenir; şemada saklanacak alan yok */
 const Sample = z.object({ lat: z.number(), lng: z.number(), accuracy: z.number().min(0), sampledAt: z.number() }).strict();
 const Proof = z.object({ nonce: z.string().min(10).max(100), signature: z.string().min(40).max(200) }).strict();
-const ClockDto = z.object({ key: z.string().min(16).max(64), sample: Sample.nullable().optional(), proof: Proof.optional(), branchId: uuid.nullable().optional() }).strict();
+const ClockDto = z.object({ key: z.string().min(16).max(64), sample: Sample.nullable().optional(), proof: Proof.optional(), branchId: uuid.nullable().optional(), closeBreak: z.boolean().optional() }).strict();
+const BreakDto = z.object({ key: z.string().min(16).max(64), proof: Proof.optional() }).strict();
 const CheckDto = z.object({ action: z.enum(['START', 'END']), sample: Sample.nullable().optional(), branchId: uuid.nullable().optional() }).strict();
 const DeviceDto = z.object({ publicKey: z.string().min(80).max(400), label: z.string().trim().min(2, 'Telefon adı en az 2 karakter').max(60), code: z.string().trim().max(20).optional(), reason: z.enum(['REPLACED', 'BROWSER_RESET']).nullable().optional() }).strict();
-export const CorrectionDto = z.object({ kind: z.enum(['START', 'END', 'BOTH']), date: isoDate, start: hm.nullable().optional(), end: hm.nullable().optional(), reason: z.string().trim().min(3, 'Gerekçe en az 3 karakter').max(300), recordId: uuid.nullable().optional() }).strict();
+export const CorrectionDto = z.object({ kind: z.enum(['START', 'END', 'BOTH', 'BREAK']), date: isoDate, start: hm.nullable().optional(), end: hm.nullable().optional(), reason: z.string().trim().min(3, 'Gerekçe en az 3 karakter').max(300), recordId: uuid.nullable().optional(), breakId: uuid.nullable().optional() }).strict();
 const NoteDto = z.object({ note: z.string().trim().max(300).nullable().optional() }).strict();
 const qty = z.union([z.string(), z.number()]).transform((v) => String(v).trim().replace(',', '.')).refine((v) => /^\d{1,12}(\.\d{1,3})?$/.test(v), 'Miktar 0 veya daha büyük, en çok 3 ondalık olmalı');
 const ReceiveDto = z
@@ -72,7 +73,8 @@ export class MobileStaffController {
       const tasks = await this.work.myTasks(tx, ctx, e);
       const deliveries = await this.ship.staffDeliveries(tx, ctx, e);
       const resp = await this.work.responsibilitiesOf(tx, e);
-      const leave = t.shifts.some((x) => (x.kind === 'ANNUAL_LEAVE' || x.kind === 'OTHER_LEAVE') && x.workDate === t.today);
+      const leave = t.shifts.some((x) => core.isLeaveKind(x.kind) && x.workDate === t.today);
+      const brk = await this.mobile.breakState(tx, open);
       return {
         enabled: true,
         linked: true,
@@ -88,6 +90,7 @@ export class MobileStaffController {
         geo: ts?.geoClockEnabled && ts.geoLat != null ? { enabled: true, checkOnEnd: ts.geoCheckOnEnd, branchName: t.branches.find((b) => b.id === target)?.name ?? null } : { enabled: false },
         chooseBranch: pick.ambiguous ? t.branches : null,
         open: open ? { id: open.id, start: fromTs(open.actualStart), branchName: t.branches.find((b) => b.id === open.branchId)?.name ?? null } : null,
+        breaks: brk,
         tasks: tasks.enabled ? { progress: tasks.progress, items: tasks.tasks } : null,
         deliveries: deliveries.allowed ? deliveries.deliveries.length : null,
         hasResponsibilities: resp.responsibilities.length > 0 || resp.custody.length > 0,
@@ -121,7 +124,7 @@ export class MobileStaffController {
         }),
       }));
       const next = live.find((r) => r.kind === 'WORK' && fromTs(r.startsAt)! > this.mobile.localNow());
-      const leaves = live.filter((r) => r.kind === 'ANNUAL_LEAVE' || r.kind === 'OTHER_LEAVE').map((r) => ({ date: fmtDate(r.workDate), kindLabel: core.SHIFT_KIND_LABEL[r.kind as core.ShiftKind] }));
+      const leaves = live.filter((r) => core.isLeaveKind(r.kind)).map((r) => ({ date: fmtDate(r.workDate), kindLabel: core.SHIFT_KIND_LABEL[r.kind as core.ShiftKind] }));
       return { weeks, next: next ? { date: fmtDate(next.workDate), start: fromTs(next.startsAt)?.slice(11, 16), end: fromTs(next.endsAt)?.slice(11, 16), branchName: branches.get(next.branchId) ?? '—' } : null, leaves };
     });
   }
@@ -151,7 +154,7 @@ export class MobileStaffController {
   @HttpCode(200)
   challenge(@Auth() ctx: AuthContext, @Body() body: unknown) {
     this.personal(ctx);
-    const { action } = z.object({ action: z.enum(['START', 'END', 'RECEIVE']) }).strict().parse(body);
+    const { action } = z.object({ action: z.enum(['START', 'END', 'RECEIVE', 'BREAK']) }).strict().parse(body);
     return this.db.tx(ctx, (tx) => this.mobile.challenge(tx, ctx, action));
   }
 
@@ -176,7 +179,35 @@ export class MobileStaffController {
   end(@Auth() ctx: AuthContext, @Body() body: unknown) {
     this.personal(ctx);
     const d = ClockDto.parse(body);
-    return this.db.tx(ctx, (tx) => this.mobile.end(tx, ctx, { key: d.key, sample: d.sample ? core.parseSample(d.sample) : null, proof: d.proof }));
+    return this.db.tx(ctx, (tx) => this.mobile.end(tx, ctx, { key: d.key, sample: d.sample ? core.parseSample(d.sample) : null, proof: d.proof, closeBreak: d.closeBreak }));
+  }
+
+  // ------------------------------------------------------------ mola (09.33): konum istenmez, kayıtlı telefon imzası istenir
+
+  @Post('mola/basla')
+  @HttpCode(200)
+  breakStart(@Auth() ctx: AuthContext, @Body() body: unknown) {
+    this.personal(ctx);
+    const d = BreakDto.parse(body);
+    return this.db.tx(ctx, (tx) => this.mobile.breakStart(tx, ctx, d));
+  }
+
+  @Post('mola/bitir')
+  @HttpCode(200)
+  breakEnd(@Auth() ctx: AuthContext, @Body() body: unknown) {
+    this.personal(ctx);
+    const d = BreakDto.parse(body);
+    return this.db.tx(ctx, (tx) => this.mobile.breakEnd(tx, ctx, d));
+  }
+
+  /** Açık mesaideki mola durumu (panel bunu da döner; sayaç yenilemesi için hafif uç) */
+  @Get('mola')
+  breakState(@Auth() ctx: AuthContext) {
+    return this.db.tx(ctx, async (tx) => {
+      const { e } = await this.mobile.requireMobile(tx, ctx);
+      const open = await this.mobile.openRecord(tx, e.id);
+      return { open: !!open, breaks: await this.mobile.breakState(tx, open) };
+    });
   }
 
   /** Kendi mesai kayıtlarım (son 14 gün) ve düzeltme taleplerim */
@@ -188,8 +219,8 @@ export class MobileStaffController {
       const recs = await tx.workRecord.findMany({ where: { employeeId: e.id, workDate: { gte: dateOf(core.addDaysIso(today, -14)) } }, orderBy: [{ workDate: 'desc' }, { actualStart: 'desc' }] });
       const cs = await tx.workCorrection.findMany({ where: { employeeId: e.id }, orderBy: { requestedAt: 'desc' }, take: 20 });
       return {
-        records: recs.map((r) => ({ id: r.id, date: fmtDate(r.workDate), status: r.status, statusLabel: core.WORK_STATUS_LABEL[r.status as core.WorkStatus], start: fromTs(r.actualStart), end: fromTs(r.actualEnd), reviewLabel: r.reviewFlag ? REVIEW_FLAG_LABEL[r.reviewFlag] : null })),
-        corrections: cs.map((c) => ({ id: c.id, kindLabel: CORRECTION_KIND_LABEL[c.kind], claimedStart: fromTs(c.claimedStart), claimedEnd: fromTs(c.claimedEnd), reason: c.reason, status: c.status, statusLabel: CORRECTION_STATUS_LABEL[c.status], requestedAt: c.requestedAt.toISOString() })),
+        records: recs.map((r) => ({ id: r.id, date: fmtDate(r.workDate), status: r.status, statusLabel: core.WORK_STATUS_LABEL[r.status as core.WorkStatus], start: fromTs(r.actualStart), end: fromTs(r.actualEnd), breakMinutes: r.breakMinutes ?? 0, reviewLabel: r.reviewFlag ? REVIEW_FLAG_LABEL[r.reviewFlag] : null })),
+        corrections: cs.map((c) => ({ id: c.id, kind: c.kind, kindLabel: CORRECTION_KIND_LABEL[c.kind], claimedStart: fromTs(c.claimedStart), claimedEnd: fromTs(c.claimedEnd), reason: c.reason, status: c.status, statusLabel: CORRECTION_STATUS_LABEL[c.status], requestedAt: c.requestedAt.toISOString() })),
       };
     });
   }

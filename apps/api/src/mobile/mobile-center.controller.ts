@@ -24,6 +24,8 @@ const SettingsDto = z
     geoMaxAgeSec: z.number().int().min(core.GEO_LIMITS.maxAgeSec[0]).max(core.GEO_LIMITS.maxAgeSec[1]),
     geoCheckOnEnd: z.boolean(),
     tasksEnabled: z.boolean(),
+    /** 09.33: aynı anda molada olabilecek kişi (aşılırsa ekip merkezinde uyarı; boş = uyarı yok) */
+    maxConcurrentBreaks: z.number().int().min(1, 'En az 1 kişi').max(50, 'En çok 50 kişi').nullable().optional(),
   })
   .strict();
 const DecisionDto = z.object({ approve: z.boolean(), note: z.string().trim().max(300).nullable().optional() }).strict();
@@ -85,7 +87,7 @@ export class MobileCenterController {
       return {
         branches: branches.map((b) => {
           const s = settings.find((x) => x.branchId === b.id);
-          return { id: b.id, name: b.name, staffMobileEnabled: !!s?.staffMobileEnabled, geoClockEnabled: !!s?.geoClockEnabled, geoLat: s?.geoLat != null ? Number(s.geoLat) : null, geoLng: s?.geoLng != null ? Number(s.geoLng) : null, geoRadiusM: s?.geoRadiusM ?? core.GEO_DEFAULTS.radiusM, geoMaxAccuracyM: s?.geoMaxAccuracyM ?? core.GEO_DEFAULTS.maxAccuracyM, geoMaxAgeSec: s?.geoMaxAgeSec ?? core.GEO_DEFAULTS.maxAgeSec, geoCheckOnEnd: s?.geoCheckOnEnd ?? true, tasksEnabled: !!s?.tasksEnabled };
+          return { id: b.id, name: b.name, staffMobileEnabled: !!s?.staffMobileEnabled, geoClockEnabled: !!s?.geoClockEnabled, geoLat: s?.geoLat != null ? Number(s.geoLat) : null, geoLng: s?.geoLng != null ? Number(s.geoLng) : null, geoRadiusM: s?.geoRadiusM ?? core.GEO_DEFAULTS.radiusM, geoMaxAccuracyM: s?.geoMaxAccuracyM ?? core.GEO_DEFAULTS.maxAccuracyM, geoMaxAgeSec: s?.geoMaxAgeSec ?? core.GEO_DEFAULTS.maxAgeSec, geoCheckOnEnd: s?.geoCheckOnEnd ?? true, tasksEnabled: !!s?.tasksEnabled, maxConcurrentBreaks: s?.maxConcurrentBreaks ?? null };
         }),
         people: visible
           .map((e) => {

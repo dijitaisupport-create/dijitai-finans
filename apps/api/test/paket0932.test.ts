@@ -235,7 +235,8 @@ describe('09.32 izin talebi', () => {
     expect((await a.agent.post(`/api/sube/ekip-merkezi/izin-talepleri/${req.id}/karar`).send({ approve: true })).status).toBe(403);
     const list = ok(await m.agent.get('/api/sube/ekip-merkezi/izin-talepleri')).items;
     expect(list.find((x: { id: string }) => x.id === req.id)).toMatchObject({ canDecide: true, status: 'PENDING' });
-    ok(await m.agent.post(`/api/sube/ekip-merkezi/izin-talepleri/${req.id}/karar`).send({ approve: true }));
+    // 09.33: çalışma vardiyası olan güne izin, açık "vardiyaları izinle değiştir" seçimiyle onaylanır
+    ok(await m.agent.post(`/api/sube/ekip-merkezi/izin-talepleri/${req.id}/karar`).send({ approve: true, resolve: 'REPLACE_SHIFTS' }));
     const rows = await t.db.workShift.findMany({ where: { employeeId: a.emp, workDate: new Date(`${tomorrow}T00:00:00Z`) } });
     expect(rows.map((r) => r.kind)).toEqual(['ANNUAL_LEAVE']);
     expect((await m.agent.post(`/api/sube/ekip-merkezi/izin-talepleri/${req.id}/karar`).send({ approve: false })).body.code).toBe('ALREADY_DECIDED');

@@ -26,10 +26,11 @@ describe('09.32 kişinin anlık durumu (planlanan ≠ gerçekleşen)', () => {
     expect(p).toMatchObject({ status: 'LATE', late: true, lateMinutes: 25 });
     expect(presence({ now: `${day}T16:30:00`, graceMinutes: 10, shifts: shift, record: null }).status).toBe('ABSENT');
   });
-  it('geç giriş yapan mesaide ve geç kalan olarak işaretlenir; plana göre molada', () => {
+  it('geç giriş yapan mesaide ve geç kalan; planlanan mola saati gelse de gerçek mola yoksa mesaide (09.33)', () => {
     const r = { status: 'STARTED', actualStart: `${day}T08:20:00`, actualEnd: null };
     expect(presence({ now: `${day}T10:00:00`, graceMinutes: 10, shifts: shift, record: r })).toMatchObject({ status: 'WORKING', late: true, lateMinutes: 20 });
-    expect(presence({ now: `${day}T12:10:00`, graceMinutes: 10, shifts: shift, record: r }).status).toBe('ON_BREAK');
+    expect(presence({ now: `${day}T12:10:00`, graceMinutes: 10, shifts: shift, record: r }).status).toBe('WORKING');
+    expect(presence({ now: `${day}T12:10:00`, graceMinutes: 10, shifts: shift, record: { ...r, breakOpenSince: `${day}T12:00:00` } }).status).toBe('ON_BREAK');
     expect(presence({ now: `${day}T15:00:00`, graceMinutes: 10, shifts: shift, record: { ...r, actualEnd: `${day}T14:00:00`, status: 'WORKED' } }).status).toBe('DONE');
   });
   it('izin, rapor ve haftalık izin ayrı; plansız giriş ayrı', () => {
@@ -110,7 +111,7 @@ describe('09.32 akıllı uyarılar', () => {
     });
     const kinds = a.map((x) => x.kind).sort();
     expect(kinds).toEqual(['CRITICAL_HOLDER_AWAY', 'CRITICAL_UNOWNED', 'DELIVERY_OPEN', 'FORGOT_CLOCK_OUT', 'NO_CLOSER', 'NO_SHOW', 'TASK_ON_LEAVE', 'TOMORROW_NOT_READY']);
-    expect(a[0].severity).toBe('high');
+    expect(a[0].severity).toBe('critical');
   });
   it('aynı durum tekrar üretilmez: anahtar tekil', () => {
     const people = [{ id: 'a', name: 'Ali', status: 'LATE' as const, plannedEnd: '2026-12-18T22:00:00', recordOpen: false }];

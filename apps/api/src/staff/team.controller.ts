@@ -1,4 +1,5 @@
-import { Body, Controller, Delete, ForbiddenException, Get, HttpCode, Inject, NotFoundException, Param, Post, Put, Query } from '@nestjs/common';
+import { Body, Controller, Delete, ForbiddenException, Get, HttpCode, Inject, NotFoundException, Param, Post, Put, Query, StreamableFile, UploadedFile, UseInterceptors } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
 import { z } from 'zod';
 import * as core from '@dijitai-finans/core';
 import { Prisma } from '../generated/prisma/client';
@@ -16,8 +17,12 @@ import { MobileService } from '../mobile/mobile.service';
 const hm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Saat SS:DD biçiminde olmalı');
 const group = z.enum(['MORNING', 'MID', 'EVENING', 'NIGHT', 'CUSTOM']);
 const respKind = z.enum(['GOODS_RECEIPT', 'STOCK_COUNT', 'WASTE', 'CASH', 'CLEANING', 'GENERAL', 'OPENING', 'CLOSING', 'BAR', 'STORAGE', 'FLOOR', 'SHIFT_LEAD']);
-const LeaveDto = z.object({ kind: z.enum(['ANNUAL_LEAVE', 'OTHER_LEAVE', 'SICK_LEAVE']), from: isoDate, to: isoDate, note: z.string().trim().max(300).nullable().optional() }).strict();
-const DecideDto = z.object({ approve: z.boolean(), note: z.string().trim().max(300).nullable().optional() }).strict();
+const LeaveDto = z.object({ kind: z.enum(['ANNUAL_LEAVE', 'WEEKLY_OFF', 'EXCUSE_LEAVE', 'UNPAID_LEAVE', 'SICK_LEAVE', 'OTHER_LEAVE']), from: isoDate, to: isoDate, startTime: hm.nullable().optional(), endTime: hm.nullable().optional(), note: z.string().trim().max(300).nullable().optional() }).strict();
+const DecideDto = z.object({ approve: z.boolean(), note: z.string().trim().max(300).nullable().optional(), resolve: z.enum(['REPLACE_SHIFTS']).nullable().optional() }).strict();
+const LEAVE_FILE_MAX = 2 * 1024 * 1024;
+const fileOut = (f: { content: Uint8Array; mimeType: string; fileName: string }) => new StreamableFile(Buffer.from(f.content), { type: f.mimeType, disposition: `inline; filename*=UTF-8''${encodeURIComponent(f.fileName)}`, length: f.content.length });
+/** İç alanlar (talep eden kullanıcı kimliği) dışarı verilmez */
+const publicLeave = <T extends { ownRequest: string; employeeUserId: string | null }>({ ownRequest: _o, employeeUserId: _u, ...r }: T) => r;
 const AssignRespDto = z
   .object({
     employeeId: uuid,
@@ -82,7 +87,7 @@ export class TeamBranchController {
     const f = z.object({ tarih: isoDate.optional() }).parse(q);
     return this.db.tx(ctx, async (tx) => {
       const b = await this.mgr(tx, ctx);
-      return this.team.person(tx, b.branchId, id, f.tarih ?? b.today);
+      return this.team.person(tx, b.branchId, id, f.tarih ?? b.today, nowLocalOf(b.local));
     });
   }
 
@@ -152,9 +157,17 @@ export class TeamBranchController {
   leaves(@Auth() ctx: AuthContext) {
     return this.db.tx(ctx, async (tx) => {
       const b = await this.mgr(tx, ctx);
-      const rows = await this.team.leaveList(tx, { branchId: b.branchId });
-      const me = await tx.employee.findFirst({ where: { userId: ctx.userId }, select: { id: true } });
-      return { items: rows.map(({ ownRequest, ...r }) => ({ ...r, canDecide: r.status === 'PENDING' && ownRequest !== ctx.userId && r.employeeId !== me?.id })) };
+      const rows = await this.team.leaveList(tx, { branchId: b.branchId }, false);
+      const managers = new Set((await tx.user.findMany({ where: { id: { in: rows.map((r) => r.employeeUserId).filter(Boolean) as string[] }, permissions: { has: 'branch_manager' } }, select: { id: true } })).map((u) => u.id));
+      return {
+        kinds: core.LEAVE_REQUEST_KINDS.map((k) => ({ kind: k, label: core.LEAVE_REQUEST_KIND_LABEL[k], hourly: core.HOURLY_LEAVE_KINDS.includes(k) })),
+        items: rows.map((r) => {
+          const open = core.LEAVE_OPEN_STATUSES.includes(r.status as core.LeaveStatus);
+          const centerDecides = r.byManager || (!!r.employeeUserId && managers.has(r.employeeUserId));
+          const self = r.ownRequest === ctx.userId || r.employeeUserId === ctx.userId;
+          return { ...publicLeave(r), canDecide: open && !self && !centerDecides, centerDecides: open && centerDecides, canWithdraw: open && r.ownRequest === ctx.userId };
+        }),
+      };
     });
   }
 
@@ -167,7 +180,7 @@ export class TeamBranchController {
       const b = await this.mgr(tx, ctx);
       const e = await tx.employee.findUnique({ where: { id: d.employeeId } });
       if (!e || !e.active || e.branchId !== b.branchId) throw new NotFoundException({ message: 'Personel bulunamadı', code: 'NOT_FOUND' });
-      return this.team.requestLeave(tx, ctx, e, d);
+      return this.team.requestLeave(tx, ctx, e, d, { byManager: true, today: b.today });
     });
   }
 
@@ -179,6 +192,28 @@ export class TeamBranchController {
     return this.db.tx(ctx, async (tx) => {
       const b = await this.mgr(tx, ctx);
       return this.team.decideLeave(tx, ctx, id, b.branchId, d);
+    });
+  }
+
+  @Post('izin-talepleri/:id/incele')
+  @HttpCode(200)
+  review(@Auth() ctx: AuthContext, @Param('id') id: string) {
+    uuid.parse(id);
+    return this.db.tx(ctx, async (tx) => {
+      const b = await this.mgr(tx, ctx);
+      return this.team.reviewLeave(tx, ctx, id, b.branchId);
+    });
+  }
+
+  /** Onay öncesi çakışma ön izlemesi: izin günlerindeki çalışma vardiyaları (silinmez; seçimle izne çevrilir) */
+  @Get('izin-talepleri/:id/cakisma')
+  conflicts(@Auth() ctx: AuthContext, @Param('id') id: string) {
+    uuid.parse(id);
+    return this.db.tx(ctx, async (tx) => {
+      const b = await this.mgr(tx, ctx);
+      const c = await this.team.leaveConflicts(tx, id);
+      if (!c || c.request.branchId !== b.branchId) throw new NotFoundException({ message: 'İzin talebi bulunamadı', code: 'NOT_FOUND' });
+      return { records: c.records, shifts: c.shifts.map(({ branchId: _b, ...s }) => ({ ...s, otherBranch: _b !== b.branchId })) };
     });
   }
 
@@ -206,7 +241,10 @@ export class TeamBranchController {
   }
 }
 
-/** Personelin kendi izin talebi (yalnız kendisi için; karar yöneticide veya merkezde) */
+/**
+ * Personel mobil izin merkezi (09.33): yalnız kişinin kendi talepleri. Karar yöneticide veya merkezde; personel kendi
+ * talebini onaylayamaz (karar uçları bu denetleyicide yoktur). Belge yalnız kendisi ve yetkili merkez tarafından açılır.
+ */
 @Controller('benim/izin')
 @Roles('BRANCH_STAFF')
 export class TeamStaffController {
@@ -214,22 +252,74 @@ export class TeamStaffController {
     private readonly db: PrismaService,
     private readonly team: TeamService,
     private readonly mobile: MobileService,
+    @Inject(CONFIG) private readonly config: AppConfig,
   ) {}
+
+  private personal(ctx: AuthContext) {
+    if (ctx.via === 'CARD') throw new ForbiddenException({ message: 'İzin talebi kendi telefonunuzdan veya hesabınızdan yapılır', code: 'PERSONAL_DEVICE_ONLY' });
+  }
 
   @Get()
   mine(@Auth() ctx: AuthContext) {
     return this.db.tx(ctx, async (tx) => {
       const e = await this.mobile.requireMe(tx, ctx);
-      const rows = await tx.leaveRequest.findMany({ where: { employeeId: e.id }, orderBy: { dateFrom: 'desc' }, take: 20 });
-      return { items: rows.map((r) => ({ id: r.id, kindLabel: core.SHIFT_KIND_LABEL[r.kind as core.ShiftKind], from: r.dateFrom.toISOString().slice(0, 10), to: r.dateTo.toISOString().slice(0, 10), status: r.status, statusLabel: { PENDING: 'Bekliyor', APPROVED: 'Onaylandı', REJECTED: 'Reddedildi', CANCELLED: 'İptal edildi' }[r.status] ?? r.status })) };
+      const rows = await tx.leaveRequest.findMany({ where: { employeeId: e.id }, orderBy: [{ dateFrom: 'desc' }, { createdAt: 'desc' }], take: 30 });
+      const files = new Map((rows.length ? await tx.leaveAttachment.findMany({ where: { leaveRequestId: { in: rows.map((r) => r.id) } }, select: { leaveRequestId: true, fileName: true, size: true } }) : []).map((f) => [f.leaveRequestId, f]));
+      return {
+        kinds: core.LEAVE_REQUEST_KINDS.map((k) => ({ kind: k, label: core.LEAVE_REQUEST_KIND_LABEL[k], hourly: core.HOURLY_LEAVE_KINDS.includes(k), document: k === 'SICK_LEAVE' })),
+        items: rows.map((r) => {
+          const open = core.LEAVE_OPEN_STATUSES.includes(r.status as core.LeaveStatus);
+          const f = files.get(r.id);
+          return { id: r.id, kind: r.kind, kindLabel: core.LEAVE_REQUEST_KIND_LABEL[r.kind as core.LeaveRequestKind] ?? r.kind, from: r.dateFrom.toISOString().slice(0, 10), to: r.dateTo.toISOString().slice(0, 10), hours: r.startTime ? `${r.startTime}–${r.endTime}` : null, note: r.note, status: r.status, statusLabel: core.LEAVE_STATUS_LABEL[r.status as core.LeaveStatus] ?? r.status, decisionNote: r.decisionNote, decidedAt: r.decidedAt?.toISOString() ?? null, canWithdraw: open, canAttach: open && !f, attachment: f ? { fileName: f.fileName, size: f.size } : null, byManager: r.requestedById !== ctx.userId };
+        }),
+      };
     });
   }
 
   @Post()
   @HttpCode(201)
   request(@Auth() ctx: AuthContext, @Body() body: unknown) {
+    this.personal(ctx);
     const d = LeaveDto.parse(body);
-    return this.db.tx(ctx, async (tx) => this.team.requestLeave(tx, ctx, await this.mobile.requireMe(tx, ctx), d));
+    const today = core.todayInTz(this.config.APP_TIMEZONE);
+    return this.db.tx(ctx, async (tx) => this.team.requestLeave(tx, ctx, await this.mobile.requireMe(tx, ctx), d, { today }));
+  }
+
+  @Post(':id/geri-cek')
+  @HttpCode(200)
+  withdraw(@Auth() ctx: AuthContext, @Param('id') id: string) {
+    uuid.parse(id);
+    this.personal(ctx);
+    return this.db.tx(ctx, async (tx) => {
+      const e = await this.mobile.requireMe(tx, ctx);
+      return this.team.withdrawLeave(tx, ctx, id, e.id);
+    });
+  }
+
+  @Post(':id/belge')
+  @HttpCode(201)
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: LEAVE_FILE_MAX } }))
+  attach(@Auth() ctx: AuthContext, @Param('id') id: string, @UploadedFile() file: Express.Multer.File | undefined) {
+    uuid.parse(id);
+    this.personal(ctx);
+    if (!file) throw new DomainError('Belge seçin', 'FILE_REQUIRED');
+    return this.db.tx(ctx, async (tx) => {
+      const e = await this.mobile.requireMe(tx, ctx);
+      return this.team.attachLeave(tx, ctx, id, e.id, { buffer: file.buffer, originalname: file.originalname, size: file.size });
+    });
+  }
+
+  @Get(':id/belge')
+  async file(@Auth() ctx: AuthContext, @Param('id') id: string) {
+    uuid.parse(id);
+    const f = await this.db.tx(ctx, async (tx) => {
+      const e = await this.mobile.requireMe(tx, ctx);
+      const r = await tx.leaveRequest.findUnique({ where: { id }, select: { employeeId: true } });
+      if (!r || r.employeeId !== e.id) return null;
+      return this.team.leaveFile(tx, id);
+    });
+    if (!f) throw new NotFoundException({ message: 'Belge bulunamadı', code: 'NOT_FOUND' });
+    return fileOut(f);
   }
 }
 
@@ -342,12 +432,17 @@ export class TeamCenterController {
   @CenterStaff()
   @Get('izin-talepleri')
   leaves(@Auth() ctx: AuthContext, @Query() q: Record<string, string>) {
-    const f = z.object({ durum: z.enum(['PENDING', 'APPROVED', 'REJECTED', 'CANCELLED']).optional() }).parse(q);
+    const f = z.object({ durum: z.enum(['PENDING', 'IN_REVIEW', 'APPROVED', 'REJECTED', 'CANCELLED']).optional() }).parse(q);
     return this.db.tx(ctx, async (tx) => {
-      const allowed = new Set((await this.branches(tx, ctx, this.now().today)).map((b) => b.id));
-      const rows = (await this.team.leaveList(tx, { status: f.durum })).filter((r) => allowed.has(r.branchId ?? ''));
+      const allowed = (await this.branches(tx, ctx, this.now().today)).map((b) => b.id);
       const can = ctx.role === 'CENTER_ADMIN' || hasPermission(ctx, 'payroll');
-      return { items: rows.map(({ ownRequest, ...r }) => ({ ...r, canDecide: can && r.status === 'PENDING' && ownRequest !== ctx.userId })) };
+      const rows = await this.team.leaveList(tx, { status: f.durum, branchIds: allowed }, can);
+      return {
+        items: rows.map((r) => {
+          const open = core.LEAVE_OPEN_STATUSES.includes(r.status as core.LeaveStatus);
+          return { ...publicLeave(r), canDecide: can && open && r.ownRequest !== ctx.userId && r.employeeUserId !== ctx.userId };
+        }),
+      };
     });
   }
 
@@ -364,6 +459,49 @@ export class TeamCenterController {
       if (!r || !allowed.has(r.branchId)) throw new NotFoundException({ message: 'İzin talebi bulunamadı', code: 'NOT_FOUND' });
       return this.team.decideLeave(tx, ctx, id, null, d);
     });
+  }
+
+  private async leaveInScope(tx: Tx, ctx: AuthContext, id: string) {
+    const r = await tx.leaveRequest.findUnique({ where: { id }, select: { branchId: true } });
+    const allowed = new Set((await this.branches(tx, ctx, this.now().today)).map((b) => b.id));
+    if (!r || !allowed.has(r.branchId)) throw new NotFoundException({ message: 'İzin talebi bulunamadı', code: 'NOT_FOUND' });
+  }
+
+  @CenterStaff()
+  @Post('izin-talepleri/:id/incele')
+  @HttpCode(200)
+  review(@Auth() ctx: AuthContext, @Param('id') id: string) {
+    uuid.parse(id);
+    this.canDecide(ctx);
+    return this.db.tx(ctx, async (tx) => {
+      await this.leaveInScope(tx, ctx, id);
+      return this.team.reviewLeave(tx, ctx, id, null);
+    });
+  }
+
+  @CenterStaff()
+  @Get('izin-talepleri/:id/cakisma')
+  conflicts(@Auth() ctx: AuthContext, @Param('id') id: string) {
+    uuid.parse(id);
+    return this.db.tx(ctx, async (tx) => {
+      await this.leaveInScope(tx, ctx, id);
+      const c = (await this.team.leaveConflicts(tx, id))!;
+      return { records: c.records, shifts: c.shifts };
+    });
+  }
+
+  /** İzin belgesi yalnız merkez yöneticisi veya bordro izni olan kullanıcıya açılır */
+  @CenterStaff()
+  @Get('izin-talepleri/:id/belge')
+  async leaveFile(@Auth() ctx: AuthContext, @Param('id') id: string) {
+    uuid.parse(id);
+    this.canDecide(ctx);
+    const f = await this.db.tx(ctx, async (tx) => {
+      await this.leaveInScope(tx, ctx, id);
+      return this.team.leaveFile(tx, id);
+    });
+    if (!f) throw new NotFoundException({ message: 'Belge bulunamadı', code: 'NOT_FOUND' });
+    return fileOut(f);
   }
 
   @CenterStaff()

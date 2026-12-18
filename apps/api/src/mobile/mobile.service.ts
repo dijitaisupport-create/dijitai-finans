@@ -22,7 +22,7 @@ import { fromTs, toTs } from '../staff/staff.service';
 
 export type ClockAction = 'START' | 'END';
 type Nonce = { tenantId: string; userId: string; deviceId: string; action: ProofAction; issued: number; until: number };
-export type ProofAction = ClockAction | 'RECEIVE';
+export type ProofAction = ClockAction | 'RECEIVE' | 'BREAK';
 /** Paket 09.30: telefon saati ile sunucu saati arasındaki en çok fark (ölçüm sınamadan sonra alınmış olmalı) */
 const SAMPLE_SKEW_MS = 10_000;
 export type ClockFailCode = 'OUTSIDE' | 'LOW_ACCURACY' | 'STALE' | 'INVALID' | 'NO_DEVICE' | 'DEVICE_PROOF' | 'OFF' | 'NO_BRANCH' | 'NOT_OPEN';
@@ -30,7 +30,7 @@ export type ClockFailCode = 'OUTSIDE' | 'LOW_ACCURACY' | 'STALE' | 'INVALID' | '
 const CODE_TTL_HOURS = 24;
 export const PD_STATUS_LABEL: Record<string, string> = { CODE_ISSUED: 'Kayıt kodu verildi', PENDING: 'Onay bekliyor', ACTIVE: 'Kayıtlı', REJECTED: 'Reddedildi', REVOKED: 'İptal edildi', REPLACED: 'Yeni telefonla değişti', EXPIRED: 'Süresi doldu' };
 export const PD_REASON_LABEL: Record<string, string> = { LOST: 'Kayıp/çalıntı', REPLACED: 'Telefon değişti', LEFT: 'Personel ayrıldı', MANUAL: 'Elle iptal', REJECTED: 'Reddedildi', BROWSER_RESET: 'Tarayıcı verisi silindi' };
-export const CORRECTION_KIND_LABEL: Record<string, string> = { START: 'Başlangıç', END: 'Bitiş', BOTH: 'Başlangıç ve bitiş' };
+export const CORRECTION_KIND_LABEL: Record<string, string> = { START: 'Başlangıç', END: 'Bitiş', BOTH: 'Başlangıç ve bitiş', BREAK: 'Mola' };
 export const CORRECTION_STATUS_LABEL: Record<string, string> = { PENDING: 'Karar bekliyor', APPROVED: 'Onaylandı', REJECTED: 'Reddedildi', CANCELLED: 'Geri çekildi' };
 export const REVIEW_FLAG_LABEL: Record<string, string> = { UNPLANNED: 'Planda yok', OTHER_BRANCH: 'Başka şubede', ON_LEAVE: 'İzinli günde', OFF_SCHEDULE: 'Vardiya saati dışında' };
 
@@ -283,7 +283,7 @@ export class MobileService {
     const shift = cand[0] ?? null;
     const branchId = shift?.branchId ?? wanted ?? homeBranchId;
     if (!branchId || !t.branches.some((b) => b.id === branchId)) return { branchId: null, shift: null, flag: null as string | null, ambiguous: false };
-    const leave = t.shifts.some((s) => (s.kind === 'ANNUAL_LEAVE' || s.kind === 'OTHER_LEAVE' || s.kind === 'WEEKLY_OFF') && s.workDate === t.today);
+    const leave = t.shifts.some((s) => (s.kind === 'ANNUAL_LEAVE' || s.kind === 'OTHER_LEAVE' || s.kind === 'WEEKLY_OFF' || s.kind === 'SICK_LEAVE') && s.workDate === t.today);
     const ambiguous = !wanted && new Set(work.filter(window).map((s) => s.branchId)).size > 1;
     let flag: string | null = null;
     if (!shift) flag = leave ? 'ON_LEAVE' : work.some((s) => s.workDate === t.today) ? 'OFF_SCHEDULE' : 'UNPLANNED';
@@ -387,7 +387,7 @@ export class MobileService {
   }
 
   /** Mesaiyi bitir: açık mesai kapanır. Görevlerin bitmesi koşul değildir. Varsayılan olarak aynı konum kontrolü. */
-  async end(tx: Tx, ctx: AuthContext, d: { key: string; sample: core.GeoSample | null; proof?: { nonce: string; signature: string } }) {
+  async end(tx: Tx, ctx: AuthContext, d: { key: string; sample: core.GeoSample | null; proof?: { nonce: string; signature: string }; closeBreak?: boolean }) {
     const { e } = await this.requireMobile(tx, ctx);
     this.throttle(`pds:${ctx.userId}`, 20);
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`wr:${e.id}`}))`;
@@ -399,6 +399,9 @@ export class MobileService {
       throw new DomainError(code === 'NOT_OPEN' ? 'Açık mesainiz yok' : (core.GEO_MESSAGE[code as keyof typeof core.GEO_MESSAGE] ?? 'Mesai bitirilemedi'), code, status);
     };
     if (!open) return fail('NOT_OPEN', e.branchId, 409);
+    // 09.33: açık mola varken mesai bitirilmek istenirse kullanıcı uyarılır; onaylarsa mola mesai bitişinde kapanır
+    const activeBreak = await tx.workBreak.findFirst({ where: { employeeId: e.id, endedAt: null } });
+    if (activeBreak && !d.closeBreak) throw new DomainError('Açık molanız var. Molayı bitirip mesaiyi kapatmak için onaylayın.', 'ACTIVE_BREAK', 409, { breakStartedAt: fromTs(activeBreak.startedAt) });
     const dev = await tx.personalDevice.findFirst({ where: { userId: ctx.userId, status: 'ACTIVE' } });
     if (!dev) return fail('NO_DEVICE', open.branchId, 409);
     const issued = this.proofOk(dev, ctx, 'END', d.proof);
@@ -415,11 +418,104 @@ export class MobileService {
     let local = this.localNow();
     if (Date.parse(`${local}Z`) - Date.parse(`${startIso}Z`) > 20 * 3600_000) throw new DomainError('Mesai 20 saatten uzun görünüyor. Bitiş saati için "Yardım iste" ile düzeltme talebi gönderin.', 'TOO_LONG', 409);
     if (local <= startIso) local = new Date(Date.parse(`${startIso}Z`) + 1000).toISOString().slice(0, 19);
+    if (activeBreak) {
+      // Mola bitişi mesai bitişinden sonra olamaz: mola önce, mesai bir saniye sonra kapanır
+      const closedAt = await this.closeBreak(tx, ctx, activeBreak, 'SHIFT_END', null, local);
+      if (local <= closedAt) local = new Date(Date.parse(`${closedAt}Z`) + 1000).toISOString().slice(0, 19);
+    }
     await tx.workRecord.update({ where: { id: open.id }, data: { status: 'WORKED', actualEnd: toTs(local), endKey: d.key } });
     await tx.personalDevice.update({ where: { id: dev.id }, data: { lastUsedAt: new Date() } });
     await this.event(tx, ctx, e.id, open.branchId, 'END', 'OK', open.id);
     await tx.auditLog.create({ data: { tenantId: ctx.tenantId, userId: ctx.userId, action: 'work_record.mobile_end', entity: 'work_record', entityId: open.id, data: { branchId: open.branchId } } });
     return { ok: true, repeat: false, recordId: open.id, start: startIso, end: local };
+  }
+
+  // ------------------------------------------------------------ Paket 09.33: gerçek mola
+
+  /** Mesai kaydının molaları (yerel saat dizgisi) */
+  async recordBreaks(tx: Tx, workRecordId: string) {
+    const rows = await tx.workBreak.findMany({ where: { workRecordId }, orderBy: { startedAt: 'asc' } });
+    return rows.map((b) => ({ id: b.id, startedAt: fromTs(b.startedAt)!, endedAt: fromTs(b.endedAt), source: b.source }));
+  }
+
+  /** Açık mesaideki mola özeti: planlanan mola bağlı vardiyadan (yoksa bugünün çalışma vardiyalarından) gelir. */
+  async breakState(tx: Tx, rec: { id: string; shiftId: string | null; employeeId: string; workDate: Date } | null) {
+    if (!rec) return null;
+    const breaks = await this.recordBreaks(tx, rec.id);
+    const shifts = rec.shiftId
+      ? await tx.workShift.findMany({ where: { id: rec.shiftId }, select: { kind: true, breakMinutes: true } })
+      : await tx.workShift.findMany({ where: { employeeId: rec.employeeId, workDate: rec.workDate, kind: 'WORK' }, select: { kind: true, breakMinutes: true } });
+    const planned = core.plannedBreakMinutes(shifts.map((s) => ({ kind: s.kind, breakMinutes: s.breakMinutes ?? 0 })));
+    return { ...core.breakSummary(breaks, this.localNow(), planned), breaks: breaks.map((b) => ({ startedAt: b.startedAt, endedAt: b.endedAt })) };
+  }
+
+  /** Kapanmış molaların toplamı puantajdaki gerçek mola süresidir (planlanan mola hiçbir zaman yazılmaz). */
+  async syncBreakMinutes(tx: Tx, workRecordId: string) {
+    const breaks = await this.recordBreaks(tx, workRecordId);
+    const minutes = breaks.filter((b) => b.endedAt).reduce((a, b) => a + core.spanMinutes(b.startedAt, b.endedAt!), 0);
+    await tx.workRecord.update({ where: { id: workRecordId }, data: { breakMinutes: minutes } });
+    return minutes;
+  }
+
+  /**
+   * Molaya çık. Koşullar: açık mesai, kayıtlı telefon imzası (konum istenmez), açık mola yok. Tek dokunuş tek kayıt:
+   * danışma kilidi + istek anahtarı + kişide tek açık mola dizini.
+   */
+  async breakStart(tx: Tx, ctx: AuthContext, d: { key: string; proof?: { nonce: string; signature: string } }) {
+    const { e } = await this.requireMobile(tx, ctx);
+    this.throttle(`pdb:${ctx.userId}`, 30);
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`wr:${e.id}`}))`;
+    const again = await tx.workBreak.findFirst({ where: { startKey: d.key } });
+    if (again) {
+      if (again.employeeId !== e.id) throw new DomainError('İstek anahtarı geçersiz', 'KEY_INVALID', 409);
+      return { ok: true, repeat: true, breakId: again.id, startedAt: fromTs(again.startedAt) };
+    }
+    const open = await this.openRecord(tx, e.id);
+    if (!open) throw new DomainError('Molaya çıkmak için önce mesaiye başlayın', 'NO_OPEN_RECORD', 409);
+    const active = await tx.workBreak.findFirst({ where: { employeeId: e.id, endedAt: null } });
+    if (active) throw new DomainError('Açık molanız var. Önce molayı bitirin.', 'BREAK_OPEN', 409, { startedAt: fromTs(active.startedAt) });
+    await this.deviceProof(tx, ctx, 'BREAK', d.proof);
+    let local = this.localNow();
+    const recStart = fromTs(open.actualStart)!;
+    if (local <= recStart) local = new Date(Date.parse(`${recStart}Z`) + 1000).toISOString().slice(0, 19);
+    // Aynı saniyede biten önceki molanın arkasından başlar (molalar üst üste binmez)
+    const last = await tx.workBreak.findFirst({ where: { employeeId: e.id, endedAt: { not: null } }, orderBy: { endedAt: 'desc' }, select: { endedAt: true } });
+    const lastEnd = fromTs(last?.endedAt ?? null);
+    if (lastEnd && local < lastEnd) local = lastEnd;
+    try {
+      const b = await tx.workBreak.create({ data: { tenantId: ctx.tenantId, workRecordId: open.id, employeeId: e.id, branchId: open.branchId, startedAt: toTs(local)!, source: 'MOBILE', startKey: d.key, createdById: ctx.userId } });
+      await tx.auditLog.create({ data: { tenantId: ctx.tenantId, userId: ctx.userId, action: 'work_break.start', entity: 'work_break', entityId: b.id, data: { workRecordId: open.id, startedAt: local } } });
+      return { ok: true, repeat: false, breakId: b.id, startedAt: local };
+    } catch (err) {
+      if (err instanceof Error && /wb_one_open|wb_no_overlap|23P01|Unique constraint/.test(err.message)) throw new DomainError('Açık molanız var. Önce molayı bitirin.', 'BREAK_OPEN', 409);
+      throw err;
+    }
+  }
+
+  /** Molayı bitir: açık mola kapanır, mesaideki gerçek mola toplamı güncellenir. */
+  async breakEnd(tx: Tx, ctx: AuthContext, d: { key: string; proof?: { nonce: string; signature: string } }) {
+    const { e } = await this.requireMobile(tx, ctx);
+    this.throttle(`pdb:${ctx.userId}`, 30);
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`wr:${e.id}`}))`;
+    const again = await tx.workBreak.findFirst({ where: { endKey: d.key } });
+    if (again && again.employeeId === e.id) return { ok: true, repeat: true, breakId: again.id, startedAt: fromTs(again.startedAt), endedAt: fromTs(again.endedAt) };
+    const active = await tx.workBreak.findFirst({ where: { employeeId: e.id, endedAt: null } });
+    if (!active) throw new DomainError('Açık molanız yok', 'NO_OPEN_BREAK', 409);
+    await this.deviceProof(tx, ctx, 'BREAK', d.proof);
+    const end = await this.closeBreak(tx, ctx, active, 'MOBILE', d.key);
+    return { ok: true, repeat: false, breakId: active.id, startedAt: fromTs(active.startedAt), endedAt: end };
+  }
+
+  private async closeBreak(tx: Tx, ctx: AuthContext, b: { id: string; startedAt: Date; workRecordId: string }, source: 'MOBILE' | 'SHIFT_END', endKey: string | null, at?: string) {
+    const startIso = fromTs(b.startedAt)!;
+    let local = at ?? this.localNow();
+    if (local <= startIso) local = new Date(Date.parse(`${startIso}Z`) + 1000).toISOString().slice(0, 19);
+    // 12 saati aşan unutulmuş mola kendiliğinden kapatılmaz: düzeltme talebiyle gerçek saat girilir
+    if (Date.parse(`${local}Z`) - Date.parse(`${startIso}Z`) > 12 * 3600_000) throw new DomainError('Mola 12 saatten uzun görünüyor. "Yardım iste" ile mola düzeltme talebi gönderin.', 'BREAK_TOO_LONG', 409);
+    await tx.workBreak.update({ where: { id: b.id }, data: { endedAt: toTs(local)!, endKey, endedById: ctx.userId, ...(source === 'SHIFT_END' ? { source: 'SHIFT_END' } : {}) } });
+    const total = await this.syncBreakMinutes(tx, b.workRecordId);
+    await tx.auditLog.create({ data: { tenantId: ctx.tenantId, userId: ctx.userId, action: source === 'SHIFT_END' ? 'work_break.end_with_shift' : 'work_break.end', entity: 'work_break', entityId: b.id, data: { startedAt: startIso, endedAt: local, recordBreakMinutes: total } } });
+    return local;
   }
 
   // ------------------------------------------------------------ düzeltme talepleri (09.25)
@@ -428,12 +524,13 @@ export class MobileService {
    * Talep oluştur (personel kendisi için; yönetici telefonu olmayan ekip üyesi için). Talep mesaiyi doğrudan açmaz,
    * kapatmaz; başka bir yetkili karar verir. Talep anı, beyan edilen saat, önceki ve yeni değer ayrı saklanır.
    */
-  async requestCorrection(tx: Tx, ctx: AuthContext, e: { id: string; branchId: string | null; fullName: string }, d: { kind: 'START' | 'END' | 'BOTH'; date: string; start?: string | null; end?: string | null; reason: string; recordId?: string | null }, onBehalf = false) {
+  async requestCorrection(tx: Tx, ctx: AuthContext, e: { id: string; branchId: string | null; fullName: string }, d: { kind: 'START' | 'END' | 'BOTH' | 'BREAK'; date: string; start?: string | null; end?: string | null; reason: string; recordId?: string | null; breakId?: string | null }, onBehalf = false) {
     const today = core.todayInTz(this.tz());
     if (d.date > today) throw new DomainError('Gelecek gün için düzeltme istenmez', 'FUTURE_DATE');
     if (d.date < core.addDaysIso(today, -31)) throw new DomainError('31 günden eski kayıt için merkeze başvurun', 'TOO_OLD');
     let rec = d.recordId ? await tx.workRecord.findUnique({ where: { id: d.recordId } }) : null;
     if (d.recordId && (!rec || rec.employeeId !== e.id)) throw new NotFoundException({ message: 'Çalışma kaydı bulunamadı', code: 'NOT_FOUND' });
+    if (d.kind === 'BREAK') return this.requestBreakCorrection(tx, ctx, e, d, rec, onBehalf);
     if (!rec && d.kind === 'END') rec = await this.openRecord(tx, e.id);
     if (d.kind === 'END' && !rec) throw new DomainError('Bitiş düzeltmesi için açık veya seçili bir mesai olmalı', 'NO_RECORD');
     const at = (hm: string | null | undefined, base: string) => (hm ? `${base}T${hm}:00` : null);
@@ -456,6 +553,34 @@ export class MobileService {
     // Bildirim: şube yöneticileri (yönetici adına açılan talepte yalnız merkez)
     if (!onBehalf) await this.notifyManagers(tx, ctx.tenantId, branchId, `correction:${row.id}`, `${e.fullName}: mesai düzeltme talebi`, 'Şube yönetimi › Mesai talepleri bölümünden karar verin.', '/sube?b=mesai-talepleri', ctx.userId);
     await this.notifyCenter(tx, ctx.tenantId, e, `correction:${row.id}`, `${e.fullName}: mesai düzeltme talebi`, 'Personel › Mobil personel › Mesai talepleri.', '/personel/mobil?g=talepler');
+    return { id: row.id, status: 'PENDING', statusLabel: CORRECTION_STATUS_LABEL.PENDING };
+  }
+
+  /**
+   * 09.33 unutulan/yanlış mola: mesai kaydına bağlı mola düzeltme talebi. Mevcut düzeltme akışını kullanır (karar başka
+   * yetkilide; önceki mola saatleri talepte saklı). breakId verilirse o mola düzeltilir, yoksa yeni mola eklenir.
+   */
+  private async requestBreakCorrection(tx: Tx, ctx: AuthContext, e: { id: string; branchId: string | null; fullName: string }, d: { date: string; start?: string | null; end?: string | null; reason: string; breakId?: string | null }, rec: Awaited<ReturnType<MobileService['openRecord']>>, onBehalf: boolean) {
+    let brk = d.breakId ? await tx.workBreak.findUnique({ where: { id: d.breakId } }) : null;
+    if (d.breakId && (!brk || brk.employeeId !== e.id)) throw new NotFoundException({ message: 'Mola kaydı bulunamadı', code: 'NOT_FOUND' });
+    if (!rec && brk) rec = await tx.workRecord.findUnique({ where: { id: brk.workRecordId } });
+    if (!rec) rec = await this.openRecord(tx, e.id);
+    if (!rec) throw new DomainError('Mola düzeltmesi için mesai kaydını seçin', 'NO_RECORD');
+    if (brk && brk.workRecordId !== rec.id) throw new DomainError('Mola bu mesai kaydına ait değil', 'BREAK_RECORD');
+    if (!d.start || !d.end) throw new DomainError('Mola başlangıç ve bitiş saatini girin', 'BREAK_TIMES_REQUIRED');
+    const recStart = fromTs(rec.actualStart)!;
+    // Mola tarihi: mesai başlangıç günü; saat mesai başlangıcından önceyse gece yarısından sonraki gündür
+    const base = `${recStart.slice(11, 16)}` > d.start ? core.addDaysIso(recStart.slice(0, 10), 1) : recStart.slice(0, 10);
+    const claim = core.normalizeBreakClaim(base, d.start, d.end);
+    const bad = core.breakWithinRecord(claim, { start: recStart, end: fromTs(rec.actualEnd) }, this.localNow());
+    if (bad) throw new DomainError(bad, 'BREAK_INVALID');
+    if (await tx.workCorrection.findFirst({ where: { employeeId: e.id, status: 'PENDING', kind: 'BREAK', workRecordId: rec.id }, select: { id: true } })) throw new DomainError('Bu mesai için karar bekleyen bir mola talebi var', 'CORRECTION_PENDING', 409);
+    const row = await tx.workCorrection.create({
+      data: { tenantId: ctx.tenantId, employeeId: e.id, branchId: rec.branchId, workRecordId: rec.id, breakId: brk?.id ?? null, kind: 'BREAK', claimedStart: toTs(claim.start), claimedEnd: toTs(claim.end), prevStart: brk?.startedAt ?? null, prevEnd: brk?.endedAt ?? null, reason: d.reason.trim(), requestedById: ctx.userId },
+    });
+    await tx.auditLog.create({ data: { tenantId: ctx.tenantId, userId: ctx.userId, action: onBehalf ? 'work_correction.request_for' : 'work_correction.request', entity: 'work_correction', entityId: row.id, data: { employeeId: e.id, kind: 'BREAK', breakId: brk?.id ?? null } } });
+    if (!onBehalf) await this.notifyManagers(tx, ctx.tenantId, rec.branchId, `correction:${row.id}`, `${e.fullName}: mola düzeltme talebi`, 'Şube yönetimi › Mesai talepleri bölümünden karar verin.', '/sube?b=mesai-talepleri', ctx.userId);
+    await this.notifyCenter(tx, ctx.tenantId, e, `correction:${row.id}`, `${e.fullName}: mola düzeltme talebi`, 'Personel › Mobil personel › Mesai talepleri.', '/personel/mobil?g=talepler');
     return { id: row.id, status: 'PENDING', statusLabel: CORRECTION_STATUS_LABEL.PENDING };
   }
 
@@ -504,6 +629,7 @@ export class MobileService {
     }
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`wr:${c.employeeId}`}))`;
     let recordId = c.workRecordId;
+    if (c.kind === 'BREAK') return this.applyBreakCorrection(tx, ctx, c, note, now);
     try {
       if (recordId) {
         const r = await tx.workRecord.findUniqueOrThrow({ where: { id: recordId } });
@@ -523,6 +649,32 @@ export class MobileService {
     await tx.workCorrection.update({ where: { id }, data: { status: 'APPROVED', decidedById: ctx.userId, decidedAt: now, decisionNote: note, resultRecordId: recordId } });
     await tx.auditLog.create({ data: { tenantId: ctx.tenantId, userId: ctx.userId, action: 'work_correction.approve', entity: 'work_correction', entityId: id, data: { recordId, prevStart: fromTs(c.prevStart), prevEnd: fromTs(c.prevEnd), newStart: fromTs(c.claimedStart), newEnd: fromTs(c.claimedEnd) } } });
     return { ok: true, status: 'APPROVED', recordId };
+  }
+
+  /** Onaylanan mola düzeltmesi: mola eklenir veya düzeltilir (kaynak CORRECTION), mesaideki mola toplamı güncellenir. */
+  private async applyBreakCorrection(tx: Tx, ctx: AuthContext, c: Awaited<ReturnType<Tx['workCorrection']['findFirstOrThrow']>>, note: string | null, now: Date) {
+    const rec = await tx.workRecord.findUniqueOrThrow({ where: { id: c.workRecordId! } });
+    if (rec.centerCheckedAt && ctx.role === 'BRANCH_STAFF') throw new DomainError('Merkez bu kaydı kontrol etti; karar merkezindir', 'RECORD_CHECKED', 409);
+    const claim = { start: fromTs(c.claimedStart)!, end: fromTs(c.claimedEnd)! };
+    const bad = core.breakWithinRecord(claim, { start: fromTs(rec.actualStart)!, end: fromTs(rec.actualEnd) }, this.localNow());
+    if (bad) throw new DomainError(`Talep artık uygulanamıyor: ${bad}`, 'BREAK_INVALID', 409);
+    let breakId = c.breakId;
+    try {
+      if (breakId) {
+        await tx.workBreak.update({ where: { id: breakId }, data: { startedAt: c.claimedStart!, endedAt: c.claimedEnd!, source: 'CORRECTION', endedById: ctx.userId } });
+      } else {
+        const b = await tx.workBreak.create({ data: { tenantId: ctx.tenantId, workRecordId: rec.id, employeeId: c.employeeId, branchId: rec.branchId, startedAt: c.claimedStart!, endedAt: c.claimedEnd!, source: 'CORRECTION', createdById: ctx.userId, endedById: ctx.userId } });
+        breakId = b.id;
+      }
+    } catch (err) {
+      if (err instanceof Error && /wb_no_overlap|23P01|exclusion/.test(err.message)) throw new DomainError('Talep edilen mola saatleri başka bir molayla çakışıyor', 'BREAK_OVERLAP', 409);
+      throw err;
+    }
+    const total = await this.syncBreakMinutes(tx, rec.id);
+    await tx.workRecord.update({ where: { id: rec.id }, data: { managerConfirmedById: ctx.userId, managerConfirmedAt: now, centerCheckedById: null, centerCheckedAt: null } });
+    await tx.workCorrection.update({ where: { id: c.id }, data: { status: 'APPROVED', decidedById: ctx.userId, decidedAt: now, decisionNote: note, resultRecordId: rec.id, breakId } });
+    await tx.auditLog.create({ data: { tenantId: ctx.tenantId, userId: ctx.userId, action: 'work_correction.approve', entity: 'work_correction', entityId: c.id, data: { recordId: rec.id, breakId, kind: 'BREAK', prevStart: fromTs(c.prevStart), prevEnd: fromTs(c.prevEnd), newStart: fromTs(c.claimedStart), newEnd: fromTs(c.claimedEnd), recordBreakMinutes: total } } });
+    return { ok: true, status: 'APPROVED', recordId: rec.id, breakId };
   }
 
   // ------------------------------------------------------------ bildirimler (mevcut bildirim merkezi)

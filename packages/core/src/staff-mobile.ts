@@ -156,7 +156,7 @@ export const DAY_STATE_LABEL: Record<DayState, string> = { WORKING: 'Çalışıy
 /** Takvimde bir günün durumu: açık mesai varsa Çalışıyor, izin satırı İzinli, hafta tatili, vardiya varsa Planlandı. */
 export function dayState(shifts: { kind: string }[], working: boolean): DayState {
   if (working) return 'WORKING';
-  if (shifts.some((s) => s.kind === 'ANNUAL_LEAVE' || s.kind === 'OTHER_LEAVE')) return 'LEAVE';
+  if (shifts.some((s) => s.kind === 'ANNUAL_LEAVE' || s.kind === 'OTHER_LEAVE' || s.kind === 'SICK_LEAVE')) return 'LEAVE';
   if (shifts.some((s) => s.kind === 'WORK')) return 'PLANNED';
   if (shifts.some((s) => s.kind === 'WEEKLY_OFF')) return 'OFF';
   return 'UNPLANNED';

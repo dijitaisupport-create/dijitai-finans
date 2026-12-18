@@ -15,6 +15,7 @@ const brk = z.number().int().min(0, 'Mola 0 veya daha büyük olmalı').max(240,
 const note = z.string().trim().max(200).nullable().optional();
 const kind = z.enum(['WORK', 'WEEKLY_OFF', 'ANNUAL_LEAVE', 'OTHER_LEAVE', 'SICK_LEAVE']);
 const week = z.object({ hafta: isoDate.optional() });
+const groupKind = z.enum(['MORNING', 'MID', 'EVENING', 'NIGHT', 'CUSTOM']);
 
 const AssignDto = z
   .object({
@@ -32,10 +33,12 @@ const AssignDto = z
     addSegment: z.boolean().optional(),
     replaceLeave: z.boolean().optional(),
     breakStart: hm.nullable().optional(),
+    groupKind: groupKind.nullable().optional(),
   })
   .strict()
   .refine((d) => !!d.templateId || (d.kind && d.kind !== 'WORK') || (d.start && d.end), { message: 'Şablon seçin ya da başlangıç ve bitiş saatini girin', path: ['templateId'] });
-const ChangeDto = z.object({ start: hm.optional(), end: hm.optional(), breakMinutes: brk.optional(), breakStart: hm.nullable().optional(), jobRoleId: uuid.nullable().optional(), note }).strict();
+const ChangeDto = z.object({ start: hm.optional(), end: hm.optional(), breakMinutes: brk.optional(), breakStart: hm.nullable().optional(), jobRoleId: uuid.nullable().optional(), note, groupKind: groupKind.nullable().optional() }).strict();
+const SwapDto = z.object({ a: uuid, b: uuid }).strict();
 const WeekDto = z.object({ weekStart: isoDate }).strict();
 export const NeedDto = z
   .object({
@@ -187,6 +190,17 @@ export class StaffBranchController {
     return this.db.tx(ctx, async (tx) => {
       const b = await this.mgr(tx, ctx);
       return this.staff.changeShift(tx, b.branchId, id, d);
+    });
+  }
+
+  /** 09.33: iki personelin vardiyasını değiştir */
+  @HttpCode(200)
+  @Post('program/degistir')
+  swap(@Auth() ctx: AuthContext, @Body() body: unknown) {
+    const d = SwapDto.parse(body);
+    return this.db.tx(ctx, async (tx) => {
+      const b = await this.mgr(tx, ctx);
+      return this.staff.swapShifts(tx, ctx, b.branchId, d.a, d.b);
     });
   }
 

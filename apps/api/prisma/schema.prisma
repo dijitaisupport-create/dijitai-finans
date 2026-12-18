@@ -432,6 +432,8 @@ model WorkShift {
   /// Paket 09.32: vardiyaya özel departman (boşsa personelin departmanı)
   departmentId String?   @db.Uuid
   templateId   String?   @db.Uuid
+  /// Paket 09.33: elle seçilen vardiya grubu (boşsa şablon veya başlangıç saati)
+  groupKind    String?
   note         String?
   createdById  String?   @db.Uuid
   createdAt    DateTime  @default(now())
@@ -1369,6 +1371,8 @@ model BranchSetting {
   tasksEnabled          Boolean  @default(false)
   /// Paket 09.32: geç kalma toleransı (dakika)
   lateGraceMinutes      Int      @default(10)
+  /// Paket 09.33: aynı anda molada olabilecek kişi (uyarı eşiği)
+  maxConcurrentBreaks   Int?
   updatedById           String?  @db.Uuid
   updatedAt             DateTime @default(now())
 
@@ -2251,6 +2255,8 @@ model WorkCorrection {
   decidedAt      DateTime?
   decisionNote   String?
   resultRecordId String?   @db.Uuid
+  /// Paket 09.33: mola düzeltmesi (kind BREAK). Boşsa unutulan yeni mola
+  breakId        String?   @db.Uuid
 
   @@unique([tenantId, id], map: "wc_tenant_id")
   @@index([tenantId, branchId, status], map: "wc_branch_idx")
@@ -2539,6 +2545,14 @@ model LeaveRequest {
   decidedAt     DateTime?
   decisionNote  String?
   createdAt     DateTime  @default(now())
+  /// Paket 09.33: saatlik izin (tek gün)
+  startTime     String?
+  endTime       String?
+  reviewedById  String?   @db.Uuid
+  reviewedAt    DateTime?
+  withdrawnAt   DateTime?
+  /// REPLACED_SHIFTS, NO_CONFLICT, HOURLY
+  resolution    String?
 
   @@unique([tenantId, id], map: "lr_tenant_id")
   @@index([tenantId, branchId, status], map: "lr_branch_idx")
@@ -2581,4 +2595,42 @@ model StaffingReport {
   @@unique([tenantId, id], map: "srp_tenant_id")
   @@index([tenantId, branchId, status], map: "srp_branch_idx")
   @@map("staffing_report")
+}
+
+/// Paket 09.33: gerçek mola (mesai kaydına bağlı). Planlanan mola work_shift'te ayrı kalır.
+model WorkBreak {
+  id           String    @id @default(uuid()) @db.Uuid
+  tenantId     String    @db.Uuid
+  workRecordId String    @db.Uuid
+  employeeId   String    @db.Uuid
+  branchId     String    @db.Uuid
+  startedAt    DateTime  @db.Timestamp(0)
+  endedAt      DateTime? @db.Timestamp(0)
+  /// MOBILE, CORRECTION, MANAGER, SHIFT_END
+  source       String    @default("MOBILE")
+  startKey     String?
+  endKey       String?
+  createdById  String?   @db.Uuid
+  endedById    String?   @db.Uuid
+  createdAt    DateTime  @default(now())
+
+  @@unique([tenantId, id], map: "wb_tenant_id")
+  @@index([tenantId, workRecordId], map: "wb_record_idx")
+  @@map("work_break")
+}
+
+/// Paket 09.33: izin belgesi (finans belgelerinden ayrı; içerik yalnız yetkiliye)
+model LeaveAttachment {
+  id             String   @id @default(uuid()) @db.Uuid
+  tenantId       String   @db.Uuid
+  leaveRequestId String   @db.Uuid
+  fileName       String
+  mimeType       String
+  size           Int
+  sha256         String
+  content        Bytes
+  createdById    String   @db.Uuid
+  createdAt      DateTime @default(now())
+
+  @@map("leave_attachment")
 }

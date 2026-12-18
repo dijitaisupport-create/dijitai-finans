@@ -24,3 +24,4 @@ export * from './staff-mobile';
 export * from './shipment';
 export * from './pass-card';
 export * from './team-center';
+export * from './breaks';

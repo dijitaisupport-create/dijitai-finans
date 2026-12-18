@@ -1,4 +1,5 @@
 import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { createHash } from 'node:crypto';
 import * as core from '@dijitai-finans/core';
 import { Prisma } from '../generated/prisma/client';
 import { Tx } from '../common/prisma.service';
@@ -31,6 +32,11 @@ export interface ShiftRowView {
   jobRole: string | null;
   templateId: string | null;
   note: string | null;
+  /** 09.33: geçerli vardiya grubu, elle seçildiyse true; öneri başlangıç saatinden */
+  group: core.ShiftGroupKind | null;
+  groupLabel: string | null;
+  groupManual: boolean;
+  groupSuggested: core.ShiftGroupKind | null;
   /** Bu satırı düzenleyebilir mi (yalnız kendi şubesinin programındaki satırlar) */
   editable: boolean;
 }
@@ -53,6 +59,8 @@ export interface AssignInput {
   replaceLeave?: boolean;
   /** Mola başlangıcı "SS:DD" (isteğe bağlı; personel ihtiyacı hesabında mola saatleri çalışmıyor sayılır) */
   breakStart?: string | null;
+  /** 09.33: vardiya grubu elle seçimi (boşsa şablon grubu, o da yoksa başlangıç saatinden öneri) */
+  groupKind?: core.ShiftGroupKind | null;
 }
 
 /** Mola başlangıcını vardiya içine yerleştirir (gece yarısını geçen vardiyada ertesi gün olabilir); geçersizse hata */
@@ -64,6 +72,14 @@ export function breakStartTs(startsAt: string | null, endsAt: string | null, bre
   const end = new Date(toTs(t).getTime() + breakMinutes * 60_000).toISOString().slice(0, 19);
   if (end > endsAt) throw new DomainError('Mola vardiya saatleri içinde olmalı', 'BREAK_START_INVALID');
   return t;
+}
+
+/** 09.33: vardiya grubu: elle seçim → şablon grubu → başlangıç saatinden öneri (yalnız çalışma vardiyası) */
+export function shiftGroupOf(r: { kind: string; groupKind?: string | null; startsAt: Date | null }, tplGroup?: string | null) {
+  if (r.kind !== 'WORK') return { group: null, groupLabel: null, groupManual: false, groupSuggested: null };
+  const suggested = core.groupFromStart(fromTs(r.startsAt)?.slice(11, 16) ?? null) as core.ShiftGroupKind;
+  const group = ((r.groupKind as core.ShiftGroupKind | null) ?? (tplGroup as core.ShiftGroupKind | null) ?? suggested) as core.ShiftGroupKind;
+  return { group, groupLabel: core.SHIFT_GROUP_LABEL[group], groupManual: !!r.groupKind, groupSuggested: suggested };
 }
 
 /**
@@ -182,6 +198,8 @@ export class StaffService {
     const emps = await tx.employee.findMany({ where: { id: { in: [...new Set(rows.map((r) => r.employeeId))] } }, select: { id: true, fullName: true, branchId: true } });
     const brs = await tx.branch.findMany({ where: { id: { in: [...new Set(rows.map((r) => r.branchId))] } }, select: { id: true, name: true } });
     const roles = await tx.jobRole.findMany({ where: { id: { in: rows.map((r) => r.jobRoleId).filter(Boolean) as string[] } }, select: { id: true, name: true } });
+    const tplIds = [...new Set(rows.map((r) => r.templateId).filter(Boolean))] as string[];
+    const tplGroup = new Map((tplIds.length ? await tx.shiftTemplate.findMany({ where: { id: { in: tplIds } }, select: { id: true, groupKind: true } }) : []).map((t) => [t.id, t.groupKind]));
     return rows.map((r) => {
       const e = emps.find((x) => x.id === r.employeeId);
       const s = fromTs(r.startsAt);
@@ -206,6 +224,7 @@ export class StaffService {
         jobRole: roles.find((x) => x.id === r.jobRoleId)?.name ?? null,
         templateId: r.templateId,
         note: r.note,
+        ...shiftGroupOf(r, r.templateId ? tplGroup.get(r.templateId) : null),
         editable: editableWeekIds.has(r.weekId),
       };
     });
@@ -308,7 +327,8 @@ export class StaffService {
         if (replace.length) await tx.workShift.deleteMany({ where: { id: { in: replace.map((x) => x.id!) }, weekId: w.id } });
         try {
           const bs = base.kind === 'WORK' ? breakStartTs(base.startsAt, base.endsAt, base.breakMinutes, d.breakStart) : null;
-          const r = await tx.workShift.create({ data: { tenantId: ctx.tenantId, weekId: w.id, branchId: workBranchId, employeeId: empId, workDate: dateOf(date), kind: base.kind, startsAt: base.startsAt ? toTs(base.startsAt) : null, endsAt: base.endsAt ? toTs(base.endsAt) : null, breakMinutes: base.breakMinutes, breakStart: bs ? toTs(bs) : null, jobRoleId: d.jobRoleId ?? null, templateId: tpl.id, note: d.note?.trim() || null, createdById: ctx.userId } });
+          const r = await tx.workShift.create({ data: { tenantId: ctx.tenantId, weekId: w.id, branchId: workBranchId, employeeId: empId, workDate: dateOf(date), kind: base.kind, startsAt: base.startsAt ? toTs(base.startsAt) : null, endsAt: base.endsAt ? toTs(base.endsAt) : null, breakMinutes: base.breakMinutes, breakStart: bs ? toTs(bs) : null, jobRoleId: d.jobRoleId ?? null, templateId: tpl.id, groupKind: base.kind === 'WORK' ? (d.groupKind ?? null) : null, note: d.note?.trim() || null, createdById: ctx.userId } });
+          if (w.status === 'PUBLISHED') await this.notifyShiftChange(tx, ctx.tenantId, w.id, planBranchId, empId, date);
           created.push(r.id);
           // Bellekteki liste güncellenir (aynı istekte sonraki günlerin çatışma kontrolü için)
           for (const x of replace) existing.splice(existing.indexOf(x), 1);
@@ -324,7 +344,7 @@ export class StaffService {
   }
 
   /** Tek satırı değiştir (saat, mola, görev, not) veya sil. Yalnız bu şubenin programındaki satır. */
-  async changeShift(tx: Tx, planBranchId: string, id: string, d: { start?: string; end?: string; breakMinutes?: number; breakStart?: string | null; jobRoleId?: string | null; note?: string | null } | 'DELETE') {
+  async changeShift(tx: Tx, planBranchId: string, id: string, d: { start?: string; end?: string; breakMinutes?: number; breakStart?: string | null; jobRoleId?: string | null; note?: string | null; groupKind?: core.ShiftGroupKind | null } | 'DELETE') {
     const r = await tx.workShift.findUnique({ where: { id } });
     const w = r ? await tx.scheduleWeek.findUnique({ where: { id: r.weekId } }) : null;
     if (!r || !w || w.branchId !== planBranchId) throw new NotFoundException({ message: 'Vardiya bulunamadı', code: 'NOT_FOUND' });
@@ -334,6 +354,7 @@ export class StaffService {
       if (rec) throw new DomainError('Bu vardiya için gerçekleşen çalışma girilmiş; silinemez. Gerekirse çalışma kaydını düzeltin.', 'SHIFT_HAS_RECORD', 409);
       await tx.workShift.delete({ where: { id } });
       await this.touch(tx, w.id);
+      if (w.status === 'PUBLISHED') await this.notifyShiftChange(tx, r.tenantId, w.id, planBranchId, r.employeeId, fmtDate(r.workDate)!);
       return { ok: true };
     }
     if (d.jobRoleId && !(await tx.jobRole.findFirst({ where: { id: d.jobRoleId, active: true } }))) throw new DomainError('Görevi listeden seçin', 'INVALID_REFERENCE');
@@ -359,9 +380,73 @@ export class StaffService {
         bs = null;
       }
     }
-    await tx.workShift.update({ where: { id }, data: { startsAt: times.startsAt ? toTs(times.startsAt) : null, endsAt: times.endsAt ? toTs(times.endsAt) : null, breakMinutes: brk, breakStart: bs ? toTs(bs) : null, ...(d.jobRoleId !== undefined ? { jobRoleId: d.jobRoleId } : {}), ...(d.note !== undefined ? { note: d.note?.trim() || null } : {}) } });
+    await tx.workShift.update({ where: { id }, data: { startsAt: times.startsAt ? toTs(times.startsAt) : null, endsAt: times.endsAt ? toTs(times.endsAt) : null, breakMinutes: brk, breakStart: bs ? toTs(bs) : null, ...(d.jobRoleId !== undefined ? { jobRoleId: d.jobRoleId } : {}), ...(d.note !== undefined ? { note: d.note?.trim() || null } : {}), ...(d.groupKind !== undefined && r.kind === 'WORK' ? { groupKind: d.groupKind } : {}) } });
     await this.touch(tx, w.id);
+    if (w.status === 'PUBLISHED') await this.notifyShiftChange(tx, r.tenantId, w.id, planBranchId, r.employeeId, date);
+    if (d.groupKind !== undefined) await tx.auditLog.create({ data: { tenantId: r.tenantId, action: 'work_shift.group', entity: 'work_shift', entityId: id, data: { from: r.groupKind, to: d.groupKind } } });
     return { ok: true };
+  }
+
+  /**
+   * 09.33: yayımlanmış programdaki değişiklik ilgili personele bildirilir. Anahtar, kişinin o günkü programının yeni
+   * hâlinden üretilir: aynı değişiklik (yeniden kaydetme, tekrar istek) ikinci bildirim üretmez; farklı değişiklik üretir.
+   */
+  async notifyShiftChange(tx: Tx, tenantId: string, weekId: string, branchId: string, employeeId: string, date: string) {
+    const e = await tx.employee.findUnique({ where: { id: employeeId }, select: { userId: true } });
+    if (!e?.userId) return;
+    const rows = await tx.workShift.findMany({ where: { employeeId, workDate: dateOf(date) }, orderBy: { startsAt: 'asc' }, select: { kind: true, startsAt: true, endsAt: true, branchId: true, breakMinutes: true } });
+    const state = rows.map((r) => `${r.kind}|${fromTs(r.startsAt) ?? ''}|${fromTs(r.endsAt) ?? ''}|${r.branchId}|${r.breakMinutes}`).join(';') || 'EMPTY';
+    const hash = createHash('sha256').update(state).digest('hex').slice(0, 16);
+    const dedupKey = `shiftchg:${weekId}:${employeeId}:${date}:${hash}`;
+    const work = rows.filter((r) => r.kind === 'WORK');
+    const day = `${core.WEEKDAY_LONG[core.isoDow(date) - 1]} ${date.split('-').reverse().join('.')}`;
+    const body = !rows.length ? `${day}: vardiyanız kaldırıldı.` : work.length ? `${day}: ${work.map((r) => `${fromTs(r.startsAt)!.slice(11, 16)}–${fromTs(r.endsAt)!.slice(11, 16)}`).join(', ')}` : `${day}: ${core.SHIFT_KIND_LABEL[rows[0].kind as core.ShiftKind]}`;
+    await tx.notification.upsert({ where: { tenantId_userId_dedupKey: { tenantId, userId: e.userId, dedupKey } }, create: { tenantId, userId: e.userId, kind: 'SCHEDULE', dedupKey, refKey: `schedule:${weekId}`, title: 'Vardiyanız değişti', body, href: '/sube?b=vardiyam' }, update: {} });
+    void branchId;
+  }
+
+  /**
+   * 09.33: iki personelin vardiyasını değiştir (yalnız bu şubenin programında, gerçekleşen kaydı olmayan çalışma
+   * satırları). Çatışma kontrolü her iki kişi için yapılır; ya ikisi de değişir ya hiçbiri.
+   */
+  async swapShifts(tx: Tx, ctx: AuthContext, planBranchId: string, aId: string, bId: string) {
+    if (aId === bId) throw new DomainError('İki farklı vardiya seçin', 'SAME_SHIFT');
+    const rows = await tx.workShift.findMany({ where: { id: { in: [aId, bId] } } });
+    const a = rows.find((r) => r.id === aId);
+    const b = rows.find((r) => r.id === bId);
+    const weeks = await tx.scheduleWeek.findMany({ where: { id: { in: rows.map((r) => r.weekId) } } });
+    if (!a || !b || weeks.some((w) => w.branchId !== planBranchId)) throw new NotFoundException({ message: 'Vardiya bulunamadı', code: 'NOT_FOUND' });
+    if (a.kind !== 'WORK' || b.kind !== 'WORK') throw new DomainError('Yalnız çalışma vardiyaları değiştirilebilir', 'SWAP_KIND');
+    if (a.employeeId === b.employeeId) throw new DomainError('Aynı kişinin iki vardiyası değiştirilemez', 'SWAP_SAME_PERSON');
+    for (const w of weeks) await this.lockWeek(tx, w.id);
+    if (await tx.workRecord.findFirst({ where: { shiftId: { in: [aId, bId] } }, select: { id: true } })) throw new DomainError('Gerçekleşen çalışması girilmiş vardiya değiştirilemez', 'SHIFT_HAS_RECORD', 409);
+    const dA = fmtDate(a.workDate)!;
+    const dB = fmtDate(b.workDate)!;
+    const from = dA < dB ? dA : dB;
+    const to = dA < dB ? dB : dA;
+    const existing = (await this.existingFor(tx, [a.employeeId, b.employeeId], from, to)).filter((x) => x.id !== aId && x.id !== bId);
+    const names = new Map((await tx.employee.findMany({ where: { id: { in: [a.employeeId, b.employeeId] } }, select: { id: true, fullName: true } })).map((e) => [e.id, e.fullName]));
+    const plan = (x: typeof a, emp: string): core.PlannedShift => ({ employeeId: emp, branchId: x.branchId, workDate: fmtDate(x.workDate)!, kind: 'WORK', startsAt: fromTs(x.startsAt), endsAt: fromTs(x.endsAt), breakMinutes: x.breakMinutes });
+    for (const [x, emp] of [[a, b.employeeId], [b, a.employeeId]] as const) {
+      const c = core.conflictsFor(plan(x, emp), existing);
+      if (c.length) throw await this.conflictError(tx, names.get(emp)!, fmtDate(x.workDate)!, c);
+    }
+    // Hariç tutma kısıtı ara durumda çakışmasın diye satırlar silinip aynı alanlarla yeniden yazılır
+    await tx.workShift.deleteMany({ where: { id: { in: [aId, bId] } } });
+    const copy = (x: typeof a, emp: string) => tx.workShift.create({ data: { tenantId: x.tenantId, weekId: x.weekId, branchId: x.branchId, employeeId: emp, workDate: x.workDate, kind: 'WORK', startsAt: x.startsAt, endsAt: x.endsAt, breakMinutes: x.breakMinutes, breakStart: x.breakStart, jobRoleId: x.jobRoleId, templateId: x.templateId, groupKind: x.groupKind, note: x.note, createdById: ctx.userId } });
+    try {
+      const na = await copy(a, b.employeeId);
+      const nb = await copy(b, a.employeeId);
+      for (const w of weeks) await this.touch(tx, w.id);
+      for (const w of weeks.filter((x) => x.status === 'PUBLISHED')) {
+        for (const [emp, d] of [[a.employeeId, dA], [a.employeeId, dB], [b.employeeId, dA], [b.employeeId, dB]] as const) if (rows.some((r) => r.weekId === w.id && fmtDate(r.workDate) === d)) await this.notifyShiftChange(tx, ctx.tenantId, w.id, planBranchId, emp, d);
+      }
+      await tx.auditLog.create({ data: { tenantId: ctx.tenantId, userId: ctx.userId, action: 'work_shift.swap', entity: 'work_shift', entityId: na.id, data: { from: [aId, bId], to: [na.id, nb.id], employees: [a.employeeId, b.employeeId] } } });
+      return { ok: true, ids: [na.id, nb.id] };
+    } catch (e) {
+      if (e instanceof Error && /ws_no_overlap|exclusion|23P01/.test(e.message)) throw new DomainError('Vardiyalar değiştirilemedi: çakışan vardiya var', 'SHIFT_OVERLAP', 409);
+      throw e;
+    }
   }
 
   /**
