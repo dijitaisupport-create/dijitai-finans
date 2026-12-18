@@ -1,5 +1,12 @@
 # Devir notu (HANDOVER)
 
+## Paket 09.23 — YAYINDA (41a8b65, 2026-12-18 ~09:39 TSİ; kullanıcı yazılı isteği 08:59)
+- Önceki canlı ffba06f. Ön kontrol GEÇTİ: yedek finans_finans_prod_20261218T063306Z.dump.age (R2 kopyası doğrulandı), geçici veritabanına geri yükleme birebir aynı, yeni migration geçici kopyada uygulandı, bakiye/karma 6 satır aynı. Kayıtlar: /root/dijitai-finans-preflight/20261218T063305Z/.
+- Migration 48/48, hatalı 0, son 20261226010000_quick_login. Yayın sonrası snapshot karşılaştırması GEÇTİ (bakiye/karma aynı, ana tablolarda sayı aynı, dengesiz 0; yalnız 6 yeni tablo eklendi, hepsi boş).
+- Hızlı giriş açık şube 0 (varsayılan kapalı). app_user önce/sonra aynı. API günlüğünde 15 dk içinde hata 0, 401 0. OCR_ENABLED=off, ocr servisi yok. Holy Cup servisleri ve diğer PostgreSQL kümeleri active, dokunulmadı.
+- Geri dönüş: `sudo /opt/dijitai-finans/current/deploy/scripts/release.sh ffba06fdf6d4d4b84f225f40bf1441690642a967` (şema ekleyici, veritabanına dokunulmaz).
+- Gerçek kart baskısı, fiziksel kamera, gerçek telefon/WebAuthn ve gerçek personel denemesi yapılmadı; mevcut hesapla canlı oturum açma denemesi de yapılmadı (canlıya kayıt yazılmadı).
+
 ## Paket 07 (dal `claude/paket-07-planlama`, 5fbb530 üstüne) — YAYIN YOK (ayrı onay gerekir)
 - Kapsam ve kararlar: PROGRESS.md, DECISIONS.md "Paket 07", FINANCIAL_RULES §4z. Yayın bekleyen 2 ekleyici migration (DEPLOYMENT §9.7).
 - Yeni izin `partners` (yalnız merkez yöneticisi varsayılan). Patron yalnız `/api/ozet/plan` toplamlarını görür.
