@@ -6,9 +6,9 @@ import { date } from '@/lib/format';
 import { Alert, Button, Card, EmptyState, ErrorState, Field, Loading, Segmented, StatusBadge, type Tone } from '@/components/ui';
 import { StaffPage } from '../mobile';
 
-interface Rec { id: string; date: string; status: string; statusLabel: string; start: string | null; end: string | null; reviewLabel: string | null }
+interface Rec { id: string; date: string; status: string; statusLabel: string; start: string | null; end: string | null; breakMinutes?: number; reviewLabel: string | null }
 interface Corr { id: string; kindLabel: string; claimedStart: string | null; claimedEnd: string | null; reason: string; status: 'PENDING' | 'APPROVED' | 'REJECTED'; statusLabel: string; requestedAt: string }
-type Kind = 'START' | 'END' | 'BOTH';
+type Kind = 'START' | 'END' | 'BOTH' | 'BREAK';
 const hm = (x: string | null) => (x ? x.slice(11, 16) : '—');
 const TONE: Record<Corr['status'], Tone> = { PENDING: 'warning', APPROVED: 'good', REJECTED: 'critical' };
 const todayIst = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Istanbul' });
@@ -27,7 +27,7 @@ export default function MyWorkPage() {
       <ErrorState error={r.error} onRetry={r.reload} />
       {r.loading && !r.data ? <Loading /> : null}
       {done ? <Alert tone="good" title="Talebiniz gönderildi">Şube yöneticiniz onaylayınca kayda işlenir. Sonucu bu sayfada görürsünüz.</Alert> : null}
-      <Card title="Yardım iste" subtitle="Konum doğrulanamadı, mesaiyi başlatmayı veya bitirmeyi unuttunuz ya da saat yanlış ise düzeltme isteyin.">
+      <Card title="Yardım iste" subtitle="Konum doğrulanamadı, mesaiyi başlatmayı, bitirmeyi veya molayı bitirmeyi unuttunuz ya da saat yanlış ise düzeltme isteyin.">
         {open && r.data ? (
           <CorrectionForm records={r.data.records} onDone={async () => { setOpen(false); setDone(true); await r.reload(); }} />
         ) : <Button variant="primary" onClick={() => { setOpen(true); setDone(false); }}>Saat düzeltmesi iste</Button>}
@@ -47,7 +47,7 @@ export default function MyWorkPage() {
             {r.data.records.length ? (
               <ul className="dj-task-list">
                 {r.data.records.map((x) => (
-                  <li key={x.id}><span><strong>{date(x.date)}</strong> · {hm(x.start)}–{x.end ? hm(x.end) : 'devam ediyor'}{x.reviewLabel ? <><br /><span className="dj-small muted">{x.reviewLabel}</span></> : null}</span><StatusBadge tone={x.status === 'STARTED' ? 'good' : 'neutral'}>{x.statusLabel}</StatusBadge></li>
+                  <li key={x.id}><span><strong>{date(x.date)}</strong> · {hm(x.start)}–{x.end ? hm(x.end) : 'devam ediyor'}{x.breakMinutes ? ` · mola ${x.breakMinutes} dk` : ''}{x.reviewLabel ? <><br /><span className="dj-small muted">{x.reviewLabel}</span></> : null}</span><StatusBadge tone={x.status === 'STARTED' ? 'good' : 'neutral'}>{x.statusLabel}</StatusBadge></li>
                 ))}
               </ul>
             ) : <EmptyState title="Son 14 günde mesai kaydı yok" reason="Mesaiye başladığınızda kayıt burada görünür." />}
@@ -67,7 +67,9 @@ function CorrectionForm({ records, onDone }: { records: Rec[]; onDone: () => Pro
   const [reason, setReason] = useState('');
   const [err, setErr] = useState<ApiError | null>(null);
   const [busy, setBusy] = useState(false);
-  const recordId = kind === 'END' ? (records.find((x) => x.date === day && !x.end)?.id ?? null) : null;
+  const dayRecords = records.filter((x) => x.date === day);
+  const recordId = kind === 'END' ? (dayRecords.find((x) => !x.end)?.id ?? null) : kind === 'BREAK' ? (dayRecords[0]?.id ?? null) : null;
+  const noRecord = kind === 'BREAK' && !recordId;
   async function submit(e: FormEvent) {
     e.preventDefault();
     if (busy) return;
@@ -85,15 +87,16 @@ function CorrectionForm({ records, onDone }: { records: Rec[]; onDone: () => Pro
   const fieldErr = (f: string) => (err?.details as { field?: string; message: string }[] | undefined)?.find((d) => d.field === f)?.message;
   return (
     <form className="stack" onSubmit={submit}>
-      <Segmented label="Neyi düzeltmek istiyorsunuz?" value={kind} onChange={setKind} options={[{ value: 'START', label: 'Başlangıç' }, { value: 'END', label: 'Bitiş' }, { value: 'BOTH', label: 'İkisi de' }]} />
+      <Segmented label="Neyi düzeltmek istiyorsunuz?" value={kind} onChange={setKind} options={[{ value: 'START', label: 'Başlangıç' }, { value: 'END', label: 'Bitiş' }, { value: 'BOTH', label: 'İkisi de' }, { value: 'BREAK', label: 'Mola' }]} />
       <Field label="Gün" required error={fieldErr('date')}>{(id) => <input id={id} type="date" value={day} max={todayIst()} onChange={(e) => setDay(e.target.value)} required />}</Field>
       <div className="dj-form-row">
-        {kind !== 'END' ? <Field label="Başlangıç saati" required error={fieldErr('start')}>{(id) => <input id={id} type="time" value={start} onChange={(e) => setStart(e.target.value)} required />}</Field> : null}
-        {kind !== 'START' ? <Field label="Bitiş saati" required error={fieldErr('end')}>{(id) => <input id={id} type="time" value={end} onChange={(e) => setEnd(e.target.value)} required />}</Field> : null}
+        {noRecord ? <Alert tone="warning" title="Bu gün için mesai kaydınız yok">Mola düzeltmesi, o günün mesai kaydına eklenir. Önce mesai saatleri için talep gönderin.</Alert> : null}
+        {kind !== 'END' ? <Field label={kind === 'BREAK' ? 'Mola başlangıcı' : 'Başlangıç saati'} required error={fieldErr('start')}>{(id) => <input id={id} type="time" value={start} onChange={(e) => setStart(e.target.value)} required />}</Field> : null}
+        {kind !== 'START' ? <Field label={kind === 'BREAK' ? 'Mola bitişi' : 'Bitiş saati'} required error={fieldErr('end')}>{(id) => <input id={id} type="time" value={end} onChange={(e) => setEnd(e.target.value)} required />}</Field> : null}
       </div>
       <Field label="Gerekçe" required hint="Örnek: Konum açılmadı, 09.00'da şubedeydim." error={fieldErr('reason')}>{(id) => <textarea id={id} value={reason} onChange={(e) => setReason(e.target.value)} rows={2} maxLength={300} required />}</Field>
       {err && !fieldErr('date') && !fieldErr('start') && !fieldErr('end') && !fieldErr('reason') ? <Alert tone="critical" title="Talep gönderilemedi">{err.message}</Alert> : null}
-      <Button variant="primary" type="submit" busy={busy}>Talebi gönder</Button>
+      <Button variant="primary" type="submit" busy={busy} disabled={noRecord}>Talebi gönder</Button>
     </form>
   );
 }

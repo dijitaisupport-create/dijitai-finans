@@ -441,7 +441,7 @@ export class TeamService {
    * bordro izni) için döner; şube yöneticisi yalnız tür, tarih, durum ve "belge var" bilgisini görür.
    */
   async leaveList(tx: Tx, where: { branchId?: string; status?: string; branchIds?: string[] }, canSeeSensitive = false) {
-    const rows = await tx.leaveRequest.findMany({ where: { ...(where.branchId ? { branchId: where.branchId } : {}), ...(where.branchIds ? { branchId: { in: where.branchIds } } : {}), ...(where.status ? { status: where.status } : {}) }, orderBy: [{ status: 'asc' }, { dateFrom: 'asc' }], take: 200 });
+    const rows = await tx.leaveRequest.findMany({ where: { ...(where.branchId ? { branchId: where.branchId } : {}), ...(where.branchIds ? { branchId: { in: where.branchIds } } : {}), ...(where.status === 'OPEN' ? { status: { in: core.LEAVE_OPEN_STATUSES } } : where.status ? { status: where.status } : {}) }, orderBy: [{ status: 'asc' }, { dateFrom: 'asc' }], take: 200 });
     const emps = new Map((await tx.employee.findMany({ where: { id: { in: [...new Set(rows.map((r) => r.employeeId))] } }, select: { id: true, fullName: true, userId: true } })).map((e) => [e.id, e]));
     const files = new Set((rows.length ? await tx.leaveAttachment.findMany({ where: { leaveRequestId: { in: rows.map((r) => r.id) } }, select: { leaveRequestId: true } }) : []).map((f) => f.leaveRequestId));
     const n = await this.names(tx);

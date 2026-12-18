@@ -87,14 +87,14 @@ test('şube yöneticisi ekip merkezini kullanır; merkez şube takibini ve izin 
   const self = await page.request.post(`/api/sube/ekip-merkezi/izin-talepleri/${leaveId}/karar`, { data: { approve: true } });
   expect([403, 409, 422]).toContain(self.status());
   await page.goto('/sube?b=izin');
-  await expect(page.getByRole('heading', { name: /Bekleyen izin talepleri/ })).toBeVisible();
+  await expect(page.getByRole('heading', { name: /bekleyen izin talepleri/i })).toBeVisible();
   await noHorizontalOverflow(page);
   await page.request.post('/api/auth/cikis');
 
   // Merkez onaylar → izin vardiyaya işlenir
   await login(page, `yonetici@${SLUG}.test`);
   await page.goto('/personel/kim-nerede');
-  await expect(page.getByRole('heading', { name: /Bekleyen izin talepleri/ })).toBeVisible();
+  await expect(page.getByRole('heading', { name: /bekleyen izin talepleri/i })).toBeVisible();
   const ok = await page.request.post(`/api/personel/izin-talepleri/${leaveId}/karar`, { data: { approve: true } });
   expect(ok.status(), await ok.text()).toBe(200);
   const twice = await page.request.post(`/api/personel/izin-talepleri/${leaveId}/karar`, { data: { approve: true } });

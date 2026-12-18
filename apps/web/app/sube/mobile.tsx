@@ -36,7 +36,10 @@ export interface MobilePanelData {
   tasks?: { progress: { done: number; total: number; problem: number }; items: TaskItem[] } | null;
   deliveries?: number | null;
   hasResponsibilities?: boolean;
+  /** 09.33 gerçek mola (açık mesai varsa) */
+  breaks?: BreakState | null;
 }
+export interface BreakState { openSince: string | null; currentMinutes: number; totalMinutes: number; closedMinutes: number; count: number; plannedMinutes: number; remainingMinutes: number | null; overMinutes: number }
 type Sample = { lat: number; lng: number; accuracy: number; sampledAt: number };
 type Geo =
   | { kind: 'idle' }
@@ -119,6 +122,7 @@ export function MobileHome({ p, shared }: { p: ReturnType<typeof useMobilePanel>
       {d.tasks ? <TodayTasks tasks={d.tasks} onChanged={p.reload} /> : null}
       <nav className="dj-mlinks" aria-label="Kişisel bölümler">
         <Link href="/sube/takvim">Takvimim</Link>
+        <Link href="/sube/izin">İzinlerim</Link>
         <Link href="/sube/sorumluluklar">Sorumluluklarım</Link>
         {d.deliveries != null ? <Link href="/sube/teslimat">Teslimatlar{d.deliveries ? ` (${d.deliveries})` : ''}</Link> : null}
         <Link href="/sube/mesai">Mesai kayıtlarım</Link>
@@ -195,8 +199,11 @@ function ClockAction({ d, reload }: { d: MobilePanelData; reload: () => Promise<
     return () => { stop = true; };
   }, [action, needsGeo, hasKey, d.device, d.chooseBranch, check]);
 
-  async function act() {
+  const [confirmBreak, setConfirmBreak] = useState(false);
+
+  async function act(closeBreak = false) {
     if (busy) return;
+    setConfirmBreak(false);
     setBusy(true);
     setMsg(null);
     keyRef.current ??= newKey();
@@ -213,6 +220,7 @@ function ClockAction({ d, reload }: { d: MobilePanelData; reload: () => Promise<
       const path = action === 'START' ? '/benim/mesai/basla' : '/benim/mesai/bitir';
       const body: Record<string, unknown> = { key: keyRef.current, sample, proof: { nonce, signature } };
       if (action === 'START') body.branchId = branchId;
+      if (closeBreak) body.closeBreak = true;
       const r = await api<{ start?: string; end?: string; repeat?: boolean }>(path, { method: 'POST', json: body });
       sample = null;
       keyRef.current = null;
@@ -222,6 +230,7 @@ function ClockAction({ d, reload }: { d: MobilePanelData; reload: () => Promise<
     } catch (e) {
       if (e instanceof ApiError) {
         if (e.code === 'DEVICE_PROOF' || e.code === 'NO_DEVICE') { setHasKey(false); setGeo({ kind: 'idle' }); return; }
+        if (e.code === 'ACTIVE_BREAK') { setGeo({ kind: 'idle' }); setConfirmBreak(true); return; }
         if (e.code === 'CHOOSE_BRANCH') { setGeo({ kind: 'choose', branches: ((e.details as { branches?: { id: string; name: string }[] })?.branches) ?? d.chooseBranch ?? [] }); return; }
         if (['OUTSIDE', 'LOW_ACCURACY', 'STALE', 'INVALID'].includes(e.code)) { setGeo({ kind: geoFrom(e.code) } as Geo); return; }
         if (!offline(e)) { setGeo({ kind: 'idle' }); setMsg({ tone: 'critical', text: e.message }); return; }
@@ -267,17 +276,26 @@ function ClockAction({ d, reload }: { d: MobilePanelData; reload: () => Promise<
   const result = msg ? <Alert tone={msg.tone} title={msg.text} /> : null;
   if (d.open) {
     const locating = geo.kind === 'locating';
+    const onBreak = !!d.breaks?.openSince;
     return (
-      <div className="dj-clock" data-state="open">
+      <div className="dj-clock" data-state={onBreak ? 'break' : 'open'}>
         {result}
         <p className="dj-clock-msg" role="status">Başlangıç saati <strong>{hhmm(d.open.start)}</strong>{d.open.branchName ? ` · ${d.open.branchName}` : ''}</p>
+        {d.breaks ? <BreakAction b={d.breaks} now={d.now} reload={reload} onMessage={setMsg} /> : null}
         {geo.kind === 'outside' ? <p className="dj-small" role="alert" style={{ margin: 0 }}>Mesaiyi bitirmek için şubede olmalısınız. Şubeden ayrıldıysanız “Yardım iste” ile saat düzeltmesi isteyin.</p> : null}
         {geo.kind === 'unsure' ? <p className="dj-small" role="alert" style={{ margin: 0 }}>Konum doğrulanamadı.</p> : null}
         {geo.kind === 'denied' ? <p className="dj-small" role="alert" style={{ margin: 0 }}>{DENIED_HELP}</p> : null}
         {geo.kind === 'offline' ? <p className="dj-small" role="alert" style={{ margin: 0 }}>Bağlantı kurulamadı.</p> : null}
-        <Button variant="primary" busy={busy} disabled={locating} onClick={() => void act()} data-testid="mesai-bitir">{locating ? 'Konum kontrol ediliyor' : geo.kind === 'offline' || geo.kind === 'unsure' || geo.kind === 'denied' ? 'Tekrar dene' : 'Mesaiyi bitir'}</Button>
+        <Button variant={onBreak ? undefined : 'primary'} busy={busy} disabled={locating} onClick={() => void act()} data-testid="mesai-bitir">{locating ? 'Konum kontrol ediliyor' : geo.kind === 'offline' || geo.kind === 'unsure' || geo.kind === 'denied' ? 'Tekrar dene' : 'Mesaiyi bitir'}</Button>
         {needsGeo ? <p className="dj-small muted" style={{ margin: 0 }}>{PURPOSE}</p> : null}
         {geo.kind === 'outside' || geo.kind === 'unsure' || geo.kind === 'denied' ? <Link className="dj-linklike" href="/sube/mesai?yardim=1">Yardım iste</Link> : null}
+        <Dialog open={confirmBreak} onClose={() => setConfirmBreak(false)} title="Açık molanız var">
+          <p style={{ marginTop: 0 }}>Mesaiyi bitirirseniz molanız da şimdi biter. Molayı daha önce bitirmeyi unuttuysanız, mesaiyi kapattıktan sonra “Yardım iste” ile gerçek saati bildirin.</p>
+          <div className="dj-clock-actions">
+            <Button variant="primary" busy={busy} onClick={() => void act(true)} data-testid="mola-ile-bitir">Molayı ve mesaiyi bitir</Button>
+            <Button onClick={() => setConfirmBreak(false)}>Vazgeç</Button>
+          </div>
+        </Dialog>
       </div>
     );
   }
@@ -327,6 +345,62 @@ function ClockAction({ d, reload }: { d: MobilePanelData; reload: () => Promise<
       {geo.kind === 'denied' ? <p className="dj-small" style={{ margin: 0 }}>{DENIED_HELP}</p> : null}
       <div className="dj-clock-actions">{button}</div>
       <p className="dj-small muted" style={{ margin: 0 }}>{PURPOSE}</p>
+    </div>
+  );
+}
+
+/**
+ * 09.33 mola: açık mesaide ikincil eylem "Molaya çık"; moladayken ana eylem "Molayı bitir". Konum istenmez, kayıtlı
+ * telefon imzası istenir. Süreler sunucudan gelir; açık mola dakikası ekranda yerel saatle ilerletilir (kayıt sunucuda).
+ * Planlanan mola yalnız bilgi: aşım kesinti veya disiplin işlemi değildir.
+ */
+function BreakAction({ b, now, reload, onMessage }: { b: BreakState; now?: string; reload: () => Promise<void> | void; onMessage: (m: { tone: Tone; text: string } | null) => void }) {
+  const [busy, setBusy] = useState(false);
+  const keyRef = useRef<string | null>(null);
+  // Açık mola dakikası yerel saatle ilerletilir; sunucu verisi yenilenince (anahtar değişince) sıfırdan sayılır
+  const dataKey = `${b.openSince ?? ''}|${b.totalMinutes}|${now ?? ''}`;
+  const [elapsed, setElapsed] = useState<{ key: string; minutes: number }>({ key: dataKey, minutes: 0 });
+  useEffect(() => {
+    if (!b.openSince) return;
+    const start = Date.now();
+    const t = setInterval(() => setElapsed({ key: dataKey, minutes: Math.floor((Date.now() - start) / 60_000) }), 30_000);
+    return () => clearInterval(t);
+  }, [b.openSince, dataKey]);
+  const extra = b.openSince && elapsed.key === dataKey ? elapsed.minutes : 0;
+  const current = b.currentMinutes + extra;
+  const total = b.totalMinutes + extra;
+  const remaining = b.plannedMinutes > 0 ? Math.max(0, b.plannedMinutes - total) : null;
+  async function toggle() {
+    if (busy) return;
+    setBusy(true);
+    onMessage(null);
+    keyRef.current ??= newKey();
+    try {
+      const { nonce } = await api<{ nonce: string }>('/benim/mesai/sinama', { method: 'POST', json: { action: 'BREAK' } });
+      const signature = await signNonce(nonce, 'telefon');
+      if (!signature) { onMessage({ tone: 'critical', text: 'Bu telefon doğrulanamadı. Sayfayı yenileyin.' }); return; }
+      const r = await api<{ startedAt?: string; endedAt?: string }>(b.openSince ? '/benim/mola/bitir' : '/benim/mola/basla', { method: 'POST', json: { key: keyRef.current, proof: { nonce, signature } } });
+      keyRef.current = null;
+      onMessage(b.openSince ? { tone: 'good', text: `Molanız ${hhmm(r.endedAt)} itibarıyla bitti.` } : { tone: 'good', text: `Molanız ${hhmm(r.startedAt)} itibarıyla başladı.` });
+      await reload();
+    } catch (e) {
+      onMessage({ tone: 'critical', text: e instanceof ApiError && !offline(e) ? e.message : 'Bağlantı kurulamadı. Tekrar deneyin.' });
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <div className="dj-break" data-state={b.openSince ? 'on' : 'off'}>
+      {b.openSince ? (
+        <p className="dj-clock-msg" role="status" aria-live="polite" style={{ margin: 0 }}>Moladasınız · başlangıç {hhmm(b.openSince)} · <strong>{current} dk</strong></p>
+      ) : null}
+      <dl className="dj-break-sum">
+        <div><dt>Bugünkü mola</dt><dd>{total} dk{b.count > 1 ? ` (${b.count} mola)` : ''}</dd></div>
+        <div><dt>Planlanan</dt><dd>{b.plannedMinutes ? `${b.plannedMinutes} dk` : 'Yok'}</dd></div>
+        {remaining != null ? <div><dt>Kalan</dt><dd>{remaining} dk</dd></div> : null}
+      </dl>
+      {b.plannedMinutes > 0 && total > b.plannedMinutes ? <p className="dj-small" role="note" style={{ margin: 0 }}>Planlanan mola süresini {total - b.plannedMinutes} dk aştınız. Bu yalnız bilgidir.</p> : null}
+      <Button variant={b.openSince ? 'primary' : undefined} busy={busy} onClick={() => void toggle()} data-testid={b.openSince ? 'mola-bitir' : 'mola-basla'}>{b.openSince ? 'Molayı bitir' : 'Molaya çık'}</Button>
     </div>
   );
 }

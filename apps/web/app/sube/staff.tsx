@@ -9,7 +9,7 @@ import { Alert, Button, Card, Dialog, EmptyState, ErrorState, Field, Loading, Se
 /** Paket 09.10–09.13: Vardiyam, şube yöneticisi özeti, ekip, haftalık vardiya ve gerçekleşen çalışma. Maaş bilgisi yok. */
 
 type Kind = 'WORK' | 'WEEKLY_OFF' | 'ANNUAL_LEAVE' | 'OTHER_LEAVE';
-interface ShiftRow { id: string; employeeId: string; employeeName: string; branchId: string; branchName: string; temporary: boolean; workDate: string; kind: Kind; kindLabel: string; startsAt: string | null; endsAt: string | null; breakMinutes: number; breakStart?: string | null; netMinutes: number | null; jobRoleId: string | null; jobRole: string | null; note: string | null; editable: boolean }
+interface ShiftRow { id: string; employeeId: string; employeeName: string; branchId: string; branchName: string; temporary: boolean; workDate: string; kind: Kind; kindLabel: string; startsAt: string | null; endsAt: string | null; breakMinutes: number; breakStart?: string | null; netMinutes: number | null; jobRoleId: string | null; jobRole: string | null; note: string | null; editable: boolean; group?: string | null; groupLabel?: string | null; groupManual?: boolean; groupSuggested?: string | null }
 interface Person { id: string; name: string; jobRole: string | null; jobRoleId: string | null; guest: boolean; homeBranch: string | null; targetMinutes: number | null; offDayPrefs: number[]; week: { minutes: number; days: number; leaveDays: number; target: number | null; overTarget: number | null } }
 interface Template { id: string; name: string; kind: Kind; kindLabel: string; startTime: string | null; endTime: string | null; breakMinutes: number; netMinutes: number | null }
 interface Program { branch: { id: string; name: string }; today: string; weekStart: string; dates: string[]; status: 'DRAFT' | 'PUBLISHED'; statusLabel: string; publishedAt: string | null; people: Person[]; shifts: ShiftRow[]; unplanned: string[]; templates: Template[]; jobRoles: { id: string; name: string }[]; branches: { id: string; name: string; own: boolean }[]; coverage?: Coverage }
@@ -336,7 +336,7 @@ function NeedsEditor({ onChanged }: { onChanged: () => void }) {
 
 function ShiftChip({ s, onClick }: { s: ShiftRow; onClick?: () => void }) {
   const text = s.kind === 'WORK' ? `${span(s)}` : s.kindLabel;
-  const sub = s.kind === 'WORK' ? [s.temporary ? s.branchName : null, s.jobRole].filter(Boolean).join(' · ') : '';
+  const sub = s.kind === 'WORK' ? [s.temporary ? s.branchName : null, s.groupLabel, s.jobRole].filter(Boolean).join(' · ') : '';
   const body = <><span>{text}</span>{sub ? <span className="dj-small">{sub}</span> : null}</>;
   return onClick ? <button className="dj-chip" data-kind={s.kind} data-temp={s.temporary || undefined} onClick={onClick} aria-label={`${s.employeeName} ${text}${sub ? ` ${sub}` : ''}, değiştir`}>{body}</button> : <span className="dj-chip" data-kind={s.kind} data-temp={s.temporary || undefined}>{body}</span>;
 }
@@ -427,6 +427,8 @@ function AssignForm({ p, preset, onDone }: { p: Program; preset: AssignPreset; o
   );
 }
 
+const GROUP_OPTS = [{ id: 'MORNING', name: 'Sabah ekibi' }, { id: 'MID', name: 'Ara ekip' }, { id: 'EVENING', name: 'Akşam ekibi' }, { id: 'NIGHT', name: 'Gece ekibi' }, { id: 'CUSTOM', name: 'Özel vardiya' }];
+
 function EditShift({ s, p, onDone }: { s: ShiftRow; p: Program; onDone: (title: string) => Promise<void> }) {
   const [start, setStart] = useState(hm(s.startsAt));
   const [end, setEnd] = useState(hm(s.endsAt));
@@ -434,11 +436,23 @@ function EditShift({ s, p, onDone }: { s: ShiftRow; p: Program; onDone: (title: 
   const [brkAt, setBrkAt] = useState(s.breakStart ?? '');
   const [role, setRole] = useState(s.jobRoleId ?? '');
   const [note, setNote] = useState(s.note ?? '');
+  const [group, setGroup] = useState(s.groupManual ? (s.group ?? '') : '');
+  const [other, setOther] = useState('');
   const [confirmEl, confirm] = useConfirm();
   const save = useSubmit(async (e: FormEvent) => {
     e.preventDefault();
-    await api(`/sube/program/satir/${s.id}`, { method: 'PUT', json: s.kind === 'WORK' ? { start, end, breakMinutes: Number(brk || 0), breakStart: brkAt || null, jobRoleId: role || null, note: note.trim() || null } : { note: note.trim() || null } });
+    const groupChanged = (s.groupManual ? (s.group ?? '') : '') !== group;
+    await api(`/sube/program/satir/${s.id}`, { method: 'PUT', json: s.kind === 'WORK' ? { start, end, breakMinutes: Number(brk || 0), breakStart: brkAt || null, jobRoleId: role || null, note: note.trim() || null, ...(groupChanged ? { groupKind: group || null } : {}) } : { note: note.trim() || null } });
     await onDone('Vardiya değiştirildi');
+  });
+  // Aynı gün başka bir personelin çalışma vardiyasıyla yer değiştirme (kişiler değişir, saatler aynı kalır)
+  const swapWith = p.shifts.filter((x) => x.kind === 'WORK' && x.editable && x.id !== s.id && x.employeeId !== s.employeeId && x.workDate === s.workDate);
+  const swap = useSubmit(async () => {
+    const o = swapWith.find((x) => x.id === other);
+    if (!o) return;
+    if (!(await confirm({ title: 'Vardiyalar değiştirilsin mi?', message: `${s.employeeName} ${span(s)} ↔ ${o.employeeName} ${span(o)}. Kişiler yer değiştirir; yayımlanmış haftada ikisine de bildirim gider.`, undo: 'Gerekirse yeniden değiştirebilirsiniz.', confirmLabel: 'Vardiyaları değiştir' }))) return;
+    await api('/sube/program/degistir', { method: 'POST', json: { a: s.id, b: o.id } });
+    await onDone('Vardiyalar değiştirildi');
   });
   const del = useSubmit(async () => {
     if (!(await confirm({ title: 'Satır kaldırılsın mı?', message: `${s.employeeName} için ${s.kind === 'WORK' ? span(s) : s.kindLabel.toLocaleLowerCase('tr-TR')} programdan kaldırılır.`, undo: 'Gerekirse yeniden atayabilirsiniz.', confirmLabel: 'Satırı kaldır' }))) return;
@@ -459,10 +473,17 @@ function EditShift({ s, p, onDone }: { s: ShiftRow; p: Program; onDone: (title: 
             <Field label="Mola başlangıcı" optional>{(id) => <input id={id} type="time" step={900} value={brkAt} onChange={(e) => setBrkAt(e.target.value)} />}</Field>
           </div>
           <Field label="Vardiya görevi" optional>{(id) => <select id={id} value={role} onChange={(e) => setRole(e.target.value)}><SelectOptions items={p.jobRoles} placeholder="Kartındaki görev" /></select>}</Field>
+          <Field label="Vardiya grubu" optional hint={s.groupSuggested ? `Başlangıç saatine göre önerilen: ${GROUP_OPTS.find((g) => g.id === s.groupSuggested)?.name ?? s.groupSuggested}` : undefined}>{(id) => <select id={id} value={group} onChange={(e) => setGroup(e.target.value)}><option value="">Otomatik (öneri)</option>{GROUP_OPTS.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}</select>}</Field>
+          {swapWith.length ? (
+            <div className="dj-form-row" style={{ alignItems: 'end' }}>
+              <Field label="Başka personelle değiştir" optional hint="Aynı gün">{(id) => <select id={id} value={other} onChange={(e) => setOther(e.target.value)}><option value="">Seçin</option>{swapWith.map((x) => <option key={x.id} value={x.id}>{x.employeeName} · {span(x)}</option>)}</select>}</Field>
+              <Button type="button" busy={swap.busy} disabled={!other} onClick={() => swap.run()}>Vardiyaları değiştir</Button>
+            </div>
+          ) : null}
         </>
       ) : <p style={{ margin: 0 }}><StatusBadge tone="neutral">{s.kindLabel}</StatusBadge> İzni çalışmaya çevirmek için satırı kaldırıp vardiya atayın.</p>}
       <Field label="Not" optional>{(id) => <input id={id} value={note} maxLength={200} onChange={(e) => setNote(e.target.value)} />}</Field>
-      {save.error || del.error ? <Alert tone="critical" title="Kaydedilemedi">{(save.error ?? del.error)!.message}</Alert> : null}
+      {save.error || del.error || swap.error ? <Alert tone="critical" title="Kaydedilemedi">{(save.error ?? del.error ?? swap.error)!.message}</Alert> : null}
       <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
         <Button type="submit" variant="primary" busy={save.busy}>Değişikliği kaydet</Button>
         <Button type="button" variant="ghost" busy={del.busy} onClick={() => del.run()}>Satırı kaldır</Button>

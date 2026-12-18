@@ -9,7 +9,7 @@ import { isoDate, uuid } from '../common/validate';
 import { Auth, CenterStaff, Roles } from '../auth/decorators';
 import { AuthContext, hasPermission, inScope, isBranchManager } from '../auth/context';
 import { AppConfig, CONFIG } from '../config';
-import { branchCtx, businessOfBranch } from '../branchops/common';
+import { branchCtx } from '../branchops/common';
 import { TeamService } from './team.service';
 import { StaffWorkService } from '../mobile/staff-work.service';
 import { MobileService } from '../mobile/mobile.service';
@@ -336,13 +336,17 @@ export class TeamCenterController {
   ) {}
 
   private async branches(tx: Tx, ctx: AuthContext, date: string) {
+    // Tek sorguda: o tarihte geçerli işletme bağı (şube başına ayrı sorgu yok; 09.33 performans ölçümü)
     const all = await tx.branch.findMany({ where: { active: true }, select: { id: true, name: true }, orderBy: { name: 'asc' } });
-    const out: { id: string; name: string }[] = [];
-    for (const b of all) {
-      const biz = await businessOfBranch(tx, b.id, date);
-      if (biz && inScope(ctx.scope, biz, b.id)) out.push(b);
-    }
-    return out;
+    const links = await tx.$queryRaw<{ branchId: string; businessId: string }[]>`
+      SELECT DISTINCT ON ("branchId") "branchId", "businessId" FROM branch_assignment
+      WHERE "validFrom" <= ${date}::date AND ("validTo" IS NULL OR "validTo" >= ${date}::date)
+      ORDER BY "branchId", "validFrom" DESC`;
+    const biz = new Map(links.map((l) => [l.branchId, l.businessId]));
+    return all.filter((b) => {
+      const id = biz.get(b.id);
+      return !!id && inScope(ctx.scope, id, b.id);
+    });
   }
 
   private now() {
@@ -432,7 +436,7 @@ export class TeamCenterController {
   @CenterStaff()
   @Get('izin-talepleri')
   leaves(@Auth() ctx: AuthContext, @Query() q: Record<string, string>) {
-    const f = z.object({ durum: z.enum(['PENDING', 'IN_REVIEW', 'APPROVED', 'REJECTED', 'CANCELLED']).optional() }).parse(q);
+    const f = z.object({ durum: z.enum(['OPEN', 'PENDING', 'IN_REVIEW', 'APPROVED', 'REJECTED', 'CANCELLED']).optional() }).parse(q);
     return this.db.tx(ctx, async (tx) => {
       const allowed = (await this.branches(tx, ctx, this.now().today)).map((b) => b.id);
       const can = ctx.role === 'CENTER_ADMIN' || hasPermission(ctx, 'payroll');

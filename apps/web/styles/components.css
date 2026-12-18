@@ -767,3 +767,22 @@ button.dj-chip:hover, button.dj-chip:focus-visible { border-color: var(--dj-bran
 .dj-board-card { all: unset; box-sizing: border-box; width: 100%; display: flex; flex-direction: column; gap: var(--dj-space-2); padding: var(--dj-space-3); border: 1px solid var(--dj-border); border-radius: var(--dj-radius-md); background: var(--dj-surface-1); cursor: pointer; }
 .dj-board-card:focus-visible { outline: 2px solid var(--dj-focus); outline-offset: 2px; }
 @media (max-width: 760px) { .dj-board-cards { display: flex; } .dj-board-table { display: none; } }
+
+/* 09.33 gerçek mola (personel telefonu) */
+.dj-break { display: flex; flex-direction: column; gap: var(--dj-space-2); padding: var(--dj-space-3); border: 1px solid var(--dj-border); border-radius: var(--dj-radius-md); background: var(--dj-surface-2); }
+.dj-break[data-state="on"] { border-color: var(--dj-warning-line); background: var(--dj-warning-soft); }
+.dj-break .dj-btn { width: 100%; min-height: calc(var(--dj-touch) + 8px); justify-content: center; }
+.dj-break-sum { display: grid; grid-template-columns: repeat(auto-fit, minmax(90px, 1fr)); gap: var(--dj-space-2); margin: 0; }
+.dj-break-sum div { display: flex; flex-direction: column; }
+.dj-break-sum dt { font-size: var(--dj-text-sm); color: var(--dj-text-muted); }
+.dj-break-sum dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
+/* Paket 09.33: dokunulabilir sayaç */
+.dj-count:has(> .dj-count-btn) { padding: 0; }
+.dj-count-btn { all: unset; box-sizing: border-box; display: flex; flex-direction: column; gap: 2px; width: 100%; min-height: 44px; padding: var(--dj-space-2) var(--dj-space-3); cursor: pointer; border-radius: inherit; }
+.dj-count-btn:focus-visible { outline: 2px solid var(--dj-focus, var(--dj-primary)); outline-offset: 2px; }
+.dj-count-btn strong { font-size: var(--dj-text-xl); font-variant-numeric: tabular-nums; line-height: 1.2; }
+.dj-count-btn span { font-size: var(--dj-text-sm); color: var(--dj-text-secondary); overflow-wrap: anywhere; }
+.dj-count[data-tone="good"] .dj-count-btn span, .dj-count[data-tone="warning"] .dj-count-btn span, .dj-count[data-tone="critical"] .dj-count-btn span, .dj-count[data-tone="info"] .dj-count-btn span { color: var(--dj-text); }
+@media (max-width: 480px) { .dj-count-btn { padding: 6px 8px; } .dj-count-btn strong { font-size: var(--dj-text-lg); } .dj-count-btn span { font-size: var(--dj-text-xs, 0.75rem); } }
+.dj-inline-field { display: inline-flex; align-items: center; gap: var(--dj-space-2); flex-wrap: wrap; }
+.dj-inline-field select { min-height: 44px; }
