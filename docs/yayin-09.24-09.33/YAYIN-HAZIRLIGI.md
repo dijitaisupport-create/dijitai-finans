@@ -1,6 +1,6 @@
 # Birleşik yayın hazırlığı — 09.24–09.33 (41a8b65 → claude/paket-09-33-personel-operasyon)
 
-Durum: **YAYINDA DEĞİL.** Bu belge yayına hazırlıktır; yayın ayrıca açık "yeni sürümü yayınla" onayı ister.
+Durum: **YAYINDA** 18.12.2026 23:37 TSİ (71c4f20, kullanıcının "yeni sürümü yayınla" onayıyla). Yedekler finans_finans_prod_20261218T203403Z ve T203652Z (R2 doğrulandı); ön kontrol, karşılaştırma ve yayın sonrası kontroller geçti.
 Hazırlayan: Claude, 18.12.2026. Canlı sunucuya ve canlı veritabanına bağlanılmadı.
 
 ## 1. Kapsam

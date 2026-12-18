@@ -206,7 +206,7 @@ Migration içeren her sürümden önce sunucuda root ile çalıştırılır; can
 - Yayın öncesi: mevcut yanlış çakışan açık çalışma kaydı yoksa sorun yok; tetikleyici yalnız yeni yazımları denetler.
 - Geri dönüş: şema ekleyici. Eski Kullanıcılar ekranı kaydederken `branch_cash` iznini düşürür; dönüşte kullanıcı kaydı yapılmamalı veya izin yeniden verilmeli.
 
-### 9.12 Birleşik yayın 09.24–09.33 (yayında değil)
+### 9.12 Birleşik yayın 09.24–09.33 (2026-12-18 23:37 TSİ yayında, 71c4f20)
 - 09.32 migration `20261229010000_paket_0932` (department kataloğu, metin departmandan otomatik bağlama, lateGraceMinutes varsayılan 10) ve 09.33 migration `20261230010000_paket_0933` (work_break, leave_attachment, izin türleri/durumları, vardiya grubu, maxConcurrentBreaks boş). Dördü birlikte canlı 48→52; hepsi ekleyici.
 - Yerel prova, yayın sırası, yayın sonrası salt okunur kontroller, pilot açılış listesi ve geri dönüş: `docs/yayin-09.24-09.33/YAYIN-HAZIRLIGI.md`. Prova: `compare-snapshot.sh` GEÇTİ, eski tabloların satır sayıları ve finans karmaları aynı.
 - Geri dönüş `release.sh 41a8b657c442984fc2aff098f90a1a3d682b6ab0`; eski kod 52 migration'lı şemada 249/249.

@@ -485,3 +485,4 @@ Yayın adayı f843ff5 korunuyor; yeni commit'ler aynı dalda (`claude/project-th
 - Kullanıcı "sıradaki aşamaya geç" dedi; Paket 10 kapsamı tanımlı olmadığından seçenek kartı soruldu, önerilen yayın hazırlığı yapıldı.
 - 48→52 yerel prova: `compare-snapshot.sh` GEÇTİ, eski tablo sayıları ve finans karmaları aynı; eski ve yeni kod duman testi geçti. Ayrıntı `docs/yayin-09.24-09.33/YAYIN-HAZIRLIGI.md`.
 - Merkez Şube ayarlarına geç kalma toleransı ve aynı anda mola sınırı eklendi. API 299 geçti (3 atlandı), ilgili e2e 6/6.
+- YAYINDA 2026-12-18 23:37 TSİ (71c4f20, 52 migration); geri dönüş release.sh 41a8b65.
