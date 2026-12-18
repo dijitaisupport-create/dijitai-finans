@@ -1,5 +1,11 @@
 # Devir notu (HANDOVER)
 
+## Paket 09.33 — personel operasyonlarının tamamlanması (dal `claude/paket-09-33-personel-operasyon`, 415083b üstüne) — YAYIN YOK
+- Kapsam: gerçek mola (`work_break`, mesai kaydına bağlı, telefon imzası, açık molada mesai bitirme onayı, mola düzeltme talebi); personel izin merkezi `/sube/izin` (6 tür, saatlik, belge, geri çekme, İnceleniyor); izin–vardiya çakışmasında açık seçim (`resolve: REPLACE_SHIFTS`); vardiya grubu elle seçimi ve değiş tokuş; yayımlı haftada tekil değişiklik bildirimi; personel detayı 4 bölüm; ekip merkezi yeni sıra + dokunulabilir sayaçlar; uyarı seviyeleri Kritik/Dikkat/Bilgilendirme; merkez şube takibinde karşılaştırma. Kod: `apps/api/src/mobile/mobile.service.ts`, `apps/api/src/staff/team.*`, `packages/core/src/breaks.ts`, `apps/web/app/sube/{izin/page.tsx,team-center.tsx,mobile.tsx}`.
+- +1 ekleyici migration `20261230010000_paket_0933` (bu dal yayınlanırsa canlı 48→52). Rapor `docs/paket-09.33/PAKET-09.33-TESLIM-RAPORU.md`; ekranlar `/mnt/project-files/paket-09.33/ekranlar/`.
+- Performans: `PERF_0933=1 pnpm exec vitest run test/perf-0933.test.ts`. Merkez şube takibi şube başına ~29 sorgu (100 şubede ~0,7–1,3 sn); 30+ şubede toplu sorgu önerilir.
+- Kalan: gerçek kullanıcı/telefon testi; mola için konum kontrolü yok (bilinçli); eşzamanlı mola sınırı şube ayarında girilmeli.
+
 ## Paket 09.32 — şube yöneticisi ve ekip yönetim merkezi (dal `claude/paket-09-32-ekip`, 4b4cc03 üstüne) — YAYIN YOK
 - Kapsam: şube ana ekranında **Ekip merkezi** (planlanan/gerçekleşen sayaçlar, dikkat edilmesi gerekenler, sorumluluk dağılımı, bekleyenler, hızlı işlemler); vardiya grupları (bugün/yarın/hafta/tarih); departman kataloğu ve departman bazlı ihtiyaç; günlük/kalıcı sorumluluk; izin talebi (yönetici açar, merkez karar verir; onay vardiyaya işlenir); eksik personel bildirimi; akıllı uyarılar (sabit anahtar + günlük "Gördüm"); merkez Kim Nerede üstünde **Şube takip** + ayrıntı penceresi + izin/eksik personel kuyrukları. Kod: `apps/api/src/staff/team.*`, `packages/core/src/team-center.ts`, `apps/web/app/sube/team-center.tsx`, `apps/web/app/(merkez)/personel/kim-nerede/branch-board.tsx`.
 - +1 ekleyici migration `20261229010000_paket_0932` (canlı 48→51 bu dal yayınlanırsa). Rapor `docs/paket-09.32/TESLIM-RAPORU.md`.

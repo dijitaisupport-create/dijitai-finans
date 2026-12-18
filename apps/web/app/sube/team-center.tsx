@@ -130,16 +130,15 @@ export function NeedsNow({ o }: { o: Overview }) {
       <table className="dj-table dj-table-compact">
         <caption className="dj-sr">Şu anki departman personel yeterliliği</caption>
         <thead>
-          <tr><th scope="col">Bölüm (şu an)</th><th scope="col" className="num">Gereken</th><th scope="col" className="num">Planlanan</th><th scope="col" className="num">Çalışan</th><th scope="col" className="num">Molada</th></tr>
+          <tr><th scope="col">Bölüm (şu an)</th><th scope="col" className="num">Gereken</th><th scope="col" className="num">Plan / çalışan</th><th scope="col" className="num">Molada</th></tr>
         </thead>
         <tbody>
           {o.needs.now.map((n) => (
             <tr key={n.targetKey}>
-              <th scope="row">{n.label}<br /><span className="dj-small muted">{n.target} · {n.start}–{n.end}</span></th>
+              <th scope="row">{n.label}<br /><span className="dj-small muted">{n.start}–{n.end}</span></th>
               <td className="num">{n.need}</td>
-              <td className="num">{n.planned}{n.plannedGap ? <span className="dj-small"> ({n.plannedGap} eksik)</span> : null}</td>
-              <td className="num">{n.actual}{n.actualGap ? <span className="dj-small"> ({n.actualGap} eksik)</span> : null}</td>
-              <td className="num">{n.onBreak ?? 0}{n.breakGap ? <span className="dj-small"> (mola nedeniyle eksik)</span> : null}</td>
+              <td className="num">{n.planned} / {n.actual}{n.actualGap ? <><br /><span className="dj-small">{n.actualGap} eksik</span></> : null}</td>
+              <td className="num">{n.onBreak ?? 0}{n.breakGap ? <><br /><span className="dj-small">eksik</span></> : null}</td>
             </tr>
           ))}
         </tbody>

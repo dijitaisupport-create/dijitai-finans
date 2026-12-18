@@ -474,3 +474,9 @@ Yayın adayı f843ff5 korunuyor; yeni commit'ler aynı dalda (`claude/project-th
 - İstek 14:36 TSİ: unvan ≠ yetki, ekip merkezi sayaçları, vardiya grupları, departman ihtiyacı, sorumluluk dağılımı, personel detayı (hassas alan yok), hızlı işlemler, merkez şube takibi, akıllı uyarılar, sade mobil ekran.
 - Testler: core 244, API 285 (63 dosya; paket0932 7 kabul testi), e2e 154/154, eski kod 41a8b65 51 migration'lı şemada 249/249, migration provası 50→51 (4b4cc03 sentetik verisiyle). Lint/tsc/derleme temiz; 360–1440 taşma yok.
 - Ekranlar `/mnt/project-files/paket-09.32/ekranlar/`. Rapor `docs/paket-09.32/TESLIM-RAPORU.md`.
+
+## Paket 09.33 personel operasyonlarının tamamlanması (2026-12-18, dal claude/paket-09-33-personel-operasyon, YAYIN YOK)
+- İstek 17:26 TSİ: gerçek mola, mobil izin merkezi, vardiya grubu/değiş tokuş/bildirim, personel detayı, ekip merkezi düzeni, uyarı seviyeleri, merkez takibi, Dijitai Pass uyumu (yeni altyapı yok), performans 10/70–30/300–100/1000.
+- Testler: core 253, API 298 (paket0933 13 kabul testi), e2e 156/156, eski kod 41a8b65 52 migration'lı şemada 249/249, migration provası 51→52 (415083b verisiyle). Lint/tsc/derleme temiz.
+- Performans: şube kapsam kontrolündeki N+1 giderildi; şube takibi şube sayısıyla doğrusal (rapor §9).
+- Ekranlar `/mnt/project-files/paket-09.33/ekranlar/` (105). Rapor `docs/paket-09.33/PAKET-09.33-TESLIM-RAPORU.md`. Gerçek kullanıcı testi yapılmadı.

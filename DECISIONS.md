@@ -256,3 +256,12 @@ Kaynak: kullanıcının yüklediği `docs/DIJITAI-KURUMSAL-TASARIM-STANDARDI-V1.
 - Uyarılar kayıt biriktirmez; her açılışta sabit anahtarla hesaplanır. "Gördüm" (şube, anahtar, gün) başına tek kayıt.
 - İzin talebine talep eden ve izni alan karar veremez; şube yöneticisinin açtığı talebe merkez (CENTER_ADMIN veya bordro izni) karar verir. Çalışma vardiyası olan güne izin onayı reddedilir.
 - Merkezden tanımlı 10 varsayılan şube sorumluluğu; açılış, kapanış, kasa ve vardiya sorumlusu kritik (merkez değiştirebilir).
+
+## Paket 09.33 (2026-12-18)
+- Mola ayrı tablo (`work_break`), mesai kaydına bağlı; konum istenmez, kayıtlı telefon imzası (`BREAK`) istenir. `work_record.breakMinutes` = kapanmış gerçek molaların toplamı; planlanan mola gerçekleşmiş sayılmaz. Aşım yalnız operasyonel uyarı.
+- Açık molada mesai bitirme 409 `ACTIVE_BREAK` ile durur; onayla mola mesai sonunda kapanır (kaynak `SHIFT_END`).
+- Unutulan mola mevcut `work_correction` akışıyla (tür `BREAK`); önceki/sonraki saat denetimde.
+- İzin–vardiya çakışması: onay durur, yönetici açıkça "vardiyaları izne çevir" seçer; mesai kaydı veya başka şube vardiyası varsa onay yok. Onay modeli değişmedi (kendi talebi/izni ve yöneticinin açtığı talep merkeze).
+- Sağlık raporu açıklaması ve belgesi yalnız merkez yöneticisi, bordro izni ve talep sahibi; belge ayrı tablo, içerik baytıyla tür doğrulama, ≤2 MB.
+- Değişiklik bildiriminin tekrar anahtarı vardiyanın son durum özeti; değiş tokuş = iki satırı silip kişileri değiştirerek yeniden oluşturma (gerçekleşen kaydı varsa yok).
+- Merkez kapsam kontrolü tek sorgu; önbellek ölçümsüz kurulmadı.

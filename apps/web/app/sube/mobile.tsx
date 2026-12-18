@@ -135,11 +135,12 @@ export function MobileHome({ p, shared }: { p: ReturnType<typeof useMobilePanel>
 function TodayLine({ d }: { d: MobilePanelData }) {
   const today = (d.shifts ?? []).filter((s) => s.workDate === d.today);
   const work = today.filter((s) => s.kind === 'WORK');
-  const tone: Tone = d.open ? 'good' : d.onLeave ? 'info' : work.length ? 'neutral' : 'warning';
+  const onBreak = !!d.open && !!d.breaks?.openSince;
+  const tone: Tone = onBreak ? 'info' : d.open ? 'good' : d.onLeave ? 'info' : work.length ? 'neutral' : 'warning';
   return (
     <div className="dj-mhome-today">
       <span><strong>Bugün:</strong> {work.length ? work.map((s) => `${hhmm(s.start)}–${hhmm(s.end)}${s.temporary ? ` · ${s.branchName} (geçici)` : ''}`).join(' ve ') : d.onLeave ? 'İzinlisiniz' : 'Planlı vardiyanız yok'}</span>
-      <StatusBadge tone={tone}>{d.dayState}</StatusBadge>
+      <StatusBadge tone={tone}>{onBreak ? 'Molada' : d.dayState}</StatusBadge>
     </div>
   );
 }
