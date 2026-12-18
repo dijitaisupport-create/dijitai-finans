@@ -276,7 +276,7 @@ Görsel kontrolde bulunan ve düzeltilen iki kusur:
 ## 13. Git
 
 - Dal: `claude/paket-09-33-personel-operasyon`
-- Commitler: `b786642` (sunucu ve testler), `4ab811f` (ekranlar, e2e, performans), son commit (görsel düzeltmeler ve belgeler).
+- Commitler: `b786642` (sunucu ve testler), `4ab811f` (ekranlar, e2e, performans), `8dad888` (görsel düzeltmeler ve belgeler).
 - 09.24–09.32 değişikliklerini de içerir; bunların hiçbiri yayında değildir.
 
 ## 14. Yayın durumu
