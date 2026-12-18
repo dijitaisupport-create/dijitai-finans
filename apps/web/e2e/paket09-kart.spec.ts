@@ -216,6 +216,15 @@ test('09.23 pilot: kart üret, cihaz eşleştir, kartla giriş, kilit, personel 
   expect(await val('Başarısız doğrulama')).toBe(1);
   expect(await val('Yarım kalan')).toBe(1);
   await expect(page.getByText('Uygulamada okutma').first()).toBeAttached();
+  // Kişi ve kart bazında: hatalı PIN, son giriş, şube/cihaz, kart geçmişi; şüpheli hareketler bölümü
+  const personRow = page.getByRole('table').filter({ has: page.getByRole('columnheader', { name: 'Hatalı PIN' }) }).first().getByRole('row', { name: new RegExp(people[1].name) });
+  await expect(personRow).toContainText(`Pilot tablet ${run}`);
+  const cardTable = page.getByRole('table').filter({ has: page.getByRole('columnheader', { name: 'Kart geçmişi' }) });
+  const cardRow = cardTable.getByRole('row', { name: new RegExp(people[1].name) }).first();
+  await expect(cardRow).toContainText(`Pilot tablet ${run}`);
+  await cardRow.getByText(/^Oluşturma/).click();
+  await expect(cardRow.getByText(/Kart üretildi/)).toBeVisible();
+  await expect(page.getByRole('heading', { name: /Şüpheli giriş hareketleri/ })).toBeVisible();
   await noHorizontalOverflow(page);
   await shots('hizli-giris-hareketler', page);
 });

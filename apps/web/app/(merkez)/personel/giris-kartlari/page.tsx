@@ -475,10 +475,20 @@ interface Moves {
   cardTimed: number;
   lockouts: number;
   failReasons: { reason: string; label: string; count: number }[];
-  people: { userId: string; employeeId: string | null; name: string; branchName: string | null; scans: number; cardLogins: number; failed: number; abandoned: number; otherLogins: number; lockouts: number; lastLoginAt: string | null }[];
+  people: { userId: string; employeeId: string | null; name: string; branchName: string | null; scans: number; cardLogins: number; failed: number; wrongPin: number; abandoned: number; rejected: number; otherLogins: number; lockouts: number; lastLoginAt: string | null; lastBranchName: string | null; lastDevice: string | null; devicesUsed: string[] }[];
+  cards: MoveCard[];
+  suspicious: (MoveEvent & { rule: string; ruleLabel: string })[];
+  suspiciousRules: Record<string, string>;
   adminActions: MoveEvent[];
   events: MoveEvent[];
   filters: { businesses: { id: string; name: string }[]; branches: { id: string; name: string; businessId: string }[] };
+}
+interface MoveCard {
+  id: string; card: string; state: string; stateLabel: string; name: string; employeeId: string;
+  issuedAt: string; revokedAt: string | null; revokeReasonLabel: string | null;
+  scans: number; cardLogins: number; failed: number; wrongPin: number; rejected: number;
+  lastLoginAt: string | null; lastBranchName: string | null; lastDevice: string | null;
+  history: { at: string; label: string; actor: string | null }[];
 }
 const COUNTERS: { key: keyof Moves['counters']; label: string }[] = [
   { key: 'scans', label: 'Kart okutma' },
@@ -505,6 +515,7 @@ function MovesView({ data }: { data: ListResp }) {
   const cards = data.people.filter((p) => p.card && (!f.employeeId || p.employeeId === f.employeeId));
   const devices = data.devices.filter((x) => !f.branchId || x.branchId === f.branchId);
   const [showAllPeople, setShowAllPeople] = useState(false);
+  const [showAllCards, setShowAllCards] = useState(false);
   return (
     <div className="stack">
       <div className="dj-seg-scroll">
@@ -551,20 +562,52 @@ function MovesView({ data }: { data: ListResp }) {
             <EmptyState title="Bu dönemde giriş hareketi yok" reason="Hareketler bu sürümden itibaren tutulur. Dönemi veya filtreleri değiştirin." />
           ) : (
             <>
+              <SuspiciousCard rows={d.suspicious} rules={d.suspiciousRules} />
               <Card title="Kişi özeti" subtitle="Yalnız kapsamınızdaki kişiler">
                 <div className="dj-table-wrap">
                   <table className="dj-table">
-                    <thead><tr><th scope="col">Personel</th><th scope="col" className="num">Okutma</th><th scope="col" className="num">Kart girişi</th><th scope="col" className="num">Diğer giriş</th><th scope="col" className="num">Başarısız</th><th scope="col" className="num">Yarım</th><th scope="col">Son giriş</th></tr></thead>
+                    <thead><tr><th scope="col">Personel</th><th scope="col" className="num">QR okutma</th><th scope="col" className="num">Başarılı giriş</th><th scope="col" className="num">Başarısız</th><th scope="col" className="num">Hatalı PIN</th><th scope="col" className="num">Yarım</th><th scope="col">Son giriş</th><th scope="col">Şube / cihaz</th></tr></thead>
                     <tbody>{limit(d.people, showAllPeople).map((p) => (
                       <tr key={p.userId}>
                         <td><strong>{p.name}</strong>{p.branchName ? <div className="dj-small muted">{p.branchName}</div> : null}{p.lockouts ? <div className="dj-small muted">{p.lockouts} bekletme</div> : null}</td>
-                        <td className="num">{p.scans}</td><td className="num">{p.cardLogins}</td><td className="num">{p.otherLogins}</td><td className="num">{p.failed}</td><td className="num">{p.abandoned}</td>
+                        <td className="num">{p.scans}</td>
+                        <td className="num">{p.cardLogins + p.otherLogins}{p.otherLogins ? <div className="dj-small muted">{p.cardLogins} kartla</div> : null}</td>
+                        <td className="num">{p.failed}</td><td className="num">{p.wrongPin}</td><td className="num">{p.abandoned}</td>
                         <td className="dj-nowrap">{p.lastLoginAt ? dateTime(p.lastLoginAt) : '—'}</td>
+                        <td>{p.lastBranchName ?? '—'}{p.lastDevice ? <div className="dj-small muted">{p.lastDevice}</div> : null}{p.devicesUsed.length > 1 ? <div className="dj-small muted">{p.devicesUsed.length} cihaz kullanıldı</div> : null}</td>
                       </tr>
                     ))}</tbody>
                   </table>
                 </div>
                 <ShowMore total={d.people.length} shown={showAllPeople} onToggle={() => setShowAllPeople((v) => !v)} noun="kişi" />
+              </Card>
+              <Card title="Kart özeti" subtitle="Seçili dönemdeki hareketler kart bazında. Kart geçmişi tüm zamanları gösterir.">
+                {d.cards.length ? (
+                  <>
+                    <div className="dj-table-wrap">
+                      <table className="dj-table">
+                        <thead><tr><th scope="col">Kart</th><th scope="col" className="num">QR okutma</th><th scope="col" className="num">Başarılı</th><th scope="col" className="num">Başarısız</th><th scope="col" className="num">Hatalı PIN</th><th scope="col" className="num">Reddedilen</th><th scope="col">Son giriş</th><th scope="col">Şube / cihaz</th><th scope="col">Kart geçmişi</th></tr></thead>
+                        <tbody>{limit(d.cards, showAllCards).map((c) => (
+                          <tr key={c.id}>
+                            <td><strong>{c.name}</strong><div className="dj-small muted">Kart {c.card}</div><CardStateBadge state={c.state} label={c.stateLabel + (c.revokeReasonLabel ? ` (${c.revokeReasonLabel})` : '')} /></td>
+                            <td className="num">{c.scans}</td><td className="num">{c.cardLogins}</td><td className="num">{c.failed}</td><td className="num">{c.wrongPin}</td><td className="num">{c.rejected}</td>
+                            <td className="dj-nowrap">{c.lastLoginAt ? dateTime(c.lastLoginAt) : '—'}</td>
+                            <td>{c.lastBranchName ?? '—'}{c.lastDevice ? <div className="dj-small muted">{c.lastDevice}</div> : null}</td>
+                            <td>
+                              <details className="dj-small">
+                                <summary>Oluşturma {date(c.issuedAt)}{c.revokedAt ? ` · iptal ${date(c.revokedAt)}` : ''}</summary>
+                                {c.history.length ? (
+                                  <ul className="dj-plain-list">{c.history.map((h, i) => <li key={i}>{dateTime(h.at)} · {h.label}{h.actor ? ` · ${h.actor}` : ''}</li>)}</ul>
+                                ) : <p className="muted">Kayıtlı yönetici işlemi yok.</p>}
+                              </details>
+                            </td>
+                          </tr>
+                        ))}</tbody>
+                      </table>
+                    </div>
+                    <ShowMore total={d.cards.length} shown={showAllCards} onToggle={() => setShowAllCards((v) => !v)} noun="kart" />
+                  </>
+                ) : <p className="muted">Bu kapsamda kart yok.</p>}
               </Card>
               {d.failReasons.length ? (
                 <Card title="Başarısızlık nedenleri">
@@ -578,6 +621,36 @@ function MovesView({ data }: { data: ListResp }) {
         </>
       ) : null}
     </div>
+  );
+}
+
+function SuspiciousCard({ rows, rules }: { rows: (MoveEvent & { rule: string; ruleLabel: string })[]; rules: Record<string, string> }) {
+  const [all, setAll] = useState(false);
+  return (
+    <Card title={`Şüpheli giriş hareketleri (${rows.length})`} subtitle="Sabit kurallarla işaretlenir. Kişiyi suçlamaz; incelemek için başlangıçtır.">
+      {rows.length ? (
+        <>
+          <ul className="dj-list">
+            {limit(rows, all).map((r, i) => (
+              <li key={i} className="dj-list-row">
+                <span>
+                  <StatusBadge tone="warning">İncele</StatusBadge>
+                  <div><strong>{r.ruleLabel}</strong></div>
+                  <div className="dj-small">{r.name ?? 'Kişi bilinmiyor'}{r.card ? ` · Kart ${r.card}` : ''}</div>
+                  <div className="dj-small muted">{[r.branchName, r.device, r.reason].filter(Boolean).join(' · ') || '—'}</div>
+                </span>
+                <span className="dj-small dj-nowrap">{dateTime(r.at)}</span>
+              </li>
+            ))}
+          </ul>
+          <ShowMore total={rows.length} shown={all} onToggle={() => setAll((v) => !v)} noun="hareket" />
+        </>
+      ) : <p className="muted">Bu dönemde şüpheli hareket yok.</p>}
+      <details className="dj-small muted">
+        <summary>Hangi hareketler şüpheli sayılır?</summary>
+        <ul className="dj-plain-list">{Object.values(rules).map((x) => <li key={x}>{x}</li>)}</ul>
+      </details>
+    </Card>
   );
 }
 

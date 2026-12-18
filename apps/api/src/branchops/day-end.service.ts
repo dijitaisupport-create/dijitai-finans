@@ -508,12 +508,16 @@ export async function checkDayEndSources(tx: Tx, shiftId: string): Promise<core.
 }
 
 /** Paket 09.6: belgenin okuma durumu (okunuyor / okundu / okunamadı / okuma yok); ekran öneriyi beklerken kullanır */
-async function withReading<T extends { id: string }>(tx: Tx, docs: T[]): Promise<(T & { reading: 'PENDING' | 'DONE' | 'FAILED' | 'NONE' })[]> {
+async function withReading<T extends { id: string; suggestion?: unknown }>(tx: Tx, docs: T[]): Promise<(T & { reading: 'PENDING' | 'DONE' | 'FAILED' | 'NONE' })[]> {
   if (!docs.length) return [];
   const jobs = await tx.ocrJob.findMany({ where: { documentId: { in: docs.map((d) => d.id) } }, select: { documentId: true, status: true }, orderBy: { createdAt: 'desc' } });
+  // Okuma, belge satırı okunduktan hemen sonra bitmiş olabilir: öneri boş ama okuma bitti görünüyorsa belge yeniden
+  // okunur; artık sonuç varsa "okunuyor" denir ve ekran bir sonraki yoklamada öneriyi alır (boş öneri kalıcı sanılmaz).
+  const doneIds = docs.filter((d) => d.suggestion == null && jobs.find((x) => x.documentId === d.id)?.status === 'DONE').map((d) => d.id);
+  const late = new Set(doneIds.length ? (await tx.document.findMany({ where: { id: { in: doneIds }, NOT: { extracted: { equals: Prisma.DbNull } } }, select: { id: true } })).map((x) => x.id) : []);
   return docs.map((d) => {
     const j = jobs.find((x) => x.documentId === d.id);
-    const reading = !j ? 'NONE' : j.status === 'DONE' ? 'DONE' : j.status === 'QUEUED' || j.status === 'RUNNING' ? 'PENDING' : 'FAILED';
+    const reading = !j ? 'NONE' : late.has(d.id) ? 'PENDING' : j.status === 'DONE' ? 'DONE' : j.status === 'QUEUED' || j.status === 'RUNNING' ? 'PENDING' : 'FAILED';
     return { ...d, reading };
   });
 }

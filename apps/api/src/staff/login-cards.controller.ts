@@ -88,6 +88,8 @@ export const REASON_LABEL: Record<string, string> = {
   DEVICE_UNLOCK: 'Cihaz kilidi açıldı',
   BRANCH_SETTING: 'Şube hızlı giriş ayarı',
 };
+const REVOKE_LABEL: Record<string, string> = { LOST: 'Kayıp', REPLACED: 'Yenilendi', LEFT: 'Personel ayrıldı', MANUAL: 'Elle iptal' };
+
 export const KIND_LABEL: Record<string, string> = {
   SCAN_ACCEPTED: 'Uygulamada okutma',
   SCAN_REJECTED: 'Reddedilen kart',
@@ -583,27 +585,41 @@ export class LoginCardsController {
       const branchWhere = withNull ? { OR: [{ branchId: { in: ids } }, { branchId: null }] } : { branchId: { in: ids } };
       const common = { ...(userFilter ? { userId: userFilter } : {}), ...(f.cardId ? { cardId: f.cardId } : {}), ...(f.deviceId ? { deviceId: f.deviceId } : {}) };
       const methodOk = (m: string | null) => !f.method || m === f.method;
-      const requests = await tx.quickLoginRequest.findMany({ where: { createdAt: { gte: start, lt: end }, ...branchWhere, ...common }, select: { id: true, userId: true, status: true, expiresAt: true, mode: true, cardId: true, deviceId: true } });
+      const requests = await tx.quickLoginRequest.findMany({ where: { createdAt: { gte: start, lt: end }, ...branchWhere, ...common }, select: { id: true, userId: true, status: true, expiresAt: true, mode: true, cardId: true, deviceId: true, branchId: true } });
       const reqs = requests.filter((r) => methodOk(r.mode === 'PASSKEY' ? 'PASSKEY' : 'CARD')) as core.MovementRequest[];
       // Yöntem süzgeci seçiliyse yöntemsiz (yönetici) olaylar listeden çıkar
       const events = (await tx.loginEvent.findMany({ where: { at: { gte: start, lt: end }, ...branchWhere, ...common }, orderBy: { at: 'desc' } })).filter((e) => methodOk(e.method));
-      const sessions = (await tx.loginSession.findMany({ where: { createdAt: { gte: start, lt: end }, ...branchWhere, ...common }, select: { id: true, userId: true, method: true, requestId: true, createdAt: true } })).filter((s) => methodOk(s.method));
+      const sessions = (await tx.loginSession.findMany({ where: { createdAt: { gte: start, lt: end }, ...branchWhere, ...common }, select: { id: true, userId: true, method: true, requestId: true, createdAt: true, cardId: true, deviceId: true, branchId: true } })).filter((s) => methodOk(s.method));
       const failKinds = new Set(['VERIFY_FAIL', 'SCAN_REJECTED', 'LOGIN_FAIL', 'ABANDONED', 'LOCKED']);
       const okKinds = new Set(['LOGIN_OK', 'SCAN_ACCEPTED', 'RESUME', 'STEP_UP']);
       const evFiltered = f.result ? events.filter((e) => (f.result === 'OK' ? okKinds.has(e.kind) : failKinds.has(e.kind))) : events;
       const m = core.loginMovements({
         requests: f.result === 'FAIL' ? reqs.filter((r) => core.isAbandoned(r)) : f.result === 'OK' ? reqs.filter((r) => r.status === 'DONE') : reqs,
-        events: evFiltered.map((e) => ({ kind: e.kind, method: e.method as core.LoginMethod | null, reason: e.reason, userId: e.userId, durationMs: e.durationMs, at: e.at })),
-        sessions: f.result === 'FAIL' ? [] : sessions.map((s) => ({ userId: s.userId, method: s.method as core.LoginMethod, fromCard: !!s.requestId, createdAt: s.createdAt })),
+        events: evFiltered,
+        sessions: f.result === 'FAIL' ? [] : sessions.map((s) => ({ userId: s.userId, cardId: s.cardId, deviceId: s.deviceId, branchId: s.branchId, method: s.method as core.LoginMethod, fromCard: !!s.requestId, createdAt: s.createdAt })),
       });
       // İsimler yalnız kapsamdaki kişiler için
       const userIds = [...new Set([...m.people.map((p) => p.userId), ...events.map((e) => e.userId), ...events.map((e) => e.actorId)].filter(Boolean) as string[])];
       const users = new Map((await tx.user.findMany({ where: { id: { in: userIds } }, select: { id: true, name: true } })).map((u) => [u.id, u.name]));
       const emps = new Map((await tx.employee.findMany({ where: { userId: { in: userIds } }, select: { id: true, userId: true, fullName: true, branchId: true, businessId: true } })).filter((e) => inScope(ctx.scope, e.businessId, e.branchId)).map((e) => [e.userId!, e]));
-      const devIds = [...new Set(events.map((e) => e.deviceId).filter(Boolean) as string[])];
+      const devIds = [...new Set([...events.map((e) => e.deviceId), ...sessions.map((x) => x.deviceId)].filter(Boolean) as string[])];
       const devices = new Map((await tx.branchDevice.findMany({ where: { id: { in: devIds } }, select: { id: true, label: true } })).map((d) => [d.id, d.label]));
-      const cardIds = [...new Set(events.map((e) => e.cardId).filter(Boolean) as string[])];
-      const cardNos = new Map((await tx.staffLoginCard.findMany({ where: { id: { in: cardIds } }, select: { id: true, cardNo: true } })).map((c) => [c.id, core.maskCardNo(c.cardNo)]));
+      // Kart özeti: kapsamdaki kişilerin, dönem başından önce iptal edilmemiş kartları + dönemde hareketi olan kartlar
+      const activeCardIds = new Set([...m.cards.map((c) => c.cardId), ...events.map((e) => e.cardId)].filter(Boolean) as string[]);
+      const scopeEmployees = await tx.employee.findMany({ where: { ...(f.employeeId ? { id: f.employeeId } : {}), ...(withNull ? {} : { branchId: { in: ids } }) }, select: { id: true, fullName: true, branchId: true, businessId: true } });
+      const empInScope = new Map(scopeEmployees.filter((e) => inScope(ctx.scope, e.businessId, e.branchId) && (withNull || (e.branchId && ids.includes(e.branchId)))).map((e) => [e.id, e]));
+      const cardRows = (
+        await tx.staffLoginCard.findMany({
+          where: { OR: [{ id: { in: [...activeCardIds] } }, { employeeId: { in: [...empInScope.keys()] }, OR: [{ revokedAt: null }, { revokedAt: { gte: start } }], createdAt: { lt: end } }], ...(f.cardId ? { id: f.cardId } : {}) },
+          orderBy: { createdAt: 'desc' },
+        })
+      ).filter((c) => empInScope.has(c.employeeId));
+      const cardNos = new Map(cardRows.map((c) => [c.id, core.maskCardNo(c.cardNo)]));
+      const lifecycle = cardRows.length
+        ? await tx.loginEvent.findMany({ where: { kind: 'ADMIN', cardId: { in: cardRows.map((c) => c.id) } }, orderBy: { at: 'desc' }, take: 500, select: { cardId: true, reason: true, actorId: true, at: true } })
+        : [];
+      const lcActors = new Map((await tx.user.findMany({ where: { id: { in: [...new Set(lifecycle.map((x) => x.actorId).filter(Boolean) as string[])] } }, select: { id: true, name: true } })).map((u) => [u.id, u.name]));
+      const cardStat = new Map(m.cards.map((c) => [c.cardId, c]));
       const brName = new Map(branches.map((b) => [b.id, b.name]));
       const view = (e: (typeof events)[number]) => ({
         at: e.at.toISOString(),
@@ -641,8 +657,42 @@ export class LoginCardsController {
         failReasons: m.failReasons.map((r) => ({ ...r, label: REASON_LABEL[r.reason] ?? r.reason })),
         people: m.people
           .filter((p) => emps.has(p.userId) || ctx.scope.all)
-          .map((p) => ({ ...p, name: emps.get(p.userId)?.fullName ?? users.get(p.userId) ?? '—', employeeId: emps.get(p.userId)?.id ?? null, branchName: emps.get(p.userId)?.branchId ? (brName.get(emps.get(p.userId)!.branchId!) ?? null) : null }))
+          .map(({ deviceIds, lastBranchId, lastDeviceId, ...p }) => ({
+            ...p,
+            name: emps.get(p.userId)?.fullName ?? users.get(p.userId) ?? '—',
+            employeeId: emps.get(p.userId)?.id ?? null,
+            branchName: emps.get(p.userId)?.branchId ? (brName.get(emps.get(p.userId)!.branchId!) ?? null) : null,
+            lastBranchName: lastBranchId ? (brName.get(lastBranchId) ?? null) : null,
+            lastDevice: lastDeviceId ? (devices.get(lastDeviceId) ?? null) : null,
+            devicesUsed: deviceIds.map((d) => devices.get(d)).filter(Boolean) as string[],
+          }))
           .sort((a, b) => (b.lastLoginAt ?? '').localeCompare(a.lastLoginAt ?? '') || a.name.localeCompare(b.name, 'tr')),
+        cards: cardRows.map((c) => {
+          const st = cardStat.get(c.id);
+          const v = this.cardView(c);
+          return {
+            id: c.id,
+            card: v.card,
+            state: v.state,
+            stateLabel: v.stateLabel,
+            name: empInScope.get(c.employeeId)?.fullName ?? '—',
+            employeeId: c.employeeId,
+            issuedAt: v.issuedAt,
+            revokedAt: v.revokedAt,
+            revokeReasonLabel: c.revokeReason ? (REVOKE_LABEL[c.revokeReason] ?? c.revokeReason) : null,
+            scans: st?.scans ?? 0,
+            cardLogins: st?.cardLogins ?? 0,
+            failed: st?.failed ?? 0,
+            wrongPin: st?.wrongPin ?? 0,
+            rejected: st?.rejected ?? 0,
+            lastLoginAt: st?.lastLoginAt ?? null,
+            lastBranchName: st?.lastBranchId ? (brName.get(st.lastBranchId) ?? null) : null,
+            lastDevice: st?.lastDeviceId ? (devices.get(st.lastDeviceId) ?? null) : null,
+            history: lifecycle.filter((x) => x.cardId === c.id).slice(0, 20).map((x) => ({ at: x.at.toISOString(), label: x.reason ? (REASON_LABEL[x.reason] ?? x.reason) : 'Yetkili işlemi', actor: x.actorId ? (lcActors.get(x.actorId) ?? null) : null })),
+          };
+        }),
+        suspicious: m.suspicious.slice(0, 100).map((x) => ({ rule: x.rule, ruleLabel: core.SUSPICIOUS_RULES[x.rule], ...view(x.event) })),
+        suspiciousRules: core.SUSPICIOUS_RULES,
         adminActions: events.filter((e) => adminKinds.has(e.kind)).slice(0, 100).map(view),
         events: evFiltered.slice(0, 100).map(view),
         filters: {

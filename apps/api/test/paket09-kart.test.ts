@@ -166,13 +166,16 @@ describe('09.23 kart içeriği ve kart üretimi', () => {
 
 describe('09.23 kabul senaryosu 1: sayaçlar', () => {
   it('okut, 2 hatalı PIN, başarılı; sonra okut ve vazgeç → 2 okutma, 2 başarısız, 1 kart girişi, 1 yarım. Telefon girişi toplamı 2 yapar', async () => {
-    const { enable, staff, device, activeCard, moves } = await setup('senaryo1');
+    const { y, enable, staff, device, activeCard, moves } = await setup('senaryo1');
     await enable();
     const a = await staff('Senaryo Bir Personel');
     const dev = await device();
     const c = await activeCard(a.emp, dev);
     // Etkinleştirme girişini sayaçlardan ayırmak için dönemi şimdiden başlatmak yerine kişi süzgeci ve göreli fark kullanılır
-    const before = (await moves(`&employeeId=${a.emp}`)).counters;
+    const m0 = await moves(`&employeeId=${a.emp}`);
+    const before = m0.counters;
+    const card0 = m0.cards.find((x: { id: string }) => x.id === c.cardId);
+    const person0 = m0.people[0];
 
     const s1 = ok(await dev.scan(c.qr));
     expect(s1.mode).toBe('PIN');
@@ -195,6 +198,29 @@ describe('09.23 kabul senaryosu 1: sayaçlar', () => {
     expect(d('abandoned')).toBe(1);
     expect(d('rejectedCards')).toBe(0);
     expect(d('allLogins')).toBe(1);
+
+    // Kişi ve kart bazında: okutma, başarılı/başarısız, hatalı PIN, son giriş, şube ve cihaz, kart geçmişi
+    const m1 = await moves(`&employeeId=${a.emp}`);
+    const card1 = m1.cards.find((x: { id: string }) => x.id === c.cardId);
+    expect(card1.scans - card0.scans).toBe(2);
+    expect(card1.cardLogins - card0.cardLogins).toBe(1);
+    expect(card1.failed - card0.failed).toBe(2);
+    expect(card1.wrongPin - card0.wrongPin).toBe(2);
+    expect(card1.lastLoginAt).toBeTruthy();
+    expect(card1.lastDevice).toBe('Kasa tableti');
+    expect(card1.lastBranchName).toBeTruthy();
+    expect(card1.history.map((h: { label: string }) => h.label)).toContain('Kart üretildi');
+    expect(card1.card).toMatch(/^•+ ?[A-Z0-9]{4}$/);
+    const person1 = m1.people[0];
+    expect(person1.wrongPin - person0.wrongPin).toBe(2);
+    expect(person1.lastDevice).toBe('Kasa tableti');
+    expect(person1.devicesUsed).toEqual(['Kasa tableti']);
+    // 2 hatalı PIN şüpheli sayılmaz (eşik 3); dönem filtreleri: bu hafta ve bu ay bugünü kapsar
+    expect(m1.suspicious.filter((x: { rule: string }) => x.rule === 'REPEATED_FAIL').length).toBe(0);
+    for (const period of ['week', 'month']) {
+      const pm = ok(await y.get(`/api/giris-hareketleri?period=${period}&employeeId=${a.emp}`));
+      expect(pm.counters.scans).toBeGreaterThanOrEqual(m1.counters.scans);
+    }
 
     // Aynı kişi kendi telefonundan geçiş anahtarıyla girer: tüm başarılı girişler +1, okutma değişmez
     const phone = request.agent(app.getHttpServer());
@@ -366,6 +392,15 @@ describe('09.23 kabul senaryosu 4: kilit, sıfırlama, yenileme, cihaz iptali, a
     expect(notes.length).toBeGreaterThanOrEqual(1);
     expect(new Set(notes.map((n) => n.userId)).size).toBe(notes.length);
     expect(JSON.stringify(notes)).not.toMatch(/Kilit Senaryo|DK-/);
+    // Şüpheli giriş hareketleri: deneme sınırı, tekrarlanan kilit ve aynı kartta 3+ hatalı deneme
+    const mv = await S.moves(`&employeeId=${a.emp}`);
+    const rules = new Set(mv.suspicious.map((x: { rule: string }) => x.rule));
+    expect(rules.has('LOCKED')).toBe(true);
+    expect(rules.has('REPEATED_FAIL')).toBe(true);
+    const all = await S.moves();
+    expect(all.suspicious.some((x: { rule: string }) => x.rule === 'REPEATED_LOCK')).toBe(true);
+    expect(mv.suspicious.every((x: { ruleLabel: string; at: string }) => x.ruleLabel && x.at)).toBe(true);
+    expect(JSON.stringify(mv)).not.toMatch(SECRET_RE);
   });
 
   it('PIN sıfırlama, yenileme, askıya alma, cihaz iptali, ayrılma ve rol değişikliği oturumları kapatır', async () => {
@@ -663,6 +698,25 @@ describe('09.23 kabul senaryosu 7: girişler puantaj ve kasayı değiştirmez; �
     ok(await dev.agent.post('/api/auth/kilit-ac').send({ pin: PIN }));
     ok(await dev.logout());
     expect(await count()).toEqual(before);
+    // QR okutma, oturum ve çalışma kaydı bağımsız: yalnız okutma oturum açmaz; parola girişi okutma yazmaz
+    const rows = async () => ({
+      req: await S.t.db.quickLoginRequest.count({ where: { tenantId: S.t.tenantId, userId: a.userId! } }),
+      ses: await S.t.db.loginSession.count({ where: { tenantId: S.t.tenantId, userId: a.userId! } }),
+      work: await S.t.db.workRecord.count({ where: { tenantId: S.t.tenantId } }),
+    });
+    const r0 = await rows();
+    const only = ok(await dev.scan(c.qr));
+    ok(await dev.agent.post('/api/auth/kart/vazgec').send({ requestId: only.requestId }));
+    const r1 = await rows();
+    expect(r1).toEqual({ ...r0, req: r0.req + 1 });
+    ok(await request.agent(app.getHttpServer()).post('/api/auth/giris').send({ email: a.email, password: 'Sube-Parola-2026!' }));
+    const r2 = await rows();
+    expect(r2).toEqual({ ...r1, ses: r1.ses + 1 });
+    // Oturum kapanınca okutma kaydı ve çalışma kaydı değişmez
+    await dev.login(c.qr);
+    const r3 = await rows();
+    ok(await dev.logout());
+    expect(await rows()).toEqual(r3);
     // Ortam anahtarı kapalıysa hızlı giriş tümden kapanır, parola girişi sürer
     const off = await makeApp({ QUICK_LOGIN: 'off', QUICK_LOGIN_IP_PER_MIN: '100000' });
     try {

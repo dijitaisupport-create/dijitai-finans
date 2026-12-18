@@ -122,19 +122,27 @@ export type LoginMethod = 'PASSWORD' | 'CARD' | 'PASSKEY';
 
 export interface MovementRequest {
   userId: string;
+  cardId?: string | null;
   status: 'PENDING' | 'DONE' | 'ABANDONED' | 'EXPIRED' | 'SUPERSEDED';
   expiresAt: Date | string;
 }
 export interface MovementEvent {
   kind: string;
-  method: LoginMethod | null;
+  method: LoginMethod | string | null;
   reason: string | null;
   userId: string | null;
   durationMs: number | null;
   at: Date | string;
+  cardId?: string | null;
+  deviceId?: string | null;
+  branchId?: string | null;
+  withinShift?: boolean | null;
 }
 export interface MovementSession {
   userId: string;
+  cardId?: string | null;
+  deviceId?: string | null;
+  branchId?: string | null;
   method: LoginMethod;
   /** Kart okutmasından sonra açılan oturum (PIN veya geçiş anahtarıyla doğrulanmış) */
   fromCard: boolean;
@@ -161,7 +169,7 @@ export function isAbandoned(r: MovementRequest, now: Date = new Date()): boolean
  * - Yarım kalan, reddedilen kart (SCAN_REJECTED), tüm başarılı girişler (her oturum bir kez, tek yönteme)
  * Oranlar yalnız payda varsa verilir.
  */
-export function loginMovements(input: { requests: MovementRequest[]; events: MovementEvent[]; sessions: MovementSession[]; now?: Date }) {
+export function loginMovements<E extends MovementEvent = MovementEvent>(input: { requests: MovementRequest[]; events: E[]; sessions: MovementSession[]; now?: Date }) {
   const now = input.now ?? new Date();
   const { requests, events, sessions } = input;
   const cardOk = sessions.filter((s) => s.fromCard);
@@ -175,29 +183,52 @@ export function loginMovements(input: { requests: MovementRequest[]; events: Mov
     rejectedCards: events.filter((e) => e.kind === 'SCAN_REJECTED').length,
     allLogins: sessions.length,
   };
-  const people = new Map<string, { userId: string; scans: number; cardLogins: number; failed: number; abandoned: number; otherLogins: number; lockouts: number; lastLoginAt: string | null }>();
-  const person = (id: string) => {
-    let p = people.get(id);
-    if (!p) people.set(id, (p = { userId: id, scans: 0, cardLogins: 0, failed: 0, abandoned: 0, otherLogins: 0, lockouts: 0, lastLoginAt: null }));
+  type Stat = { scans: number; cardLogins: number; failed: number; wrongPin: number; abandoned: number; rejected: number; otherLogins: number; lockouts: number; lastLoginAt: string | null; lastBranchId: string | null; lastDeviceId: string | null; deviceIds: Set<string> };
+  const blank = (): Stat => ({ scans: 0, cardLogins: 0, failed: 0, wrongPin: 0, abandoned: 0, rejected: 0, otherLogins: 0, lockouts: 0, lastLoginAt: null, lastBranchId: null, lastDeviceId: null, deviceIds: new Set() });
+  const people = new Map<string, Stat>();
+  const cards = new Map<string, Stat>();
+  const get = (m: Map<string, Stat>, id: string) => {
+    let p = m.get(id);
+    if (!p) m.set(id, (p = blank()));
     return p;
   };
+  const both = (userId: string | null | undefined, cardId: string | null | undefined, fn: (s: Stat) => void) => {
+    if (userId) fn(get(people, userId));
+    if (cardId) fn(get(cards, cardId));
+  };
   for (const r of requests) {
-    const p = person(r.userId);
-    p.scans++;
-    if (isAbandoned(r, now)) p.abandoned++;
+    both(r.userId, r.cardId, (p) => {
+      p.scans++;
+      if (isAbandoned(r, now)) p.abandoned++;
+    });
   }
   for (const s of sessions) {
-    const p = person(s.userId);
-    if (s.fromCard) p.cardLogins++;
-    else p.otherLogins++;
     const at = new Date(s.createdAt).toISOString();
-    if (!p.lastLoginAt || at > p.lastLoginAt) p.lastLoginAt = at;
+    const apply = (p: Stat, isCard: boolean) => {
+      if (isCard) p.cardLogins++;
+      else p.otherLogins++;
+      if (s.deviceId) p.deviceIds.add(s.deviceId);
+      if (!p.lastLoginAt || at > p.lastLoginAt) {
+        p.lastLoginAt = at;
+        p.lastBranchId = s.branchId ?? null;
+        p.lastDeviceId = s.deviceId ?? null;
+      }
+    };
+    apply(get(people, s.userId), s.fromCard);
+    if (s.cardId && s.fromCard) apply(get(cards, s.cardId), true);
   }
   for (const e of events) {
-    if (!e.userId) continue;
-    if (e.kind === 'VERIFY_FAIL') person(e.userId).failed++;
-    if (e.kind === 'LOCKED') person(e.userId).lockouts++;
+    both(e.userId, e.cardId, (p) => {
+      if (e.kind === 'VERIFY_FAIL') {
+        p.failed++;
+        if (e.reason && WRONG_PIN_REASONS.has(e.reason)) p.wrongPin++;
+      }
+      if (e.kind === 'LOCKED') p.lockouts++;
+      if (e.kind === 'SCAN_REJECTED') p.rejected++;
+    });
   }
+  const out = <K extends string>(m: Map<string, Stat>, key: K) =>
+    [...m.entries()].map(([id, { deviceIds, ...v }]) => ({ [key]: id, ...v, deviceIds: [...deviceIds] }) as { [P in K]: string } & Omit<Stat, 'deviceIds'> & { deviceIds: string[] });
   const reasons = new Map<string, number>();
   for (const e of events) if (e.kind === 'VERIFY_FAIL' || e.kind === 'SCAN_REJECTED' || e.kind === 'LOGIN_FAIL') reasons.set(e.reason ?? 'UNKNOWN', (reasons.get(e.reason ?? 'UNKNOWN') ?? 0) + 1);
   return {
@@ -209,6 +240,54 @@ export function loginMovements(input: { requests: MovementRequest[]; events: Mov
     cardTimed: timed.length,
     lockouts: events.filter((e) => e.kind === 'LOCKED').length,
     failReasons: [...reasons.entries()].map(([reason, count]) => ({ reason, count })).sort((a, b) => b.count - a.count),
-    people: [...people.values()],
+    people: out(people, 'userId'),
+    cards: out(cards, 'cardId'),
+    suspicious: suspiciousMoves(events),
   };
+}
+
+/** Hatalı PIN sayılan doğrulama nedenleri (etkinleştirme kodu ve geçiş anahtarı ayrı tutulur) */
+export const WRONG_PIN_REASONS = new Set(['PIN_WRONG', 'RESUME_PIN_WRONG', 'PIN_CHANGE_WRONG']);
+
+/** Kural tabanlı şüpheli giriş hareketleri; her satır hangi kuralla işaretlendiğini söyler. Kimlik veya içerik tahmini yok. */
+export const SUSPICIOUS_RULES = {
+  LOCKED: 'Deneme sınırına ulaşıldı (10 dk içinde 5 hata)',
+  REPEATED_LOCK: 'Tekrarlanan kilit uyarısı',
+  REVOKED_CARD: 'İptal edilmiş veya askıdaki kart okutuldu',
+  FOREIGN_CARD: 'Başka şubenin, başka müşterinin veya tanınmayan kart',
+  WRONG_ROLE: 'Şube personeli olmayan hesabın kartı veya kapalı hesap',
+  REPEATED_FAIL: 'Aynı kartta dönem içinde 3 veya daha fazla hatalı deneme',
+  OUT_OF_SHIFT: 'Vardiya dışında kartla giriş',
+  STEP_UP_FAIL: 'Yönetici doğrulaması başarısız',
+} as const;
+export type SuspiciousRule = keyof typeof SUSPICIOUS_RULES;
+
+const REJECT_RULE: Record<string, SuspiciousRule> = {
+  CARD_REVOKED: 'REVOKED_CARD',
+  CARD_SUSPENDED: 'REVOKED_CARD',
+  BRANCH_NOT_ALLOWED: 'FOREIGN_CARD',
+  OTHER_TENANT: 'FOREIGN_CARD',
+  CARD_UNKNOWN: 'FOREIGN_CARD',
+  CARD_ROLE: 'WRONG_ROLE',
+  ACCOUNT_DISABLED: 'WRONG_ROLE',
+  EMPLOYEE_INACTIVE: 'WRONG_ROLE',
+};
+
+export function suspiciousMoves<E extends MovementEvent>(events: E[], repeatedFail = 3): { rule: SuspiciousRule; event: E }[] {
+  const out: { rule: SuspiciousRule; event: E }[] = [];
+  const failsByCard = new Map<string, E[]>();
+  for (const e of events) {
+    if (e.kind === 'LOCKED') out.push({ rule: 'LOCKED', event: e });
+    else if (e.kind === 'ALERT') out.push({ rule: 'REPEATED_LOCK', event: e });
+    else if (e.kind === 'SCAN_REJECTED' && e.reason && REJECT_RULE[e.reason]) out.push({ rule: REJECT_RULE[e.reason], event: e });
+    else if (e.kind === 'LOGIN_OK' && e.method === 'CARD' && e.withinShift === false) out.push({ rule: 'OUT_OF_SHIFT', event: e });
+    else if ((e.kind === 'LOGIN_FAIL' || e.kind === 'VERIFY_FAIL') && e.reason === 'STEP_UP_FAILED') out.push({ rule: 'STEP_UP_FAIL', event: e });
+    if (e.kind === 'VERIFY_FAIL' && e.cardId) failsByCard.set(e.cardId, [...(failsByCard.get(e.cardId) ?? []), e]);
+  }
+  for (const fails of failsByCard.values()) {
+    if (fails.length < repeatedFail) continue;
+    const last = fails.reduce((a, b) => (new Date(b.at) > new Date(a.at) ? b : a));
+    out.push({ rule: 'REPEATED_FAIL', event: last });
+  }
+  return out.sort((a, b) => new Date(b.event.at).getTime() - new Date(a.event.at).getTime());
 }

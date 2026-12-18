@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { activationCodeFrom, attemptsLeft, cardNoFrom, cardPayload, cardState, isAbandoned, localNowIso, loginMovements, maskCardNo, parseCardPayload, pinProblem, shouldAlert, withinShiftWindow } from '../src/quick-login';
+import { activationCodeFrom, attemptsLeft, cardNoFrom, cardPayload, cardState, isAbandoned, localNowIso, loginMovements, maskCardNo, suspiciousMoves, parseCardPayload, pinProblem, shouldAlert, withinShiftWindow } from '../src/quick-login';
 
 describe('09.23 PIN kuralları (6 hane)', () => {
   it('geçerli PIN kabul edilir', () => {
@@ -87,6 +87,31 @@ describe('09.23 giriş hareketi sayaçları (kabul senaryosu 1)', () => {
     expect(b.people[0]).toMatchObject({ userId: 'u1', scans: 2, cardLogins: 1, failed: 2, abandoned: 1, otherLogins: 1, lastLoginAt: '2026-12-18T09:30:00.000Z' });
     expect(a.cardMedianMs).toBe(5000);
     expect(loginMovements({ requests: [], events: [], sessions: [] }).passwordlessShare).toBeNull();
+  });
+  it('kart bazında okutma, giriş, hatalı PIN, son şube ve cihaz', () => {
+    const ev = (kind: string, reason: string | null, extra: object = {}) => ({ kind, method: 'CARD' as const, reason, userId: 'u1', durationMs: null, at: t, cardId: 'c1', deviceId: 'd1', branchId: 'b1', ...extra });
+    const m = loginMovements({
+      requests: [{ userId: 'u1', cardId: 'c1', status: 'DONE', expiresAt: t }, { userId: 'u1', cardId: 'c2', status: 'EXPIRED', expiresAt: t }],
+      events: [ev('VERIFY_FAIL', 'PIN_WRONG'), ev('VERIFY_FAIL', 'ACTIVATION_WRONG'), ev('SCAN_REJECTED', 'CARD_REVOKED', { cardId: 'c2' })],
+      sessions: [
+        { userId: 'u1', cardId: 'c1', deviceId: 'd1', branchId: 'b1', method: 'CARD', fromCard: true, createdAt: '2026-12-18T08:00:00Z' },
+        { userId: 'u1', cardId: 'c1', deviceId: 'd2', branchId: 'b1', method: 'CARD', fromCard: true, createdAt: '2026-12-18T09:00:00Z' },
+        { userId: 'u1', method: 'PASSWORD', fromCard: false, createdAt: '2026-12-18T07:00:00Z' },
+      ],
+      now,
+    });
+    const c1 = m.cards.find((c) => c.cardId === 'c1')!;
+    expect(c1).toMatchObject({ scans: 1, cardLogins: 2, failed: 2, wrongPin: 1, lastDeviceId: 'd2', lastBranchId: 'b1', otherLogins: 0 });
+    expect(c1.deviceIds.sort()).toEqual(['d1', 'd2']);
+    expect(m.cards.find((c) => c.cardId === 'c2')).toMatchObject({ scans: 1, abandoned: 1, rejected: 1, cardLogins: 0 });
+    expect(m.people[0]).toMatchObject({ scans: 2, cardLogins: 2, otherLogins: 1, wrongPin: 1, lastDeviceId: 'd2' });
+  });
+  it('şüpheli hareketler kurala göre işaretlenir, normal giriş işaretlenmez', () => {
+    const e = (kind: string, reason: string | null, extra: object = {}) => ({ kind, method: 'CARD' as const, reason, userId: 'u1', durationMs: null, at: t, cardId: 'c1', ...extra });
+    const rules = (xs: ReturnType<typeof e>[]) => suspiciousMoves(xs).map((x) => x.rule).sort();
+    expect(rules([e('LOGIN_OK', null, { withinShift: true }), e('VERIFY_FAIL', 'PIN_WRONG'), e('VERIFY_FAIL', 'PIN_WRONG')])).toEqual([]);
+    expect(rules([e('VERIFY_FAIL', 'PIN_WRONG'), e('VERIFY_FAIL', 'PIN_WRONG'), e('VERIFY_FAIL', 'PIN_WRONG')])).toEqual(['REPEATED_FAIL']);
+    expect(rules([e('LOCKED', 'CARD_FAIL_LIMIT'), e('ALERT', 'CARD_REPEATED_LOCK'), e('SCAN_REJECTED', 'CARD_REVOKED'), e('SCAN_REJECTED', 'BRANCH_NOT_ALLOWED'), e('LOGIN_OK', null, { withinShift: false }), e('LOGIN_FAIL', 'STEP_UP_FAILED')])).toEqual(['FOREIGN_CARD', 'LOCKED', 'OUT_OF_SHIFT', 'REPEATED_LOCK', 'REVOKED_CARD', 'STEP_UP_FAIL']);
   });
   it('süresi geçmiş bekleyen tarama yarım kalandır', () => {
     expect(isAbandoned({ userId: 'u', status: 'PENDING', expiresAt: '2026-12-18T09:59:00Z' }, now)).toBe(true);
