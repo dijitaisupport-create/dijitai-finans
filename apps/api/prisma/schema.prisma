@@ -2634,3 +2634,19 @@ model LeaveAttachment {
 
   @@map("leave_attachment")
 }
+
+/// Paket 10: müşteri lisansı ve kotaları. Satır yoksa veya alan boşsa sınırsız. Uygulama yalnız okur; plan-cli (sahip rolü) yazar.
+model TenantPlan {
+  tenantId           String    @id @db.Uuid
+  planName           String?
+  maxBusinesses      Int?
+  maxBranches        Int?
+  maxActiveUsers     Int?
+  maxActiveEmployees Int?
+  maxDocumentMb      Int?
+  validUntil         DateTime? @db.Date
+  note               String?
+  updatedAt          DateTime  @default(now())
+
+  @@map("tenant_plan")
+}

@@ -6,7 +6,7 @@
  */
 import * as core from '@dijitai-finans/core';
 import { randomBytes } from 'node:crypto';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import request from 'supertest';
 import { freshTenant, login, makeApp, secondTenant } from './helpers';
@@ -104,6 +104,10 @@ describe('09.32 unvan, yetki ve şube izolasyonu', () => {
 
 describe('09.32 ekip merkezi: planlanan ve gerçekleşen ayrı', () => {
   it('mesaide, geç kalan, izinli, raporlu, başka şubeye giden ve gelen; kişi detayı hassas alan içermez', async () => {
+    // Senaryo "2 saat önce başlayan vardiya" ister; gece yarısından hemen sonra bu aynı gün içinde kurulamaz.
+    // Saat yalnız Date için bugünün öğlesine sabitlenir (zamanlayıcılar gerçek kalır).
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date(`${today()}T12:00:00+03:00`) });
+    onTestFinished(() => { vi.useRealTimers(); });
     const { t, y, staff, plain, br, otherBr, ws } = await setup('o1');
     const before = await finCounts(t.db, t.tenantId);
     const m = await staff('Ekip Yöneticisi', { manager: true });

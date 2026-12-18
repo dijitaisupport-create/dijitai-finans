@@ -1,5 +1,8 @@
 # Devir notu (HANDOVER)
 
+## Paket 10 (19.12.2026, yayında değil)
+- Dal `claude/paket-10-kurulum-dayaniklilik` (71c4f20 üstüne). Uç taraması, lisans/kota (varsayılan sınırsız), restore.sh KEEP_OWNERSHIP, felaket kurtarma kılavuzu. +1 migration (52→53). Rapor `docs/paket-10/PAKET-10-TESLIM-RAPORU.md`.
+
 ## Yayın hazırlığı 09.24–09.33 (18.12.2026)
 - Dal `claude/yayin-hazirligi-09-24-09-33` (09.33 üstüne). Yayında değil. Yayın sırası, prova sonuçları, pilot açılış listesi ve bekleyen kararlar: `docs/yayin-09.24-09.33/YAYIN-HAZIRLIGI.md`.
 - Paket 10 kapsamı hâlâ tanımsız; kullanıcıya seçenek kartı soruldu.

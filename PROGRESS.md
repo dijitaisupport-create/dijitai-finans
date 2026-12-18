@@ -486,3 +486,10 @@ Yayın adayı f843ff5 korunuyor; yeni commit'ler aynı dalda (`claude/project-th
 - 48→52 yerel prova: `compare-snapshot.sh` GEÇTİ, eski tablo sayıları ve finans karmaları aynı; eski ve yeni kod duman testi geçti. Ayrıntı `docs/yayin-09.24-09.33/YAYIN-HAZIRLIGI.md`.
 - Merkez Şube ayarlarına geç kalma toleransı ve aynı anda mola sınırı eklendi. API 299 geçti (3 atlandı), ilgili e2e 6/6.
 - YAYINDA 2026-12-18 23:37 TSİ (71c4f20, 52 migration); geri dönüş release.sh 41a8b65.
+
+## Paket 10 — müşteri kurulumu, uç taraması, lisans/kota, felaket kurtarma (19.12.2026, yayında değil)
+- Kullanıcı "sıradaki aşamaya geç"; kapsam CLAUDE.md §6 adım 8'den seçildi (Paket 10 tanımı projede yoktu).
+- 445 uçluk otomatik yetki ve müşteri ayrımı taraması (`paket10-uc-taramasi`); logo/renk uçlarında 500 düzeltildi; P2025 artık 404.
+- `tenant_plan` + `assertQuota` + plan-cli + Sistem durumu "Lisans ve kullanım" kartı; varsayılan sınırsız.
+- `restore.sh KEEP_OWNERSHIP=1`; yerel felaket kurtarma provası geçti; `docs/FELAKET-KURTARMA.md`.
+- Testler: core 253, API 309 (+3 atlandı), e2e 158 (iki saate/güne bağlı test düzeltildi). Rapor `docs/paket-10/PAKET-10-TESLIM-RAPORU.md`.

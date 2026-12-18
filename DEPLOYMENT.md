@@ -211,6 +211,12 @@ Migration içeren her sürümden önce sunucuda root ile çalıştırılır; can
 - Yerel prova, yayın sırası, yayın sonrası salt okunur kontroller, pilot açılış listesi ve geri dönüş: `docs/yayin-09.24-09.33/YAYIN-HAZIRLIGI.md`. Prova: `compare-snapshot.sh` GEÇTİ, eski tabloların satır sayıları ve finans karmaları aynı.
 - Geri dönüş `release.sh 41a8b657c442984fc2aff098f90a1a3d682b6ab0`; eski kod 52 migration'lı şemada 249/249.
 
+### 9.13 Paket 10 — lisans/kota, uç taraması, felaket kurtarma (yayında değil)
+- Migration `20261231010000_paket_10_plan` (ekleyici, 52→53): `tenant_plan` (RLS; finans_app yalnız SELECT). Satır yoksa sınırsız.
+- Sınır yönetimi yalnız sunucuda: `set -a; . /etc/dijitai-finans/migrate.env; set +a; node /opt/dijitai-finans/current/apps/api/dist/admin/plan-cli.js --slug <kısa-ad> [--isletme N --sube N --kullanici N --personel N --belge-mb N --bitis YYYY-AA-GG]` ("yok" sınırı kaldırır).
+- `restore.sh` yeni `KEEP_OWNERSHIP=1` kipi (felaket kurtarma; sahiplik ve haklar korunur). Haftalık geri yükleme testi varsayılan kipte kalır. Kılavuz: `docs/FELAKET-KURTARMA.md`.
+- Geri dönüş `release.sh 71c4f20fba170becfe1a5ebccb0915b3028da45b`; eski kod tenant_plan'ı kullanmaz.
+
 ## 10. Yayın kapısı (her sürüm)
 
 - Birim, gerçek PostgreSQL entegrasyon, Playwright (masaüstü + mobil), tip kontrolü, lint ve derleme geçti.

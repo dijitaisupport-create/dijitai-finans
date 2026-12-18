@@ -33,6 +33,7 @@ export default function SystemStatusPage() {
           <li>Sunucudaki başka uygulamaların ayrıntısı toplanmaz; yalnız bu uygulamanın hizmetleri ve sunucunun toplam kaynakları izlenir.</li>
         </ul>
       </ProcedureNote>
+      <LicenseCard />
       {loading && !data ? <Loading /> : error ? <ErrorState error={error} onRetry={reload} /> : data ? (
         !data.configured ? (
           <EmptyState title="Sistem izleme bu ortamda kapalı" reason="Durum dosyalarının klasörü (OPS_STATUS_DIR) tanımlanmamış. Canlı sunucuda kurulum betiği bu klasörü oluşturur; geliştirme ortamında boş görünmesi normaldir." />
@@ -47,6 +48,39 @@ export default function SystemStatusPage() {
         )
       ) : null}
     </>
+  );
+}
+
+interface License { planName: string | null; validUntil: string | null; expired: boolean; items: { kind: string; label: string; used: number; limit: number | null; full: boolean }[] }
+
+/** Paket 10: lisans ve kullanım. Sınırlar yalnız yeni kayıt açmayı durdurur; var olan kayıtlar etkilenmez. */
+function LicenseCard() {
+  const { data, error, loading, reload } = useApi<License>('/kurulum/lisans');
+  const full = data?.items.filter((i) => i.full) ?? [];
+  return (
+    <Card title="Lisans ve kullanım" subtitle={data ? `${data.planName ? `Plan: ${data.planName}` : 'Plan tanımlanmamış (sınırsız)'}${data.validUntil ? ` · Geçerlilik ${new Date(`${data.validUntil}T00:00:00`).toLocaleDateString('tr-TR')}` : ''}` : undefined}>
+      {loading && !data ? <Loading /> : error ? <ErrorState error={error} onRetry={reload} /> : data ? (
+        <div className="stack">
+          {data.expired ? <Alert tone="warning" title="Lisans süresi doldu">Kayıtlarınıza erişim ve çalışma devam eder. Yenilemek için Dijitai ile görüşün.</Alert> : null}
+          {full.length ? <Alert tone="warning" title="Bazı sınırlara ulaşıldı">{full.map((i) => i.label).join(', ')} için yeni kayıt açılamaz. Var olan kayıtlar etkilenmez. Sınırı genişletmek için Dijitai ile görüşün.</Alert> : null}
+          <div className="dj-table-wrap">
+            <table className="dj-table">
+              <thead><tr><th>Kalem</th><th className="num">Kullanılan</th><th className="num">Sınır</th></tr></thead>
+              <tbody>
+                {data.items.map((i) => (
+                  <tr key={i.kind}>
+                    <td>{i.label}</td>
+                    <td className="num">{i.used.toLocaleString('tr-TR')}</td>
+                    <td className="num">{i.limit == null ? 'Sınırsız' : i.limit.toLocaleString('tr-TR')}{i.full ? <><br /><StatusBadge tone="warning">Sınırda</StatusBadge></> : null}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <p className="dj-small muted" style={{ margin: 0 }}>Sınırlar yalnız yeni işletme, şube, kullanıcı, personel veya belge eklemeyi durdurur. Hiçbir kayıt silinmez veya kapatılmaz.</p>
+        </div>
+      ) : null}
+    </Card>
   );
 }
 

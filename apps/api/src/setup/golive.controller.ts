@@ -7,6 +7,7 @@ import { dateOf, fmtDate, isoDate, uuid } from '../common/validate';
 import { Auth, CenterStaff, Roles } from '../auth/decorators';
 import { AuthContext, canSeeBusiness, hasPermission } from '../auth/context';
 import { LedgerService } from '../ledger/ledger.service';
+import { quotaOverview } from '../common/quota';
 
 /** Önerilen başlangıç: kullanıcının hedefi 1 Ocak 2027 (kayıtlı tarih yoksa öneri olarak gösterilir, kaydedilmez) */
 const SUGGESTED_START = '2027-01-01';
@@ -39,6 +40,13 @@ export class GoLiveController {
     private readonly db: PrismaService,
     private readonly ledger: LedgerService,
   ) {}
+
+  /** Paket 10: lisans ve kullanım (yalnız merkez yöneticisi görür; sınırları yalnız Dijitai sunucu komutuyla değiştirir) */
+  @Roles('CENTER_ADMIN')
+  @Get('lisans')
+  license(@Auth() ctx: AuthContext) {
+    return this.db.tx(ctx, (tx) => quotaOverview(tx));
+  }
 
   @CenterStaff()
   @Get('baslangic')

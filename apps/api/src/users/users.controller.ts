@@ -10,6 +10,7 @@ import { endSessionsTx } from '../auth/auth.service';
 import { closeQuickLoginForEmployee } from '../auth/quick-login.service';
 import { randomBytes } from 'node:crypto';
 import { linkHash } from '../auth/auth.service';
+import { assertQuota } from '../common/quota';
 
 const ScopeEntry = z.object({ businessId: uuid.optional(), branchId: uuid.optional() }).refine((v) => v.businessId || v.branchId, 'İşletme veya şube seçin');
 export const PermissionEnum = z.enum(['approve', 'payroll', 'import', 'period_close', 'manage_users', 'documents', 'informal_cash', 'partners', 'branch_manager', 'branch_cash']);
@@ -69,6 +70,7 @@ export class UsersController {
       await this.checkScopes(tx, dto.scopes);
       if (await tx.user.findUnique({ where: { email: dto.email.toLowerCase() }, select: { id: true } })) throw new DomainError('Bu e-posta ile bir hesap zaten var', 'EMAIL_TAKEN', 409);
       const passwordHash = await hashPassword(dto.password);
+      await assertQuota(tx, 'activeUser');
       const u = await tx.user.create({ data: { tenantId: ctx.tenantId, email: dto.email.toLowerCase(), name: dto.name, role: dto.role, passwordHash, permissions: dto.permissions, scopes: { create: dto.scopes.map((s) => ({ businessId: s.businessId ?? null, branchId: s.branchId ?? null })) } } });
       await tx.auditLog.create({ data: { tenantId: ctx.tenantId, userId: ctx.userId, action: 'user.create', entity: 'user', entityId: u.id, data: { role: dto.role, scopes: dto.scopes.length } } });
       return { id: u.id, active: dto.role === 'CENTER_ADMIN' || dto.scopes.length > 0 };
@@ -101,6 +103,7 @@ export class UsersController {
         await tx.userScope.deleteMany({ where: { userId: id } });
         await tx.userScope.createMany({ data: dto.scopes.map((s) => ({ tenantId: ctx.tenantId, userId: id, businessId: s.businessId ?? null, branchId: s.branchId ?? null })) });
       }
+      if (dto.status === 'ACTIVE' && u.status !== 'ACTIVE') await assertQuota(tx, 'activeUser');
       await tx.user.update({ where: { id }, data: { name: dto.name, role: dto.role, permissions: dto.permissions ?? undefined, status: dto.status ?? undefined, scopeVersion: { increment: 1 } } });
       // Paket 09.23: yetki değişikliği açık oturumları sunucuda da kapatır; kapatılan hesap veya
       // şube personeli dışına çıkan rol için hızlı giriş kartı kalıcı iptal edilir.

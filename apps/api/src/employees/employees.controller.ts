@@ -8,6 +8,7 @@ import { Auth, CenterStaff, RequirePermission } from '../auth/decorators';
 import { AuthContext, hasPermission, inScope } from '../auth/context';
 import { LedgerService } from '../ledger/ledger.service';
 import { syncQuickLoginForEmployee } from '../auth/quick-login.service';
+import { assertQuota } from '../common/quota';
 
 const PAYROLL_CATEGORY = 'Personel maaşı';
 
@@ -221,6 +222,7 @@ export class EmployeesController {
       if (dto.branchId) await this.branchOf(tx, dto.branchId, dto.businessId, dto.startDate ?? core.todayInTz());
       officialOk(dto.monthlySalary, dto.officialSalary);
       grossOk(dto.monthlySalary, dto.grossSalary);
+      await assertQuota(tx, 'activeEmployee');
       const e = await tx.employee.create({ data: { tenantId: ctx.tenantId, businessId: dto.businessId, branchId: dto.branchId ?? null, fullName: dto.fullName, title: dto.title, monthlySalary: dto.monthlySalary, officialSalary: dto.officialSalary ?? null, sgkMonthly: dto.sgkMonthly ?? null, grossSalary: dto.grossSalary ?? null, bonusMonthly: dto.bonusMonthly ?? null, mealAllowance: dto.mealAllowance ?? null, transportAllowance: dto.transportAllowance ?? null, sgkEmployee: dto.sgkEmployee ?? null, payChannel: dto.payChannel ?? null, startDate: dto.startDate ? dateOf(dto.startDate) : null, note: dto.note || null } });
       await tx.employeePayHistory.create({ data: { tenantId: ctx.tenantId, employeeId: e.id, effectiveFrom: dateOf(dto.startDate ?? core.todayInTz()), ...historyRow(e), reason: 'İşe giriş', changedById: ctx.userId } });
       await tx.employeeAssignment.create({ data: { tenantId: ctx.tenantId, employeeId: e.id, effectiveFrom: dateOf(dto.startDate ?? core.todayInTz()), businessId: e.businessId, branchId: e.branchId, reason: 'İşe giriş', changedById: ctx.userId } });
@@ -247,6 +249,7 @@ export class EmployeesController {
         if (!inScope(ctx.scope, e.businessId, dto.branchId)) throw new DomainError('Kapsam dışı şube', 'OUT_OF_SCOPE', 403);
         await this.branchOf(tx, dto.branchId, e.businessId, core.todayInTz());
       }
+      if (dto.active === true && !e.active) await assertQuota(tx, 'activeEmployee');
       await tx.employee.update({
         where: { id },
         data: {

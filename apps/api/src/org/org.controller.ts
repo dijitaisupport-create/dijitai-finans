@@ -5,6 +5,7 @@ import { DomainError } from '../common/errors';
 import { Auth, CenterStaff, Roles } from '../auth/decorators';
 import { AuthContext, canSeeBusiness, canSeeInformal, hasPermission } from '../auth/context';
 import { dateOf, fmtDate, isoDate, uuid } from '../common/validate';
+import { assertQuota } from '../common/quota';
 
 const BusinessDto = z.object({ name: z.string().trim().min(2).max(120), shortName: z.string().trim().min(1).max(30) });
 const BranchDto = z.object({ name: z.string().trim().min(2).max(120), code: z.string().trim().min(1).max(20), city: z.string().trim().max(60).optional(), businessId: uuid, validFrom: isoDate });
@@ -112,6 +113,7 @@ export class OrgController {
     if (!ctx.scope.all) throw new DomainError('Yeni işletme yalnız tüm grup yetkisiyle açılabilir', 'FORBIDDEN', 403);
     return this.db.tx(ctx, async (tx) => {
       const group = await tx.group.findFirstOrThrow();
+      await assertQuota(tx, 'business');
       const b = await tx.business.create({ data: { tenantId: ctx.tenantId, groupId: group.id, name: dto.name, shortName: dto.shortName } });
       await tx.auditLog.create({ data: { tenantId: ctx.tenantId, userId: ctx.userId, action: 'business.create', entity: 'business', entityId: b.id } });
       return { id: b.id };
@@ -133,6 +135,7 @@ export class OrgController {
       const same = (a: string, b: string) => a.toLocaleLowerCase('tr-TR') === b.toLocaleLowerCase('tr-TR');
       if ((await tx.business.findMany({ select: { name: true } })).some((b) => same(b.name, dto.name))) throw new DomainError('Bu adla bir işletme veya birim zaten var', 'DUPLICATE', 409);
       const group = await tx.group.findFirstOrThrow();
+      await assertQuota(tx, 'business');
       const b = await tx.business.create({ data: { tenantId: ctx.tenantId, groupId: group.id, name: dto.name, shortName: dto.name.slice(0, 30), standalone: true } });
       const acc = await tx.moneyAccount.create({ data: { tenantId: ctx.tenantId, businessId: b.id, name: `${dto.name} Kasası`.slice(0, 120), kind: 'CASH', isAvailable: true, informal: true } });
       let activityId = dto.activityId;
@@ -180,6 +183,7 @@ export class OrgController {
     const dto = BranchDto.parse(body);
     return this.db.tx(ctx, async (tx) => {
       if (!canSeeBusiness(ctx.scope, dto.businessId)) throw new DomainError('Kapsam dışı işletme', 'OUT_OF_SCOPE', 403);
+      await assertQuota(tx, 'branch');
       const br = await tx.branch.create({ data: { tenantId: ctx.tenantId, name: dto.name, code: dto.code, city: dto.city } });
       await tx.branchAssignment.create({ data: { tenantId: ctx.tenantId, branchId: br.id, businessId: dto.businessId, validFrom: dateOf(dto.validFrom) } });
       return { id: br.id };

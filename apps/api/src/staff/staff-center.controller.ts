@@ -15,6 +15,7 @@ import { hashPassword } from '../auth/password';
 import { syncQuickLoginForEmployee } from '../auth/quick-login.service';
 import { randomBytes } from 'node:crypto';
 import { branchStaffRules, createInvite, PermissionEnum } from '../users/users.controller';
+import { assertQuota } from '../common/quota';
 
 const RoleDto = z.object({ name: z.string().trim().min(2, 'Görev adı en az 2 karakter').max(60), active: z.boolean().optional(), sortOrder: z.number().int().min(0).max(9999).optional() }).strict();
 const CardDto = z
@@ -231,6 +232,7 @@ export class StaffCenterController {
       }
       if (d.role === 'CENTER_ADMIN' && !ctx.scope.all) throw new DomainError('Sınırlı kapsamlı yönetici, merkez yöneticisi hesabı açamaz', 'OUT_OF_SCOPE', 403);
       const passwordHash = await hashPassword(d.mode === 'PASSWORD' ? d.password! : randomBytes(32).toString('base64url'));
+      await assertQuota(tx, 'activeUser');
       const u = await tx.user.create({ data: { tenantId: ctx.tenantId, email, name: e.fullName, role: d.role, passwordHash, permissions, scopes: { create: scopes.map((x) => ({ businessId: x.businessId ?? null, branchId: x.branchId ?? null })) } } });
       await tx.employee.update({ where: { id }, data: { userId: u.id } });
       const invite = d.mode === 'INVITE' ? await createInvite(tx, ctx, u.id) : null;

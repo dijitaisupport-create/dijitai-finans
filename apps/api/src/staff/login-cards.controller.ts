@@ -545,7 +545,7 @@ export class LoginCardsController {
     const hex = z.string().regex(/^#[0-9A-Fa-f]{6}$/, 'Renk #RRGGBB biçiminde olmalı').nullable();
     const d = z.object({ color: hex, textColor: hex.optional() }).strict().parse(body);
     return this.db.tx(ctx, async (tx) => {
-      if (!ctx.scope.all && !ctx.scope.businessIds.includes(businessId)) throw new NotFoundException({ message: 'İşletme bulunamadı', code: 'NOT_FOUND' });
+      if ((!ctx.scope.all && !ctx.scope.businessIds.includes(businessId)) || !(await tx.business.findFirst({ where: { id: businessId }, select: { id: true } }))) throw new NotFoundException({ message: 'İşletme bulunamadı', code: 'NOT_FOUND' });
       const textColor = d.textColor === undefined ? undefined : d.textColor;
       if (d.color && textColor && core.contrastRatio(d.color, textColor) < 4.5) throw new DomainError(`Yazı rengi zemin üzerinde okunmuyor (kontrast ${core.contrastRatio(d.color, textColor).toFixed(1)}:1, en az 4,5:1)`, 'LOW_CONTRAST');
       await tx.business.update({ where: { id: businessId }, data: { passColor: d.color, ...(textColor !== undefined ? { passTextColor: textColor } : {}) } });
@@ -565,7 +565,7 @@ export class LoginCardsController {
     if (!type) throw new DomainError('Logo PNG, JPEG veya WebP olmalı (SVG kabul edilmez)', 'FILE_TYPE');
     if (file.size > core.PASS_LOGO_MAX_BYTES) throw new DomainError('Logo en çok 256 KB olabilir', 'FILE_TOO_LARGE');
     return this.db.tx(ctx, async (tx) => {
-      if (!ctx.scope.all && !ctx.scope.businessIds.includes(businessId)) throw new NotFoundException({ message: 'İşletme bulunamadı', code: 'NOT_FOUND' });
+      if ((!ctx.scope.all && !ctx.scope.businessIds.includes(businessId)) || !(await tx.business.findFirst({ where: { id: businessId }, select: { id: true } }))) throw new NotFoundException({ message: 'İşletme bulunamadı', code: 'NOT_FOUND' });
       const at = new Date();
       await tx.business.update({ where: { id: businessId }, data: { passLogo: new Uint8Array(file.buffer), passLogoType: type, passLogoAt: at } });
       await tx.auditLog.create({ data: { tenantId: ctx.tenantId, userId: ctx.userId, action: 'business.pass_logo', entity: 'business', entityId: businessId, data: { bytes: file.size, type } } });
@@ -578,7 +578,7 @@ export class LoginCardsController {
     this.manage(ctx);
     uuid.parse(businessId);
     return this.db.tx(ctx, async (tx) => {
-      if (!ctx.scope.all && !ctx.scope.businessIds.includes(businessId)) throw new NotFoundException({ message: 'İşletme bulunamadı', code: 'NOT_FOUND' });
+      if ((!ctx.scope.all && !ctx.scope.businessIds.includes(businessId)) || !(await tx.business.findFirst({ where: { id: businessId }, select: { id: true } }))) throw new NotFoundException({ message: 'İşletme bulunamadı', code: 'NOT_FOUND' });
       await tx.business.update({ where: { id: businessId }, data: { passLogo: null, passLogoType: null, passLogoAt: null } });
       await tx.auditLog.create({ data: { tenantId: ctx.tenantId, userId: ctx.userId, action: 'business.pass_logo_remove', entity: 'business', entityId: businessId } });
       return { ok: true };

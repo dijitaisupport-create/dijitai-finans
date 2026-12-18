@@ -265,3 +265,9 @@ Kaynak: kullanıcının yüklediği `docs/DIJITAI-KURUMSAL-TASARIM-STANDARDI-V1.
 - Sağlık raporu açıklaması ve belgesi yalnız merkez yöneticisi, bordro izni ve talep sahibi; belge ayrı tablo, içerik baytıyla tür doğrulama, ≤2 MB.
 - Değişiklik bildiriminin tekrar anahtarı vardiyanın son durum özeti; değiş tokuş = iki satırı silip kişileri değiştirerek yeniden oluşturma (gerçekleşen kaydı varsa yok).
 - Merkez kapsam kontrolü tek sorgu; önbellek ölçümsüz kurulmadı.
+
+## 2026-12-19 — Paket 10
+- Lisans sınırları yalnız yeni kayıt açmayı/etkinleştirmeyi durdurur; var olan kayıtlar asla kapatılmaz. Süre dolması yalnız uyarıdır. Değerler ticari karar olduğundan girilmedi (sınırsız).
+- Sınırları uygulama değil, yalnız sahip rolüyle çalışan sunucu komutu değiştirir (uygulama rolü SELECT).
+- Kota sayımında eşzamanlılık kilidi yok (en çok bir kayıt aşım riski kabul edildi).
+- Felaket kurtarmada geri yükleme sahiplik ve haklarla yapılır (KEEP_OWNERSHIP=1); haftalık test sahipsiz kipte kalır.

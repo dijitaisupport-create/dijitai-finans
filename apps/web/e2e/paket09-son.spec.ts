@@ -161,6 +161,9 @@ test('09.18–09.20 personel ihtiyacı, karttan hesap ve davet, Kim Nerede şube
   await expect(nd.getByRole('cell', { name: '09:00–17:00' })).toBeVisible();
   await page.keyboard.press('Escape');
   // Hafta içi bir gün seç (Pazartesi), 99 kişilik ihtiyaç karşılanamaz → eksik gösterilir
+  // Dar ekranda gün seçici bugünü açar; hafta sonu çalışınca hafta içi ihtiyaç görünmez, bu yüzden Pazartesi seçilir
+  const monday = page.getByText(/^Pzt \d+$/).locator('visible=true');
+  if (await monday.count()) await monday.first().click();
   await expect(page.getByText(/kişi eksik/).locator('visible=true').first()).toBeVisible();
   await noHorizontalOverflow(page);
   await shots('vardiya-ihtiyac', page);

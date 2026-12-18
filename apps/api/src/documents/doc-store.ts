@@ -3,6 +3,7 @@ import { fileDigest } from '@dijitai-finans/core/import';
 import { Prisma } from '../generated/prisma/client';
 import { Tx } from '../common/prisma.service';
 import { DomainError } from '../common/errors';
+import { assertQuota } from '../common/quota';
 
 export const MAX_DOC_BYTES = 10 * 1024 * 1024;
 /** İzin verilen türler: içerik imzasına (magic bytes) göre doğrulanır, dosya uzantısına güvenilmez */
@@ -52,6 +53,7 @@ export async function storeBranchDocument(
   }
   const fileName = safeFileName(file.originalname, sig.ext);
   const c = core.classifyDocument({ fileName, userType: a.userType ?? null });
+  await assertQuota(tx, 'documentMb', { addBytes: file.size });
   const d = await tx.document.create({
     data: {
       tenantId: a.tenantId,

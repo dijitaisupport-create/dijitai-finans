@@ -70,6 +70,11 @@ export class AllExceptionsFilter implements ExceptionFilter {
       res.status(422).json({ statusCode: 422, code: 'SCHEDULE_INVALID', message: e.message });
       return;
     }
+    if ((e as { code?: unknown })?.code === 'P2025') {
+      // Güncellenecek/silinecek kayıt yok: RLS başka müşterinin kaydını gizlediğinde de buraya düşer. 500 yerine 404.
+      res.status(404).json({ statusCode: 404, code: 'NOT_FOUND', message: 'Kayıt bulunamadı' });
+      return;
+    }
     const pg = findPgError(e);
     if (pg?.code === 'P0001') {
       res.status(422).json({ statusCode: 422, code: /kilitli/.test(pg.message ?? '') ? 'PERIOD_LOCKED' : 'RULE', message: (pg.message ?? '').replace(/\(.*?\)$/, '').trim() });

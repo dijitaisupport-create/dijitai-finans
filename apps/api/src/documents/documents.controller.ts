@@ -9,6 +9,7 @@ import { DomainError } from '../common/errors';
 import { fmtDate, month, uuid } from '../common/validate';
 import { Auth, CenterStaff, RequirePermission } from '../auth/decorators';
 import { AuthContext, hasPermission, inScope } from '../auth/context';
+import { assertQuota } from '../common/quota';
 
 const MAX_BYTES = 10 * 1024 * 1024;
 /** İzin verilen türler: içerik imzasına (magic bytes) göre doğrulanır, dosya uzantısına güvenilmez */
@@ -92,6 +93,7 @@ export class DocumentsController {
       // Dosya adı yalnız gösterim için; yol ve denetim karakterleri temizlenir
       const decoded = Buffer.from(file.originalname, "latin1").toString("utf8");
       const base = decoded.split(/[\\/]/).pop()!.replace(/[\u0000-\u001f\u007f"<>|:*?]/g, '').trim().slice(0, 120) || `belge.${sig.ext}`;
+      await assertQuota(tx, 'documentMb', { addBytes: file.size });
       const d = await tx.document.create({ data: { tenantId: ctx.tenantId, businessId: t.businessId, journalId: dto.journalId ?? null, eInvoiceId: dto.eInvoiceId ?? null, leaseId: dto.leaseId ?? null, kind: dto.kind, fileName: base, mimeType: sig.mime, size: file.size, sha256: sha, note: dto.note ?? null, createdById: ctx.userId } });
       await tx.documentContent.create({ data: { documentId: d.id, tenantId: ctx.tenantId, data: new Uint8Array(file.buffer) } });
       await tx.auditLog.create({ data: { tenantId: ctx.tenantId, userId: ctx.userId, action: 'document.upload', entity: 'document', entityId: d.id, data: { kind: dto.kind, size: file.size, target: dto.journalId ? 'journal' : dto.eInvoiceId ? 'e_invoice' : 'lease' } } });
