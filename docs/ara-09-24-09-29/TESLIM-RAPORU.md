@@ -1,7 +1,7 @@
 # Ara paket 09.24–09.29 — Teslim raporu
 
 - Tarih: 2026-12-18
-- Dal: `claude/ara-09-24-09-29`. Başlangıç noktası 255ce85; bu, canlıdaki 41a8b65 ile yayın kaydının birleşimidir. Son commit için `git log -1` çalıştırın.
+- Dal: `claude/ara-09-24-09-29`. Başlangıç noktası 255ce85; bu, canlıdaki 41a8b65 ile yayın kaydının birleşimidir. Kod ve rapor commit a009724 ile gönderildi.
 - **Yayın durumu: YAYINDA DEĞİL.** Canlıya bağlanılmadı ve canlı veritabanına kayıt yazılmadı. Paket 10'a başlanmadı.
 - İstek dosyası: `docs/ara-09-24-09-29/ISTEK.md`.
 - Ekran görüntüleri: `/mnt/project-files/ara-09-24-09-29/ekranlar/` (57 dosya, sentetik veriyle).
