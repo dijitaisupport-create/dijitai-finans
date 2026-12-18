@@ -13,7 +13,7 @@ import { endSessionsTx, loginEventData } from '../auth/auth.service';
 const hm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Saat SS:DD biçiminde olmalı');
 const brk = z.number().int().min(0, 'Mola 0 veya daha büyük olmalı').max(240, 'Mola en çok 240 dakika');
 const note = z.string().trim().max(200).nullable().optional();
-const kind = z.enum(['WORK', 'WEEKLY_OFF', 'ANNUAL_LEAVE', 'OTHER_LEAVE']);
+const kind = z.enum(['WORK', 'WEEKLY_OFF', 'ANNUAL_LEAVE', 'OTHER_LEAVE', 'SICK_LEAVE']);
 const week = z.object({ hafta: isoDate.optional() });
 
 const AssignDto = z
@@ -44,14 +44,16 @@ export const NeedDto = z
     weekday: z.number().int().min(1).max(7).nullable().optional(),
     date: isoDate.nullable().optional(),
     label: z.string().trim().max(60).nullable().optional(),
-    jobRoleId: uuid,
+    /** Görev veya departman (tam olarak biri) */
+    jobRoleId: uuid.nullable().optional(),
+    departmentId: uuid.nullable().optional(),
     start: hm,
     end: hm,
     count: z.number().int().min(1, 'Kişi sayısı en az 1').max(99, 'Kişi sayısı en çok 99'),
   })
   .strict();
 const TemplateDto = z
-  .object({ id: uuid.optional(), name: z.string().trim().min(2, 'Şablon adı en az 2 karakter').max(40), kind, startTime: hm.nullable().optional(), endTime: hm.nullable().optional(), breakMinutes: brk.optional(), active: z.boolean().optional() })
+  .object({ id: uuid.optional(), name: z.string().trim().min(2, 'Şablon adı en az 2 karakter').max(40), kind, startTime: hm.nullable().optional(), endTime: hm.nullable().optional(), breakMinutes: brk.optional(), active: z.boolean().optional(), groupKind: z.enum(['MORNING', 'MID', 'EVENING', 'NIGHT', 'CUSTOM']).nullable().optional() })
   .strict();
 const RecordDto = z
   .object({ shiftId: uuid.nullable().optional(), employeeId: uuid.optional(), date: isoDate.optional(), status: z.enum(['STARTED', 'WORKED', 'ABSENT', 'LEAVE']), start: hm.nullable().optional(), end: hm.nullable().optional(), breakMinutes: brk.optional(), note })
@@ -222,7 +224,7 @@ export class StaffBranchController {
   needs(@Auth() ctx: AuthContext) {
     return this.db.tx(ctx, async (tx) => {
       const b = await this.mgr(tx, ctx);
-      return { items: await this.staff.needs(tx, b.branchId), jobRoles: (await this.staff.jobRoles(tx, ctx.tenantId)).map((r) => ({ id: r.id, name: r.name })) };
+      return { items: await this.staff.needs(tx, b.branchId), jobRoles: (await this.staff.jobRoles(tx, ctx.tenantId)).map((r) => ({ id: r.id, name: r.name })), departments: (await tx.department.findMany({ where: { active: true }, orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }], select: { id: true, name: true } })) };
     });
   }
 

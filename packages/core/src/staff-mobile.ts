@@ -108,7 +108,7 @@ export function taskProgress(tasks: { status: string }[]): { done: number; total
 
 // ------------------------------------------------------------------ sorumluluk şablonları (09.27)
 
-export type ResponsibilityKind = 'GOODS_RECEIPT' | 'STOCK_COUNT' | 'WASTE' | 'CASH' | 'CLEANING' | 'GENERAL';
+export type ResponsibilityKind = 'GOODS_RECEIPT' | 'STOCK_COUNT' | 'WASTE' | 'CASH' | 'CLEANING' | 'GENERAL' | 'OPENING' | 'CLOSING' | 'BAR' | 'STORAGE' | 'FLOOR' | 'SHIFT_LEAD';
 export const RESPONSIBILITY_KIND_LABEL: Record<ResponsibilityKind, string> = {
   GOODS_RECEIPT: 'Mal kabulü',
   STOCK_COUNT: 'Sayım',
@@ -116,6 +116,12 @@ export const RESPONSIBILITY_KIND_LABEL: Record<ResponsibilityKind, string> = {
   CASH: 'Kasa',
   CLEANING: 'Temizlik ve düzen',
   GENERAL: 'Genel',
+  OPENING: 'Açılış',
+  CLOSING: 'Kapanış',
+  BAR: 'Bar',
+  STORAGE: 'Depo',
+  FLOOR: 'Salon',
+  SHIFT_LEAD: 'Vardiya sorumluluğu',
 };
 /** Sorumluluğun bağlı olduğu iş için gereken mevcut yetki; sorumluluk yetki VERMEZ, eksikse merkeze gösterilir. */
 export const RESPONSIBILITY_NEEDS: Partial<Record<ResponsibilityKind, string>> = {

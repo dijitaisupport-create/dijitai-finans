@@ -247,3 +247,12 @@ Kaynak: kullanıcının yüklediği `docs/DIJITAI-KURUMSAL-TASARIM-STANDARDI-V1.
 - Terminalde kimlik PIN'den sonra gösterilir; doğrulama 5 dk, tek kullanımlık, cihaza bağlı (sunucu belleğinde; tek süreç varsayımı).
 - Sevkiyatın stok sahibi kayıtta sabitlenir: FINANS (tedarikçi → mal kabulü, stok bir kez) veya EXTERNAL (depo/HCM; burada stok/finans hareketi yok). Hasarlı ve fazla stoğa girmez.
 - Ortak `Card` bileşeninde başlık kimliği `useId` ile üretilir (boşluklu başlıkların erişilebilir adı düzeldi).
+
+## Paket 09.32 (2026-12-18)
+- Unvan, departman, sistem yetkisi, sorumluluk, vardiya sorumluluğu ve geçici görevlendirme ayrı alanlardır; yalnız rol/izin yetki verir. Şube yöneticisi departman, kullanıcı ve izin uçlarına erişemez.
+- Departman artık katalog (`department`); personel kartındaki serbest metin korunur ve katalogla eşlenir (büyük/küçük harf duyarsız).
+- Asgari ihtiyaç görev veya departman içindir (ikisinden biri, DB kısıtı). Kişi aynı saat diliminde aynı hedef türünde bir kez sayılır.
+- "Raporlu" (SICK_LEAVE) izinden ayrı vardiya türüdür. Geç kalma toleransı şube ayarı (varsayılan 10 dk). "Molada" gerçek kayıt olmadığından plana göredir.
+- Uyarılar kayıt biriktirmez; her açılışta sabit anahtarla hesaplanır. "Gördüm" (şube, anahtar, gün) başına tek kayıt.
+- İzin talebine talep eden ve izni alan karar veremez; şube yöneticisinin açtığı talebe merkez (CENTER_ADMIN veya bordro izni) karar verir. Çalışma vardiyası olan güne izin onayı reddedilir.
+- Merkezden tanımlı 10 varsayılan şube sorumluluğu; açılış, kapanış, kasa ve vardiya sorumlusu kritik (merkez değiştirebilir).

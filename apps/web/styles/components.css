@@ -724,3 +724,46 @@ button.dj-chip:hover, button.dj-chip:focus-visible { border-color: var(--dj-bran
 .dj-ship-qr { display: grid; justify-items: center; gap: 6px; text-align: center; }
 .dj-ship-qr img { background: #fff; padding: 6px; border-radius: 6px; }
 @media (max-width: 640px) { .dj-ship-head { grid-template-columns: 1fr; } }
+
+/* Paket 09.32: şube yöneticisi ekip merkezi */
+.dj-sr { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+.dj-h3 { font-size: var(--dj-text-md); font-weight: var(--dj-weight-bold); margin: 0 0 var(--dj-space-2); }
+.dj-counts { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: var(--dj-space-2); }
+.dj-count { display: flex; flex-direction: column; gap: 2px; padding: var(--dj-space-2) var(--dj-space-3); border: 1px solid var(--dj-border); border-radius: var(--dj-radius-md); background: var(--dj-surface-1); min-width: 0; }
+.dj-count strong { font-size: var(--dj-text-xl); font-variant-numeric: tabular-nums; line-height: 1.2; }
+.dj-count span { font-size: var(--dj-text-sm); color: var(--dj-text-secondary); overflow-wrap: anywhere; }
+.dj-count[data-tone="good"] { border-color: var(--dj-good-line); background: var(--dj-good-soft); }
+.dj-count[data-tone="warning"] { border-color: var(--dj-warning-line); background: var(--dj-warning-soft); }
+.dj-count[data-tone="critical"] { border-color: var(--dj-critical-line); background: var(--dj-critical-soft); }
+.dj-count[data-tone="info"] { border-color: var(--dj-info-line); background: var(--dj-info-soft); }
+.dj-count[data-tone="good"] span, .dj-count[data-tone="warning"] span, .dj-count[data-tone="critical"] span, .dj-count[data-tone="info"] span { color: var(--dj-text); }
+.dj-table-compact th, .dj-table-compact td { padding: var(--dj-space-2); }
+.dj-table-compact .num, .dj-table .num { text-align: right; font-variant-numeric: tabular-nums; }
+.dj-table-compact tbody th { position: static; background: none; white-space: normal; color: var(--dj-text); border-top: 1px solid var(--dj-border); }
+.dj-alert-list, .dj-people, .dj-pending, .dj-week-groups { list-style: none; margin: 0; padding: 0; }
+.dj-alert-list li, .dj-people li { display: flex; justify-content: space-between; align-items: center; gap: var(--dj-space-3); padding: var(--dj-space-3) 0; border-top: 1px solid var(--dj-border); flex-wrap: wrap; }
+.dj-alert-list li:first-child, .dj-people li:first-child { border-top: 0; padding-top: 0; }
+.dj-alert-list li > span:first-child, .dj-people li > span:first-child { min-width: 0; flex: 1 1 220px; }
+.dj-people-times { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; text-align: right; }
+.dj-pending li { display: flex; justify-content: space-between; align-items: center; gap: var(--dj-space-2); padding: var(--dj-space-2) 0; border-top: 1px solid var(--dj-border); }
+.dj-pending li:first-child { border-top: 0; padding-top: 0; }
+.dj-week-groups li { padding: var(--dj-space-2) 0; border-top: 1px solid var(--dj-border); }
+.dj-week-groups li:first-child { border-top: 0; }
+.dj-team-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: var(--dj-space-4); }
+.dj-quick-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: var(--dj-space-2); }
+.dj-quick-grid > .dj-btn { justify-content: center; text-align: center; min-height: 44px; white-space: normal; }
+.dj-board-row[data-attention="true"] th { box-shadow: inset 3px 0 0 var(--dj-critical); }
+@media (max-width: 480px) {
+  .dj-counts { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+  .dj-count { padding: 6px 8px; }
+  .dj-count strong { font-size: var(--dj-text-lg); }
+  .dj-count span { font-size: var(--dj-text-xs, 0.75rem); }
+  .dj-quick-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .dj-quick-grid > .dj-btn { font-size: var(--dj-text-sm); padding-inline: 8px; }
+  .dj-people-times { align-items: flex-start; text-align: left; }
+}
+/* 09.32 merkez şube takip: mobilde kartlar, masaüstünde tablo */
+.dj-board-cards { list-style: none; margin: 0; padding: 0; display: none; flex-direction: column; gap: var(--dj-space-3); }
+.dj-board-card { all: unset; box-sizing: border-box; width: 100%; display: flex; flex-direction: column; gap: var(--dj-space-2); padding: var(--dj-space-3); border: 1px solid var(--dj-border); border-radius: var(--dj-radius-md); background: var(--dj-surface-1); cursor: pointer; }
+.dj-board-card:focus-visible { outline: 2px solid var(--dj-focus); outline-offset: 2px; }
+@media (max-width: 760px) { .dj-board-cards { display: flex; } .dj-board-table { display: none; } }

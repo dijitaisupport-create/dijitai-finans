@@ -8,7 +8,7 @@ import { Auth, Roles } from '../auth/decorators';
 import { AuthContext, hasPermission, inScope } from '../auth/context';
 import { AppConfig, CONFIG } from '../config';
 import { businessOfBranch } from '../branchops/common';
-import { fromTs } from '../staff/staff.service';
+import { fromTs, StaffService } from '../staff/staff.service';
 import { MobileService, REVIEW_FLAG_LABEL } from './mobile.service';
 import { StaffWorkService } from './staff-work.service';
 import { CustodyDto, RespDto } from './mobile-branch.controller';
@@ -27,7 +27,7 @@ const SettingsDto = z
   })
   .strict();
 const DecisionDto = z.object({ approve: z.boolean(), note: z.string().trim().max(300).nullable().optional() }).strict();
-const TemplateDto = z.object({ id: uuid.optional(), jobRoleId: uuid.nullable().optional(), branchId: uuid.nullable().optional(), name: z.string().trim().min(2).max(80), kind: z.enum(['GOODS_RECEIPT', 'STOCK_COUNT', 'WASTE', 'CASH', 'CLEANING', 'GENERAL']), active: z.boolean().optional() }).strict();
+const TemplateDto = z.object({ id: uuid.optional(), jobRoleId: uuid.nullable().optional(), branchId: uuid.nullable().optional(), name: z.string().trim().min(2).max(80), kind: z.enum(['GOODS_RECEIPT', 'STOCK_COUNT', 'WASTE', 'CASH', 'CLEANING', 'GENERAL', 'OPENING', 'CLOSING', 'BAR', 'STORAGE', 'FLOOR', 'SHIFT_LEAD']), active: z.boolean().optional(), critical: z.boolean().optional() }).strict();
 
 /**
  * Ara paket 09.24–09.29 merkez tarafı (Personel › Mobil personel): şube özellik anahtarları ve konum ayarı, kişisel
@@ -41,6 +41,7 @@ export class MobileCenterController {
     private readonly db: PrismaService,
     private readonly mobile: MobileService,
     private readonly work: StaffWorkService,
+    private readonly staff: StaffService,
     @Inject(CONFIG) private readonly config: AppConfig,
   ) {}
 
@@ -214,6 +215,7 @@ export class MobileCenterController {
   @Get('sablonlar')
   templates(@Auth() ctx: AuthContext) {
     return this.db.tx(ctx, async (tx) => {
+      await this.staff.ensureDefaults(tx, ctx.tenantId);
       const roles = await tx.jobRole.findMany({ where: { active: true }, select: { id: true, name: true }, orderBy: { name: 'asc' } });
       const tpl = await this.work.templates(tx);
       return {

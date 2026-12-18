@@ -14,7 +14,9 @@ export interface StaffingNeedRule {
   weekday?: number | null;
   /** DATE için YYYY-AA-GG */
   date?: string | null;
-  jobRoleId: string;
+  /** Görev veya departman: tam olarak biri dolu (Paket 09.32) */
+  jobRoleId?: string | null;
+  departmentId?: string | null;
   /** "HH:MM"; bitiş başlangıçtan küçük/eşitse gece yarısını geçer ("16:00"–"00:00" = 16:00–24:00) */
   start: string;
   end: string;
@@ -24,6 +26,8 @@ export interface StaffingNeedRule {
 export interface CoverageShift {
   employeeId: string;
   jobRoleId: string | null;
+  /** Vardiyanın (yoksa personelin) departmanı; kişi bir dilimde tek departmanda sayılır */
+  departmentId?: string | null;
   /** Günün başından dakika (önceki gün başlayan vardiya negatif başlar) */
   start: number;
   end: number;
@@ -34,7 +38,9 @@ export interface CoverageShift {
 
 export type CoverageStatus = 'SHORT' | 'UNPLANNED' | 'OVER' | 'OK';
 export interface CoverageRange {
-  jobRoleId: string;
+  /** Görev bazlı ihtiyaçta görev; departman bazlı ihtiyaçta null */
+  jobRoleId: string | null;
+  departmentId: string | null;
   start: number;
   end: number;
   need: number;
@@ -94,6 +100,7 @@ export function rulesForDate(rules: StaffingNeedRule[], date: string): { scope: 
 
 export function validateNeed(r: Omit<StaffingNeedRule, 'id'>): string | null {
   if (!NEED_SCOPES.includes(r.scope)) return 'Geçersiz kapsam';
+  if (!r.jobRoleId === !r.departmentId) return 'Görev veya departmandan birini seçin';
   if (r.scope === 'DOW' && !(r.weekday && r.weekday >= 1 && r.weekday <= 7)) return 'Haftanın gününü seçin';
   if (r.scope === 'DATE' && !(r.date && /^\d{4}-\d{2}-\d{2}$/.test(r.date))) return 'Tarihi seçin';
   if (!Number.isInteger(r.count) || r.count < 1 || r.count > 99) return 'Kişi sayısı 1–99 olmalı';
@@ -127,23 +134,28 @@ export function dayCoverage(date: string, rules: StaffingNeedRule[], shifts: Cov
   const breaks = new Map<CoverageShift, ReturnType<typeof breakWindow>>();
   for (const s of shifts) breaks.set(s, breakWindow(s));
   const estimatedBreaks = [...breaks.values()].filter((b) => b?.estimated).length;
-  // Rol → dilim → ihtiyaç (aynı rol için çakışan kurallar toplanır)
+  // Hedef (görev veya departman) → dilim → ihtiyaç (aynı hedef için çakışan kurallar toplanır)
+  const keyOf = (r: { jobRoleId?: string | null; departmentId?: string | null }) => (r.jobRoleId ? `R:${r.jobRoleId}` : `D:${r.departmentId}`);
   const needMap = new Map<string, Map<number, number>>();
   for (const r of today) {
     const w = needWindow(r);
-    const m = needMap.get(r.jobRoleId) ?? new Map<number, number>();
+    const m = needMap.get(keyOf(r)) ?? new Map<number, number>();
     for (let t = w.start; t < w.end; t += STEP) m.set(t, (m.get(t) ?? 0) + r.count);
-    needMap.set(r.jobRoleId, m);
+    needMap.set(keyOf(r), m);
   }
   const ranges: CoverageRange[] = [];
-  for (const [role, slots] of needMap) {
+  for (const [key, slots] of needMap) {
+    const isRole = key.startsWith('R:');
+    const id = key.slice(2);
+    const matches = (s: CoverageShift) => (isRole ? s.jobRoleId === id : (s.departmentId ?? null) === id);
     const times = [...slots.keys()].sort((a, b) => a - b);
     let cur: CoverageRange | null = null;
     for (const t of times) {
+      // Kişi bir dilimde bir kez sayılır (Set); aynı kişinin aynı saatte ikinci vardiyası zaten engellidir
       const counted = new Set<string>();
       const countedNoBreak = new Set<string>();
       for (const s of shifts) {
-        if (s.jobRoleId !== role || s.start > t || s.end < t + STEP) continue;
+        if (!matches(s) || s.start > t || s.end < t + STEP) continue;
         countedNoBreak.add(s.employeeId);
         const b = breaks.get(s);
         if (b && b.start < t + STEP && b.end > t) continue;
@@ -155,12 +167,12 @@ export function dayCoverage(date: string, rules: StaffingNeedRule[], shifts: Cov
       const breakCaused = planned < need && countedNoBreak.size >= need;
       if (cur && cur.end === t && cur.need === need && cur.planned === planned && cur.breakCaused === breakCaused) cur.end = t + STEP;
       else {
-        cur = { jobRoleId: role, start: t, end: t + STEP, need, planned, gap: need - planned, status, breakCaused };
+        cur = { jobRoleId: isRole ? id : null, departmentId: isRole ? null : id, start: t, end: t + STEP, need, planned, gap: need - planned, status, breakCaused };
         ranges.push(cur);
       }
     }
   }
-  ranges.sort((a, b) => a.start - b.start || a.jobRoleId.localeCompare(b.jobRoleId));
+  ranges.sort((a, b) => a.start - b.start || (a.jobRoleId ?? `~${a.departmentId}`).localeCompare(b.jobRoleId ?? `~${b.departmentId}`));
   return {
     date,
     scope,

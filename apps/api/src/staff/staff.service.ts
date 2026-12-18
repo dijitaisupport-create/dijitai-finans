@@ -78,8 +78,40 @@ export class StaffService {
       await tx.jobRole.createMany({ data: core.DEFAULT_JOB_ROLES.map((name, i) => ({ tenantId, name, sortOrder: (i + 1) * 10 })) });
     }
     if (!(await tx.shiftTemplate.count({ where: { branchId: null } }))) {
-      await tx.shiftTemplate.createMany({ data: core.DEFAULT_SHIFT_TEMPLATES.map((t, i) => ({ tenantId, branchId: null, name: t.name, kind: t.kind, startTime: t.startTime, endTime: t.endTime, breakMinutes: 0, sortOrder: (i + 1) * 10 })) });
+      await tx.shiftTemplate.createMany({ data: core.DEFAULT_SHIFT_TEMPLATES.map((t, i) => ({ tenantId, branchId: null, name: t.name, kind: t.kind, startTime: t.startTime, endTime: t.endTime, breakMinutes: 0, sortOrder: (i + 1) * 10, groupKind: t.kind === 'WORK' ? core.groupFromStart(t.startTime) : null })) });
     }
+    // Paket 09.32: Raporlu izin türü mevcut müşterilere bir kez eklenir
+    if (!(await tx.shiftTemplate.count({ where: { branchId: null, kind: 'SICK_LEAVE' } }))) {
+      await tx.shiftTemplate.create({ data: { tenantId, branchId: null, name: 'Raporlu', kind: 'SICK_LEAVE', sortOrder: 80 } });
+    }
+    // Paket 09.32: merkezden genişletilebilir varsayılan sorumluluklar (şubesiz, görevsiz şablon)
+    if (!(await tx.responsibilityTemplate.count({ where: { branchId: null, jobRoleId: null, kind: { in: ['OPENING', 'CLOSING'] } } }))) {
+      const have = new Set((await tx.responsibilityTemplate.findMany({ where: { branchId: null, jobRoleId: null }, select: { name: true } })).map((r) => r.name.toLocaleLowerCase('tr-TR')));
+      const rows = core.DEFAULT_RESPONSIBILITIES.filter((r) => !have.has(r.name.toLocaleLowerCase('tr-TR')));
+      if (rows.length) await tx.responsibilityTemplate.createMany({ data: rows.map((r, i) => ({ tenantId, name: r.name, kind: r.kind, critical: r.critical, sortOrder: (i + 1) * 10 })) });
+    }
+  }
+
+  /** Paket 09.32: departman çözümü. Katalogdan seçim veya (eski ekranlardan) metin; metin kataloğa eklenir. */
+  async resolveDepartment(tx: Tx, tenantId: string, d: { departmentId?: string | null; department?: string | null }): Promise<{ departmentId: string | null; department: string | null } | null> {
+    if (d.departmentId !== undefined) {
+      if (d.departmentId === null) return { departmentId: null, department: null };
+      const dep = await tx.department.findFirst({ where: { id: d.departmentId, active: true } });
+      if (!dep) throw new DomainError('Departmanı listeden seçin', 'INVALID_REFERENCE');
+      return { departmentId: dep.id, department: dep.name };
+    }
+    if (d.department === undefined) return null;
+    const name = d.department?.trim();
+    if (!name) return { departmentId: null, department: null };
+    if (name.length < 2) throw new DomainError('Departman adı en az 2 karakter', 'DEPARTMENT_NAME');
+    const all = await tx.department.findMany({ select: { id: true, name: true, active: true } });
+    const found = all.find((x) => x.name.toLocaleLowerCase('tr-TR') === name.toLocaleLowerCase('tr-TR'));
+    if (found) {
+      if (!found.active) await tx.department.update({ where: { id: found.id }, data: { active: true } });
+      return { departmentId: found.id, department: found.name };
+    }
+    const c = await tx.department.create({ data: { tenantId, name } });
+    return { departmentId: c.id, department: c.name };
   }
 
   async jobRoles(tx: Tx, tenantId: string, includeInactive = false) {
@@ -92,15 +124,15 @@ export class StaffService {
     await this.ensureDefaults(tx, tenantId);
     const own = await tx.shiftTemplate.findMany({ where: { branchId, active: true }, orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }] });
     const list = own.length ? own : await tx.shiftTemplate.findMany({ where: { branchId: null, active: true }, orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }] });
-    return list.map((t) => ({ id: t.id, name: t.name, kind: t.kind as core.ShiftKind, kindLabel: core.SHIFT_KIND_LABEL[t.kind as core.ShiftKind], startTime: t.startTime, endTime: t.endTime, breakMinutes: t.breakMinutes, own: t.branchId === branchId, netMinutes: t.startTime && t.endTime ? core.netMinutes(...Object.values(core.shiftTimes('2026-01-05', t.startTime, t.endTime)) as [string, string], t.breakMinutes) : null }));
+    return list.map((t) => ({ id: t.id, name: t.name, kind: t.kind as core.ShiftKind, kindLabel: core.SHIFT_KIND_LABEL[t.kind as core.ShiftKind], startTime: t.startTime, endTime: t.endTime, breakMinutes: t.breakMinutes, groupKind: (t.groupKind ?? (t.kind === 'WORK' ? core.groupFromStart(t.startTime) : null)) as core.ShiftGroupKind | null, own: t.branchId === branchId, netMinutes: t.startTime && t.endTime ? core.netMinutes(...Object.values(core.shiftTimes('2026-01-05', t.startTime, t.endTime)) as [string, string], t.breakMinutes) : null }));
   }
 
   /** Şablon kaydı. Şube ilk kez düzenlerken varsayılanlar şubeye kopyalanır (müşteri varsayılanı değişmez). */
-  async saveTemplate(tx: Tx, tenantId: string, branchId: string, d: { id?: string; name: string; kind: core.ShiftKind; startTime?: string | null; endTime?: string | null; breakMinutes?: number; active?: boolean }) {
+  async saveTemplate(tx: Tx, tenantId: string, branchId: string, d: { id?: string; name: string; kind: core.ShiftKind; startTime?: string | null; endTime?: string | null; breakMinutes?: number; active?: boolean; groupKind?: core.ShiftGroupKind | null }) {
     await this.ensureDefaults(tx, tenantId);
     if (!(await tx.shiftTemplate.count({ where: { branchId } }))) {
       const defs = await tx.shiftTemplate.findMany({ where: { branchId: null, active: true } });
-      for (const t of defs) await tx.shiftTemplate.create({ data: { tenantId, branchId, name: t.name, kind: t.kind, startTime: t.startTime, endTime: t.endTime, breakMinutes: t.breakMinutes, sortOrder: t.sortOrder } });
+      for (const t of defs) await tx.shiftTemplate.create({ data: { tenantId, branchId, name: t.name, kind: t.kind, startTime: t.startTime, endTime: t.endTime, breakMinutes: t.breakMinutes, sortOrder: t.sortOrder, groupKind: t.groupKind } });
       if (d.id) {
         const src = defs.find((t) => t.id === d.id);
         if (src) d.id = (await tx.shiftTemplate.findFirstOrThrow({ where: { branchId, name: src.name } })).id;
@@ -109,7 +141,7 @@ export class StaffService {
     const work = d.kind === 'WORK';
     if (work && (!!d.startTime !== !!d.endTime)) throw new DomainError('Başlangıç ve bitiş saatini birlikte girin', 'TEMPLATE_TIMES');
     if (work && d.startTime && d.endTime) core.shiftTimes('2026-01-05', d.startTime, d.endTime);
-    const data = { name: d.name.trim(), kind: d.kind, startTime: work ? (d.startTime ?? null) : null, endTime: work ? (d.endTime ?? null) : null, breakMinutes: work ? (d.breakMinutes ?? 0) : 0, ...(d.active === undefined ? {} : { active: d.active }) };
+    const data = { name: d.name.trim(), kind: d.kind, startTime: work ? (d.startTime ?? null) : null, endTime: work ? (d.endTime ?? null) : null, breakMinutes: work ? (d.breakMinutes ?? 0) : 0, groupKind: work ? (d.groupKind ?? core.groupFromStart(d.startTime)) : null, ...(d.active === undefined ? {} : { active: d.active }) };
     try {
       if (d.id) {
         const t = await tx.shiftTemplate.findUnique({ where: { id: d.id } });
@@ -470,15 +502,17 @@ export class StaffService {
   async needs(tx: Tx, branchId: string) {
     const rows = await tx.staffingNeed.findMany({ where: { branchId, active: true }, orderBy: [{ scope: 'asc' }, { weekday: 'asc' }, { date: 'asc' }, { startTime: 'asc' }] });
     const roles = new Map((await tx.jobRole.findMany({ select: { id: true, name: true } })).map((r) => [r.id, r.name]));
-    return rows.map((r) => ({ id: r.id, scope: r.scope as core.NeedScope, weekday: r.weekday, date: fmtDate(r.date), label: r.label, jobRoleId: r.jobRoleId, jobRole: roles.get(r.jobRoleId) ?? '—', start: r.startTime, end: r.endTime, count: r.count }));
+    const deps = new Map((await tx.department.findMany({ select: { id: true, name: true } })).map((r) => [r.id, r.name]));
+    return rows.map((r) => ({ id: r.id, scope: r.scope as core.NeedScope, weekday: r.weekday, date: fmtDate(r.date), label: r.label, jobRoleId: r.jobRoleId, departmentId: r.departmentId, jobRole: r.jobRoleId ? (roles.get(r.jobRoleId) ?? '—') : (deps.get(r.departmentId!) ?? '—'), target: r.jobRoleId ? 'ROLE' : 'DEPARTMENT', start: r.startTime, end: r.endTime, count: r.count }));
   }
 
-  async saveNeed(tx: Tx, ctx: AuthContext, branchId: string, d: { id?: string; scope: core.NeedScope; weekday?: number | null; date?: string | null; label?: string | null; jobRoleId: string; start: string; end: string; count: number }) {
-    const rule = { scope: d.scope, weekday: d.scope === 'DOW' ? (d.weekday ?? null) : null, date: d.scope === 'DATE' ? (d.date ?? null) : null, jobRoleId: d.jobRoleId, start: d.start, end: d.end, count: d.count };
+  async saveNeed(tx: Tx, ctx: AuthContext, branchId: string, d: { id?: string; scope: core.NeedScope; weekday?: number | null; date?: string | null; label?: string | null; jobRoleId?: string | null; departmentId?: string | null; start: string; end: string; count: number }) {
+    const rule = { scope: d.scope, weekday: d.scope === 'DOW' ? (d.weekday ?? null) : null, date: d.scope === 'DATE' ? (d.date ?? null) : null, jobRoleId: d.jobRoleId ?? null, departmentId: d.departmentId ?? null, start: d.start, end: d.end, count: d.count };
     const err = core.validateNeed(rule);
     if (err) throw new DomainError(err, 'NEED_INVALID');
-    if (!(await tx.jobRole.findFirst({ where: { id: d.jobRoleId, active: true } }))) throw new DomainError('Görevi listeden seçin', 'INVALID_REFERENCE');
-    const data = { scope: rule.scope, weekday: rule.weekday, date: rule.date ? dateOf(rule.date) : null, label: d.scope === 'DATE' ? d.label?.trim() || null : null, jobRoleId: d.jobRoleId, startTime: d.start, endTime: d.end, count: d.count };
+    if (rule.jobRoleId && !(await tx.jobRole.findFirst({ where: { id: rule.jobRoleId, active: true } }))) throw new DomainError('Görevi listeden seçin', 'INVALID_REFERENCE');
+    if (rule.departmentId && !(await tx.department.findFirst({ where: { id: rule.departmentId, active: true } }))) throw new DomainError('Departmanı listeden seçin', 'INVALID_REFERENCE');
+    const data = { scope: rule.scope, weekday: rule.weekday, date: rule.date ? dateOf(rule.date) : null, label: d.scope === 'DATE' ? d.label?.trim() || null : null, jobRoleId: rule.jobRoleId, departmentId: rule.departmentId, startTime: d.start, endTime: d.end, count: d.count };
     if (d.id) {
       const old = await tx.staffingNeed.findUnique({ where: { id: d.id } });
       if (!old || old.branchId !== branchId || !old.active) throw new NotFoundException({ message: 'İhtiyaç tanımı bulunamadı', code: 'NOT_FOUND' });
@@ -504,17 +538,21 @@ export class StaffService {
    * dilimde yalnız bir görevi karşılar; mola saatleri çalışmıyor sayılır. İhtiyaç tanımlı değilse uyarı üretilmez.
    */
   async coverage(tx: Tx, branchId: string, dates: string[]) {
-    const rules = (await this.needs(tx, branchId)).map((r) => ({ id: r.id, scope: r.scope, weekday: r.weekday, date: r.date, jobRoleId: r.jobRoleId, start: r.start, end: r.end, count: r.count }));
+    const rules = (await this.needs(tx, branchId)).map((r) => ({ id: r.id, scope: r.scope, weekday: r.weekday, date: r.date, jobRoleId: r.jobRoleId, departmentId: r.departmentId, start: r.start, end: r.end, count: r.count }));
     const roles = new Map((await tx.jobRole.findMany({ select: { id: true, name: true } })).map((r) => [r.id, r.name]));
+    const deps = new Map((await tx.department.findMany({ select: { id: true, name: true } })).map((r) => [r.id, r.name]));
     if (!rules.length) return { defined: false, days: dates.map((date) => ({ date, scope: null, shortages: [], overstaffed: [], unplanned: [], ranges: [], estimatedBreaks: 0, missingTotal: 0 })) };
     const rows = await tx.workShift.findMany({ where: { branchId, kind: 'WORK', workDate: { gte: dateOf(core.addDaysIso(dates[0], -1)), lte: dateOf(dates[dates.length - 1]) } } });
-    const emps = new Map((await tx.employee.findMany({ where: { id: { in: [...new Set(rows.map((r) => r.employeeId))] } }, select: { id: true, jobRoleId: true } })).map((e) => [e.id, e.jobRoleId]));
-    const fmt = (x: core.CoverageRange) => ({ jobRoleId: x.jobRoleId, jobRole: roles.get(x.jobRoleId) ?? '—', start: core.fmtMin(x.start), end: x.end % 1440 === 0 && x.end > 0 ? '24:00' : core.fmtMin(x.end), need: x.need, planned: x.planned, gap: x.gap, status: x.status, breakCaused: x.breakCaused });
+    const empRows = await tx.employee.findMany({ where: { id: { in: [...new Set(rows.map((r) => r.employeeId))] } }, select: { id: true, jobRoleId: true, departmentId: true } });
+    const emps = new Map(empRows.map((e) => [e.id, e.jobRoleId]));
+    const empDep = new Map(empRows.map((e) => [e.id, e.departmentId]));
+    const fmt = (x: core.CoverageRange) => ({ jobRoleId: x.jobRoleId, departmentId: x.departmentId, targetKey: x.jobRoleId ? `R:${x.jobRoleId}` : `D:${x.departmentId}`, jobRole: x.jobRoleId ? (roles.get(x.jobRoleId) ?? '—') : (deps.get(x.departmentId!) ?? '—'), start: core.fmtMin(x.start), end: x.end % 1440 === 0 && x.end > 0 ? '24:00' : core.fmtMin(x.end), need: x.need, planned: x.planned, gap: x.gap, status: x.status, breakCaused: x.breakCaused });
     const days = dates.map((date) => {
       const base = toTs(`${date}T00:00:00`).getTime();
       const shifts = rows.map((r) => ({
         employeeId: r.employeeId,
         jobRoleId: r.jobRoleId ?? emps.get(r.employeeId) ?? null,
+        departmentId: r.departmentId ?? empDep.get(r.employeeId) ?? null,
         start: Math.round((r.startsAt!.getTime() - base) / 60000),
         end: Math.round((r.endsAt!.getTime() - base) / 60000),
         breakMinutes: r.breakMinutes,
@@ -523,7 +561,8 @@ export class StaffService {
       const c = core.dayCoverage(date, rules, shifts);
       // Eksik kişi sayısı: görev başına günün en büyük açığı (aynı kişi iki kez sayılmaz)
       const missing = new Map<string, number>();
-      for (const r of c.shortages) missing.set(r.jobRoleId, Math.max(missing.get(r.jobRoleId) ?? 0, r.gap));
+      const k = (r: core.CoverageRange) => r.jobRoleId ?? `D:${r.departmentId}`;
+      for (const r of c.shortages) missing.set(k(r), Math.max(missing.get(k(r)) ?? 0, r.gap));
       return { date, scope: c.scope, ranges: c.ranges.map(fmt), shortages: c.shortages.map(fmt), overstaffed: c.overstaffed.map(fmt), unplanned: c.unplanned.map(fmt), estimatedBreaks: c.estimatedBreaks, missingTotal: [...missing.values()].reduce((a, b) => a + b, 0) };
     });
     return { defined: true, days };

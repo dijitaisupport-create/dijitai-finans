@@ -1,5 +1,10 @@
 # Devir notu (HANDOVER)
 
+## Paket 09.32 — şube yöneticisi ve ekip yönetim merkezi (dal `claude/paket-09-32-ekip`, 4b4cc03 üstüne) — YAYIN YOK
+- Kapsam: şube ana ekranında **Ekip merkezi** (planlanan/gerçekleşen sayaçlar, dikkat edilmesi gerekenler, sorumluluk dağılımı, bekleyenler, hızlı işlemler); vardiya grupları (bugün/yarın/hafta/tarih); departman kataloğu ve departman bazlı ihtiyaç; günlük/kalıcı sorumluluk; izin talebi (yönetici açar, merkez karar verir; onay vardiyaya işlenir); eksik personel bildirimi; akıllı uyarılar (sabit anahtar + günlük "Gördüm"); merkez Kim Nerede üstünde **Şube takip** + ayrıntı penceresi + izin/eksik personel kuyrukları. Kod: `apps/api/src/staff/team.*`, `packages/core/src/team-center.ts`, `apps/web/app/sube/team-center.tsx`, `apps/web/app/(merkez)/personel/kim-nerede/branch-board.tsx`.
+- +1 ekleyici migration `20261229010000_paket_0932` (canlı 48→51 bu dal yayınlanırsa). Rapor `docs/paket-09.32/TESLIM-RAPORU.md`.
+- Kalan: gerçek mola kaydı yok (molada = plana göre); personelin kendi izin talebi ekranı yok (uç `/benim/izin` hazır); şablon grubu elle seçme ekranı yok; gerçek kullanıcı testi yok.
+
 ## Paket 09.30 revizyon (aynı dal `claude/ara-09-24-09-29`) — YAYIN YOK (ayrı yazılı onay gerekir)
 - Kapsam: personel paneli sadeleştirme ve ayrı **kasa izni** (`branch_cash`); personelde geçiş anahtarı/biyometri kaldırıldı (sunucu `STAFF_NO_PASSKEY`); ekran açılışında tek konum kontrolü, sınamadan sonra taze ölçüm; çift mesai veritabanı kuralı `wr_open_guard`; Dijitai Pass NFC kart türü (DN-), işletme logosu/renkleri/önizleme; NFC altyapısı (yalnız simülasyon, `NFC_SIMULATOR` üretimde kapalı); sevkiyat no + imzalı teslimat QR'ı, şube terminali `/sube/terminal` (kart + PIN), telefonla teslim (imzalı), teslim seçenekleri ve geçmiş; Holy Cup Master sözleşmesi, sayım/fire bağlantıları, NFC mimarisi. Rapor: `docs/paket-09.30/TESLIM-RAPORU.md`.
 - +1 ekleyici migration `20261228010000_paket_0930` (canlı 48→50 bu dal yayınlanırsa). Mevcut şube personeline kasa izni verilir; yeni personelde varsayılan kapalı.

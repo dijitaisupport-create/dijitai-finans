@@ -147,7 +147,7 @@ test('09.18–09.20 personel ihtiyacı, karttan hesap ve davet, Kim Nerede şube
   const roles = (await (await page.request.get('/api/sube/program/ihtiyac')).json()) as { items: { id: string }[]; jobRoles: { id: string; name: string }[] };
   for (const n of roles.items) await page.request.delete(`/api/sube/program/ihtiyac/${n.id}`);
   await page.goto('/sube');
-  await page.getByRole('button', { name: 'Programı aç' }).click();
+  await page.getByRole('button', { name: 'Vardiya değiştir' }).click();
   await expect(page.getByRole('heading', { name: /Haftalık vardiya ·/ })).toBeVisible();
   await expect(page.getByText(/asgari personel tanımlanmadı; eksik personel uyarısı üretilmez/).locator('visible=true').first()).toBeVisible();
   await page.getByRole('button', { name: 'Personel ihtiyacı' }).click();

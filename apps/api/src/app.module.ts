@@ -68,6 +68,8 @@ import { OcrLabController } from './documents/ocr-lab.controller';
 import { StaffService } from './staff/staff.service';
 import { StaffBranchController } from './staff/staff-branch.controller';
 import { StaffCenterController } from './staff/staff-center.controller';
+import { TeamBranchController, TeamCenterController, TeamStaffController } from './staff/team.controller';
+import { TeamService } from './staff/team.service';
 import { MobileService } from './mobile/mobile.service';
 import { StaffWorkService } from './mobile/staff-work.service';
 import { MobileStaffController } from './mobile/mobile-staff.controller';
@@ -86,7 +88,7 @@ export class AppModule {
     return {
       module: AppModule,
       controllers: [ShipmentCenterController, ShipmentIntegrationController, TerminalController, HealthController, AuthController, OrgController, AccountsController, TransactionsController, TransfersController, ReconciliationController, PeriodsController, StockController, UsersController, ReportsController, SummaryController, ImportsController, SetupController,
-    GoLiveController, CounterpartiesController, ExpensesController, EInvoicesController, LeasesController, EmployeesController, DocumentsController, ForecastController, LoansController, BudgetController, ProfitabilityController, DayEndController, IntercoController, CorrectionsController, BriefController, CashBookController, BillsController, ControlSettingsController, NotificationsController, PayrollController, ReceiptsController, IntegrationSettingsController, BranchPanelController, BranchCenterController, DayEndCenterController, IntegrationsController, OpsController, UatController, AiController, PartnersController, PlanningController, OcrLabController, StaffBranchController, StaffCenterController, LoginCardsController, MobileStaffController, MobileBranchController, MobileCenterController],
+    GoLiveController, CounterpartiesController, ExpensesController, EInvoicesController, LeasesController, EmployeesController, DocumentsController, ForecastController, LoansController, BudgetController, ProfitabilityController, DayEndController, IntercoController, CorrectionsController, BriefController, CashBookController, BillsController, ControlSettingsController, NotificationsController, PayrollController, ReceiptsController, IntegrationSettingsController, BranchPanelController, BranchCenterController, DayEndCenterController, IntegrationsController, OpsController, UatController, AiController, PartnersController, PlanningController, OcrLabController, StaffBranchController, StaffCenterController, LoginCardsController, MobileStaffController, MobileBranchController, MobileCenterController, TeamBranchController, TeamStaffController, TeamCenterController],
       providers: [
         { provide: CONFIG, useValue: config },
         PrismaService,
@@ -112,6 +114,7 @@ export class AppModule {
         NfcService,
         OcrService,
         StaffService,
+        TeamService,
         { provide: APP_GUARD, useClass: AuthGuard },
         { provide: APP_FILTER, useClass: AllExceptionsFilter },
       ],

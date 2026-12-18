@@ -222,13 +222,13 @@ function SettingsForm({ b, onDone }: { b: BranchS; onDone: () => Promise<void> }
   );
 }
 
-interface Tpl { id: string; jobRoleId: string | null; name: string; kind: string; kindLabel: string; active: boolean }
+interface Tpl { id: string; jobRoleId: string | null; name: string; kind: string; kindLabel: string; active: boolean; critical?: boolean }
 interface TplResp { roles: { id: string; name: string; templates: Tpl[]; suggestions: { name: string; kind: string; kindLabel: string }[] }[]; general: Tpl[]; kinds: { value: string; label: string }[] }
 
 function Templates() {
   const r = useApi<TplResp>('/personel/mobil/sablonlar');
   const [err, setErr] = useState<string | null>(null);
-  const [adding, setAdding] = useState<{ roleId: string; name: string; kind: string } | null>(null);
+  const [adding, setAdding] = useState<{ roleId: string | null; name: string; kind: string } | null>(null);
   if (r.error) return <ErrorState error={r.error} onRetry={r.reload} />;
   if (!r.data) return <Loading />;
   const save = async (body: Record<string, unknown>) => { setErr(null); try { await api('/personel/mobil/sablonlar', { method: 'POST', json: body }); await r.reload(); return true; } catch (e) { setErr(msgOf(e)); return false; } };
@@ -250,6 +250,20 @@ function Templates() {
           ))}
         </ul>
       ) : <EmptyState title="Görev tanımı yok" reason="Önce Personel › Görev tanımları ekranında görev tanımlarını oluşturun." />}
+      <h3 className="dj-h3">Şube sorumlulukları</h3>
+      <p className="dj-small muted" style={{ margin: 0 }}>Şube yöneticisinin günlük ve haftalık dağıttığı sorumluluklar. Kritik olanın sorumlusu yoksa, izinliyse veya mesaiye başlamadıysa yöneticiye uyarı çıkar.</p>
+      <ul className="dj-task-list" aria-label="Şube sorumlulukları">
+        {r.data.general.filter((t) => t.active).map((t) => (
+          <li key={t.id}>
+            <span><strong>{t.name}</strong> <span className="dj-small muted">· {t.kindLabel}</span> {t.critical ? <StatusBadge tone="warning">Kritik</StatusBadge> : null}</span>
+            <span className="dj-task-act">
+              <Button size="sm" onClick={() => void save({ id: t.id, jobRoleId: null, name: t.name, kind: t.kind, critical: !t.critical })}>{t.critical ? 'Kritik değil yap' : 'Kritik yap'}</Button>
+              <Button size="sm" variant="ghost" onClick={() => void save({ id: t.id, jobRoleId: null, name: t.name, kind: t.kind, active: false })}>Kaldır</Button>
+            </span>
+          </li>
+        ))}
+      </ul>
+      <div className="row"><Button size="sm" onClick={() => setAdding({ roleId: null, name: '', kind: 'GENERAL' })}>Şube sorumluluğu ekle</Button></div>
       <Dialog open={!!adding} onClose={() => setAdding(null)} title="Sorumluluk şablonu ekle">
         {adding ? (
           <form className="stack" onSubmit={async (e) => { e.preventDefault(); if (await save({ jobRoleId: adding.roleId, name: adding.name, kind: adding.kind })) setAdding(null); }}>

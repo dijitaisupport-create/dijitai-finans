@@ -10,7 +10,8 @@ import { InstallHint } from '@/components/install-hint';
 import { PaidFromPicker, PAID_FROM_SHORT, type PaidFrom } from '@/components/paid-from';
 import { DocPicker } from '@/components/doc-picker';
 import { DayEndWizard } from './day-end';
-import { ManagerSummary, MyShiftCard, RecordsView, RequestsView, ScheduleView, TasksView, TeamView, type StaffView } from './staff';
+import { MyShiftCard, RecordsView, RequestsView, ScheduleView, TasksView, TeamView, type StaffView } from './staff';
+import { GroupsView, LeaveView, ResponsibilityView, TeamHome, type TeamView as TeamSubView } from './team-center';
 import { MobileHome, useMobilePanel } from './mobile';
 import { BranchAccount, StepUpCard, switchUser, TerminalGuard } from './account';
 
@@ -59,10 +60,11 @@ export default function BranchPanel() {
   const [done, setDone] = useState<{ tone: Tone; title: string; text?: string } | null>(null);
   const [confirmEl, confirm] = useConfirm();
   // Paket 09.13: şube yöneticisi ek bölümleri (ekip, haftalık vardiya, çalışma). Bildirim bağlantısı ?b= ile açar.
-  const [view, setView] = useState<'home' | StaffView>(() => {
+  // Paket 09.32: ekip merkezi alt görünümleri (vardiya grupları, sorumluluk dağılımı, izin talepleri)
+  const [view, setView] = useState<'home' | StaffView | TeamSubView>(() => {
     if (typeof window === 'undefined') return 'home';
     const b = new URLSearchParams(window.location.search).get('b');
-    return b === 'vardiya' ? 'schedule' : b === 'ekip' ? 'team' : b === 'calisma' ? 'records' : b === 'gorevler' ? 'tasks' : b === 'mesai-talepleri' ? 'requests' : 'home';
+    return b === 'vardiya' ? 'schedule' : b === 'ekip' ? 'team' : b === 'calisma' ? 'records' : b === 'gorevler' ? 'tasks' : b === 'mesai-talepleri' ? 'requests' : b === 'gruplar' ? 'groups' : b === 'sorumluluk' ? 'resp' : b === 'izin' ? 'leaves' : 'home';
   });
   const isManager = !!me.data?.user.permissions.includes('branch_manager');
   const shared = !!me.data?.user.sharedDevice;
@@ -125,9 +127,9 @@ export default function BranchPanel() {
           <div className="stack">
             <div className="row dj-noprint" style={{ alignItems: 'center', gap: 8 }}>
               <Button size="sm" onClick={() => { setView('home'); window.history.replaceState(null, '', '/sube'); }}>‹ Ana ekran</Button>
-              <div className="dj-seg-scroll"><Segmented label="Şube yönetimi" value={view} onChange={setView} options={[{ value: 'schedule', label: 'Haftalık vardiya' }, { value: 'records', label: 'Çalışma' }, { value: 'team', label: 'Ekibim' }, { value: 'tasks', label: 'Görevler' }, { value: 'requests', label: 'Mesai talepleri' }]} /></div>
+              <div className="dj-seg-scroll"><Segmented label="Şube yönetimi" value={view} onChange={setView} options={[{ value: 'groups', label: 'Vardiya grupları' }, { value: 'schedule', label: 'Haftalık vardiya' }, { value: 'records', label: 'Çalışma' }, { value: 'resp', label: 'Sorumluluklar' }, { value: 'team', label: 'Ekibim' }, { value: 'tasks', label: 'Görevler' }, { value: 'leaves', label: 'İzin talepleri' }, { value: 'requests', label: 'Mesai talepleri' }]} /></div>
             </div>
-            {view === 'schedule' ? <ScheduleView /> : view === 'records' ? <RecordsView /> : view === 'tasks' ? <TasksView /> : view === 'requests' ? <RequestsView /> : <TeamView />}
+            {view === 'schedule' ? <ScheduleView /> : view === 'records' ? <RecordsView /> : view === 'tasks' ? <TasksView /> : view === 'requests' ? <RequestsView /> : view === 'groups' ? <GroupsView /> : view === 'resp' ? <ResponsibilityView /> : view === 'leaves' ? <LeaveView /> : <TeamView />}
           </div>
         ) : null}
         {data && (view === 'home' || !isManager) ? (
@@ -148,7 +150,7 @@ export default function BranchPanel() {
             {/* Sabah: önce vardiyam ve ekip (açılış); gün içi: masraf/belge; akşam: gün sonu */}
             <MobileHome p={mobile} shared={shared} />
             {phase(data) === 'morning' && !mobileOn ? <MyShiftCard /> : null}
-            {phase(data) === 'morning' && isManager ? <ManagerSummary onOpen={setView} onDayEnd={() => setPanel('dayend')} /> : null}
+            {phase(data) === 'morning' && isManager ? <TeamHome onOpen={setView} onTeam={setView} onDayEnd={canCash ? () => setPanel('dayend') : undefined} /> : null}
             {/* Ana eylem: telefonla personel paneli açıksa mesai (yukarıda). Kasa ve masraf işlemleri ikincil, tek bölümde. */}
             <SecondaryActions collapsed={mobileOn && !myShift && !data.handoverToMe} canCash={canCash}>
             {/* Sıradaki iş: duruma göre tek kasa eylemi (yalnız kasa yetkilisi) */}
@@ -177,7 +179,7 @@ export default function BranchPanel() {
             </section>
             </SecondaryActions>
 
-            {phase(data) === 'evening' && isManager ? <ManagerSummary onOpen={setView} onDayEnd={() => setPanel('dayend')} /> : null}
+            {phase(data) === 'evening' && isManager ? <TeamHome onOpen={setView} onTeam={setView} onDayEnd={canCash ? () => setPanel('dayend') : undefined} /> : null}
 
             {myShift && s.documents.length ? (
               <Card title="Bu vardiyanın belgeleri">
@@ -199,7 +201,7 @@ export default function BranchPanel() {
             ) : null}
 
             {phase(data) === 'day' && !mobileOn ? <MyShiftCard /> : null}
-            {phase(data) === 'day' && isManager ? <ManagerSummary onOpen={setView} onDayEnd={() => setPanel('dayend')} /> : null}
+            {phase(data) === 'day' && isManager ? <TeamHome onOpen={setView} onTeam={setView} onDayEnd={canCash ? () => setPanel('dayend') : undefined} /> : null}
 
             <Card id="gonderilerim" title="Gönderilerim" subtitle="Merkeze gönderdiğiniz gün sonu, masraf ve nakit teslimleri. Bekleyenler merkez kararıyla sonuçlanır.">
               {canCash ? <Segmented label="Gönderi türü" value={tab} onChange={setTab} options={[

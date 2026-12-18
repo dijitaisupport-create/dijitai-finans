@@ -22,14 +22,14 @@ export class StaffWorkService {
   // ------------------------------------------------------------ sorumluluk ve zimmet (09.27)
 
   async templates(tx: Tx, f: { jobRoleId?: string; branchId?: string } = {}) {
-    const rows = await tx.responsibilityTemplate.findMany({ where: { active: true, ...(f.jobRoleId ? { jobRoleId: f.jobRoleId } : {}), ...(f.branchId ? { OR: [{ branchId: null }, { branchId: f.branchId }] } : {}) }, orderBy: [{ name: 'asc' }] });
-    return rows.map((r) => ({ id: r.id, jobRoleId: r.jobRoleId, branchId: r.branchId, name: r.name, kind: r.kind as core.ResponsibilityKind, kindLabel: core.RESPONSIBILITY_KIND_LABEL[r.kind as core.ResponsibilityKind] }));
+    const rows = await tx.responsibilityTemplate.findMany({ where: { active: true, ...(f.jobRoleId ? { jobRoleId: f.jobRoleId } : {}), ...(f.branchId ? { OR: [{ branchId: null }, { branchId: f.branchId }] } : {}) }, orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }] });
+    return rows.map((r) => ({ id: r.id, jobRoleId: r.jobRoleId, branchId: r.branchId, name: r.name, kind: r.kind as core.ResponsibilityKind, kindLabel: core.RESPONSIBILITY_KIND_LABEL[r.kind as core.ResponsibilityKind], critical: r.critical }));
   }
 
-  async saveTemplate(tx: Tx, ctx: AuthContext, d: { id?: string; jobRoleId?: string | null; branchId?: string | null; name: string; kind: core.ResponsibilityKind; active?: boolean }) {
+  async saveTemplate(tx: Tx, ctx: AuthContext, d: { id?: string; jobRoleId?: string | null; branchId?: string | null; name: string; kind: core.ResponsibilityKind; active?: boolean; critical?: boolean }) {
     if (d.jobRoleId && !(await tx.jobRole.findUnique({ where: { id: d.jobRoleId } }))) throw new DomainError('Görev tanımını listeden seçin', 'INVALID_REFERENCE');
     if (d.branchId && !(await tx.branch.findUnique({ where: { id: d.branchId } }))) throw new DomainError('Şubeyi listeden seçin', 'INVALID_REFERENCE');
-    const data = { jobRoleId: d.jobRoleId ?? null, branchId: d.branchId ?? null, name: d.name, kind: d.kind, active: d.active ?? true };
+    const data = { jobRoleId: d.jobRoleId ?? null, branchId: d.branchId ?? null, name: d.name, kind: d.kind, active: d.active ?? true, ...(d.critical === undefined ? {} : { critical: d.critical }) };
     try {
       const r = d.id ? await tx.responsibilityTemplate.update({ where: { id: d.id }, data }) : await tx.responsibilityTemplate.create({ data: { tenantId: ctx.tenantId, ...data, createdById: ctx.userId } });
       await tx.auditLog.create({ data: { tenantId: ctx.tenantId, userId: ctx.userId, action: d.id ? 'responsibility_template.update' : 'responsibility_template.create', entity: 'responsibility_template', entityId: r.id, data: { name: d.name, kind: d.kind } } });
@@ -42,7 +42,9 @@ export class StaffWorkService {
 
   /** Kişinin sorumlulukları, zimmet adları ve merkeze gösterilen eksik yetki notları */
   async responsibilitiesOf(tx: Tx, e: { id: string; branchId: string | null; userId: string | null; jobRoleId: string | null }) {
-    const rows = await tx.employeeResponsibility.findMany({ where: { employeeId: e.id, endedAt: null }, orderBy: { createdAt: 'asc' } });
+    // Kalıcılar ve bugünden itibaren geçerli geçici sorumluluklar (geçmiş günler listelenmez)
+    const since = new Date(Date.now() - 36 * 3600000);
+    const rows = await tx.employeeResponsibility.findMany({ where: { employeeId: e.id, endedAt: null, OR: [{ forDate: null }, { forDate: { gte: since } }] }, orderBy: [{ forDate: 'asc' }, { createdAt: 'asc' }] });
     const custody = await tx.custodyItem.findMany({ where: { employeeId: e.id }, orderBy: [{ createdAt: 'asc' }] });
     const branches = new Map((await tx.branch.findMany({ where: { id: { in: rows.map((r) => r.branchId) } }, select: { id: true, name: true } })).map((b) => [b.id, b.name]));
     const missing: string[] = [];
@@ -53,7 +55,7 @@ export class StaffWorkService {
     }
     if (kinds.has('CASH')) missing.push(core.RESPONSIBILITY_NEEDS.CASH!);
     return {
-      responsibilities: rows.map((r) => ({ id: r.id, name: r.name, kind: r.kind, kindLabel: core.RESPONSIBILITY_KIND_LABEL[r.kind as core.ResponsibilityKind], branchId: r.branchId, branchName: branches.get(r.branchId) ?? '—', fromTemplate: !!r.templateId })),
+      responsibilities: rows.map((r) => ({ id: r.id, name: r.name, kind: r.kind, kindLabel: core.RESPONSIBILITY_KIND_LABEL[r.kind as core.ResponsibilityKind], branchId: r.branchId, branchName: branches.get(r.branchId) ?? '—', fromTemplate: !!r.templateId, forDate: r.forDate ? r.forDate.toISOString().slice(0, 10) : null, shiftGroup: r.shiftGroup, critical: r.critical })),
       custody: custody.map((c) => ({ id: c.id, name: c.name })),
       missingRights: missing,
     };
@@ -67,12 +69,19 @@ export class StaffWorkService {
     return core.suggestResponsibilities(role?.name ?? '').map((s) => ({ templateId: null, name: s.name, kind: s.kind, kindLabel: core.RESPONSIBILITY_KIND_LABEL[s.kind], source: 'Öneri' }));
   }
 
-  async addResponsibility(tx: Tx, ctx: AuthContext, e: { id: string; branchId: string | null }, d: { name: string; kind: core.ResponsibilityKind; templateId?: string | null }) {
-    if (!e.branchId) throw new DomainError('Personelin şubesi yok', 'NO_BRANCH');
-    if (d.templateId && !(await tx.responsibilityTemplate.findFirst({ where: { id: d.templateId, active: true } }))) throw new DomainError('Şablon bulunamadı', 'INVALID_REFERENCE');
+  /**
+   * Sorumluluk ataması (yetki VERMEZ). forDate boşsa kalıcı; doluysa yalnız o gün (isteğe bağlı vardiya grubu).
+   * Paket 09.32: geçici sorumluluk başka şubeden geçici gelen kişiye de verilebilir (branchId = sorumluluğun şubesi).
+   */
+  async addResponsibility(tx: Tx, ctx: AuthContext, e: { id: string; branchId: string | null }, d: { name: string; kind: core.ResponsibilityKind; templateId?: string | null; forDate?: string | null; shiftGroup?: core.ShiftGroupKind | null; branchId?: string | null }) {
+    const branchId = d.branchId ?? e.branchId;
+    if (!branchId) throw new DomainError('Personelin şubesi yok', 'NO_BRANCH');
+    const tpl = d.templateId ? await tx.responsibilityTemplate.findFirst({ where: { id: d.templateId, active: true } }) : null;
+    if (d.templateId && !tpl) throw new DomainError('Şablon bulunamadı', 'INVALID_REFERENCE');
+    if (d.shiftGroup && !d.forDate) throw new DomainError('Vardiya grubu yalnız belirli bir gün için seçilir', 'SHIFT_GROUP_NEEDS_DATE');
     try {
-      const r = await tx.employeeResponsibility.create({ data: { tenantId: ctx.tenantId, employeeId: e.id, branchId: e.branchId, templateId: d.templateId ?? null, name: d.name, kind: d.kind, createdById: ctx.userId } });
-      await tx.auditLog.create({ data: { tenantId: ctx.tenantId, userId: ctx.userId, action: 'responsibility.add', entity: 'employee', entityId: e.id, data: { name: d.name, kind: d.kind } } });
+      const r = await tx.employeeResponsibility.create({ data: { tenantId: ctx.tenantId, employeeId: e.id, branchId, templateId: d.templateId ?? null, name: d.name, kind: d.kind, critical: tpl?.critical ?? false, forDate: d.forDate ? new Date(`${d.forDate}T00:00:00Z`) : null, shiftGroup: d.shiftGroup ?? null, createdById: ctx.userId } });
+      await tx.auditLog.create({ data: { tenantId: ctx.tenantId, userId: ctx.userId, action: 'responsibility.add', entity: 'employee', entityId: e.id, data: { name: d.name, kind: d.kind, forDate: d.forDate ?? null, shiftGroup: d.shiftGroup ?? null } } });
       return { id: r.id };
     } catch (err) {
       if (err instanceof Error && /er_live_once|23505|Unique/.test(err.message)) throw new DomainError('Bu sorumluluk zaten atanmış', 'DUPLICATE', 409);

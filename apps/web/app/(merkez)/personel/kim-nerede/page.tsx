@@ -4,6 +4,7 @@ import { useApi } from '@/lib/hooks';
 import { date } from '@/lib/format';
 import { Alert, Card, EmptyState, ErrorState, Field, Loading, PageHeader, SelectOptions, StatusBadge, type Tone } from '@/components/ui';
 import { useMeta } from '@/components/shell/meta';
+import { BranchBoard, CenterQueues } from './branch-board';
 
 type Status = 'PLANNED_NOW' | 'PLANNED_LATER' | 'PLANNED_DONE' | 'NOT_PLANNED' | 'LEAVE';
 interface PersonRow { workBranchId?: string | null; id: string; name: string; jobRole: string | null; department: string | null; homeBranchId: string | null; homeBranch: string | null; workBranch: string | null; temporary: boolean; status: Status; statusLabel: string; shifts: { start: string; end: string; branch: string }[]; confirmation: string | null; confirmationLabel: string | null; week: { minutes: number; target: number | null; overTarget: number | null; leaveDays: number } }
@@ -31,7 +32,7 @@ export default function WhoIsWherePage() {
   const missing = (b: BranchRow) => (!b.needsDefined ? null : d?.time ? (b.missingNow ?? 0) : (b.missingToday ?? 0));
   return (
     <>
-      <PageHeader title="Kim Nerede" description="Hangi şubede kim çalışıyor, kim izinli, kimin işe başladığı teyit edildi ve hangi şubenin vardiyası henüz hazır değil. Vardiya saatinin başlaması fiilen çalışıldığı anlamına gelmez." />
+      <PageHeader title="Kim Nerede" description="Şube takip: tüm şubelerde planlanan ve gerçekleşen personel, eksikler, açık sorumluluk ve görevler. Hangi şubede kim çalışıyor, kim izinli, kimin işe başladığı teyit edildi ve hangi şubenin vardiyası henüz hazır değil. Vardiya saatinin başlaması fiilen çalışıldığı anlamına gelmez." />
       <form className="dj-filters" onSubmit={(e) => e.preventDefault()}>
         <Field label="Tarih">{(id) => <input id={id} type="date" value={f.tarih} onChange={(e) => set('tarih')(e.target.value)} />}</Field>
         <Field label="Saat" hint="Boşsa bugün için şu an">{(id) => <input id={id} type="time" value={f.saat} onChange={(e) => set('saat')(e.target.value)} />}</Field>
@@ -50,6 +51,10 @@ export default function WhoIsWherePage() {
           </select>
         )}</Field>
       </form>
+      <div className="stack" style={{ marginBottom: 'var(--dj-space-4)' }}>
+        <BranchBoard tarih={f.tarih} />
+        <CenterQueues />
+      </div>
       <ErrorState error={r.error} onRetry={r.reload} />
       {!d && !r.error ? <Loading /> : null}
       {d ? (

@@ -9,8 +9,10 @@
 /** Vardiya/çalışma girişinin iş kuralı hatası (API 422 olarak döner) */
 export class ScheduleError extends Error {}
 
-export type ShiftKind = 'WORK' | 'WEEKLY_OFF' | 'ANNUAL_LEAVE' | 'OTHER_LEAVE';
-export const SHIFT_KIND_LABEL: Record<ShiftKind, string> = { WORK: 'Çalışma', WEEKLY_OFF: 'Haftalık izin', ANNUAL_LEAVE: 'Yıllık izin', OTHER_LEAVE: 'Diğer izin' };
+export type ShiftKind = 'WORK' | 'WEEKLY_OFF' | 'ANNUAL_LEAVE' | 'OTHER_LEAVE' | 'SICK_LEAVE';
+export const SHIFT_KIND_LABEL: Record<ShiftKind, string> = { WORK: 'Çalışma', WEEKLY_OFF: 'Haftalık izin', ANNUAL_LEAVE: 'Yıllık izin', OTHER_LEAVE: 'Diğer izin', SICK_LEAVE: 'Raporlu' };
+/** Paket 09.32: çalışma dışı (izin veya rapor) günü */
+export const isLeaveKind = (k: string) => k === 'WEEKLY_OFF' || k === 'ANNUAL_LEAVE' || k === 'OTHER_LEAVE' || k === 'SICK_LEAVE';
 export const WEEKDAY_SHORT = ['Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt', 'Paz'] as const;
 export const WEEKDAY_LONG = ['Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi', 'Pazar'] as const;
 
@@ -25,6 +27,7 @@ export const DEFAULT_SHIFT_TEMPLATES: { name: string; kind: ShiftKind; startTime
   { name: 'Haftalık izin', kind: 'WEEKLY_OFF', startTime: null, endTime: null },
   { name: 'Yıllık izin', kind: 'ANNUAL_LEAVE', startTime: null, endTime: null },
   { name: 'Diğer izin', kind: 'OTHER_LEAVE', startTime: null, endTime: null },
+  { name: 'Raporlu', kind: 'SICK_LEAVE', startTime: null, endTime: null },
 ];
 
 const ms = (s: string) => Date.parse(`${s.length === 16 ? `${s}:00` : s}Z`);

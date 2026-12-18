@@ -47,16 +47,16 @@ test('şube yöneticisi vardiya atar ve yayımlar; personel vardiya ekranına er
   expect((await page.request.get('/api/sube/ekip')).status()).toBe(403);
   await page.goto('/sube');
   await expect(page.getByRole('heading', { name: 'Vardiyam' })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Şube yönetimi' })).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Ekip merkezi' })).toHaveCount(0);
   await page.request.post('/api/auth/cikis');
 
   // Şube yöneticisi
   await login(page, `e2e-vardiya-mudur@${SLUG}.test`);
   await page.goto('/sube');
-  await expect(page.getByRole('heading', { name: 'Şube yönetimi' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Ekip merkezi' })).toBeVisible();
   const ekip = await (await page.request.get('/api/sube/ekip')).json();
   expect(JSON.stringify(ekip)).not.toMatch(/monthlySalary|salary|maas/i);
-  await page.getByRole('button', { name: 'Programı aç' }).click();
+  await page.getByRole('button', { name: 'Vardiya değiştir' }).click();
   await expect(page.getByRole('heading', { name: /Haftalık vardiya ·/ })).toBeVisible();
   await page.getByRole('button', { name: 'Sonraki hafta' }).click();
   await page.getByRole('button', { name: 'Vardiya ata', exact: true }).click();

@@ -23,3 +23,4 @@ export * from './quick-login';
 export * from './staff-mobile';
 export * from './shipment';
 export * from './pass-card';
+export * from './team-center';

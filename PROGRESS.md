@@ -469,3 +469,8 @@ Yayın adayı f843ff5 korunuyor; yeni commit'ler aynı dalda (`claude/project-th
 - İstek 11:55 TSİ: personel ana ekranı (mesai ana eylem, kasa vardiyası yalnız kasa yetkilisine), personelde biyometri yok, ekran açılışında konum kontrolü, çift mesai senaryoları, Dijitai Pass NFC kart tasarımı ve altyapısı, sevkiyat QR ve teslim doğrulaması, teslim seçenekleri ve geçmişi, Holy Cup Master sözleşmesi, sayım/fire belgesi.
 - Testler: core 233, API 278 (62 dosya), e2e tam koşu (rapora bakın), eski kod 41a8b65 yeni şemada, migration provası 48→50 (eski kodla doldurulmuş veritabanı).
 - Ekranlar `/mnt/project-files/paket-09.30/ekranlar/`. Rapor `docs/paket-09.30/TESLIM-RAPORU.md`.
+
+## Paket 09.32 şube yöneticisi ve ekip yönetim merkezi (2026-12-18, dal claude/paket-09-32-ekip, YAYIN YOK)
+- İstek 14:36 TSİ: unvan ≠ yetki, ekip merkezi sayaçları, vardiya grupları, departman ihtiyacı, sorumluluk dağılımı, personel detayı (hassas alan yok), hızlı işlemler, merkez şube takibi, akıllı uyarılar, sade mobil ekran.
+- Testler: core 244, API 285 (63 dosya; paket0932 7 kabul testi), e2e 154/154, eski kod 41a8b65 51 migration'lı şemada 249/249, migration provası 50→51 (4b4cc03 sentetik verisiyle). Lint/tsc/derleme temiz; 360–1440 taşma yok.
+- Ekranlar `/mnt/project-files/paket-09.32/ekranlar/`. Rapor `docs/paket-09.32/TESLIM-RAPORU.md`.

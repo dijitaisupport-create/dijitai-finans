@@ -18,7 +18,6 @@ interface CovDay { date: string; scope: string | null; ranges: CovRange[]; short
 interface Coverage { defined: boolean; days: CovDay[] }
 interface Need { id: string; scope: 'WEEKDAY' | 'WEEKEND' | 'DOW' | 'DATE'; weekday: number | null; date: string | null; label: string | null; jobRoleId: string; jobRole: string; start: string; end: string; count: number }
 interface MySchedule { linked: boolean; today: string; employeeName?: string; shifts: Omit<ShiftRow, 'editable'>[]; unread: number }
-interface Summary { today: string; team: { headcount: number; planned: number; confirmed: number; unconfirmed: number; absent: number; onLeave: number; notPlanned: number }; weeks: { weekStart: string; status: string; label: string; shifts: number }[]; pending: { expenses: number; dayEnds: number; corrections: number }; missingDocs: number; work?: { tasksEnabled: boolean; taskAttention: number; requests: number }; dayEnd: { status: string; label: string } }
 interface DayRecords { date: string; today: string; rows: { shift: ShiftRow & { published: boolean }; record: WorkRec | null }[]; unplanned: { employeeId: string; employeeName: string; record: WorkRec | null }[]; team: { id: string; name: string }[] }
 interface WorkRec { id: string; status: 'STARTED' | 'WORKED' | 'ABSENT' | 'LEAVE'; statusLabel: string; actualStart: string | null; actualEnd: string | null; breakMinutes: number; note: string | null; confirmed: boolean; centerChecked: boolean; netMinutes: number | null; lateMinutes: number | null; earlyLeaveMinutes: number | null }
 export type StaffView = 'team' | 'schedule' | 'records' | 'tasks' | 'requests';
@@ -65,55 +64,6 @@ export function MyShiftCard() {
   );
 }
 
-// ------------------------------------------------------------------ Şube yöneticisi özeti
-
-export function ManagerSummary({ onOpen, onDayEnd }: { onOpen: (v: StaffView) => void; onDayEnd?: () => void }) {
-  const r = useApi<Summary>('/sube/yonetici-ozet');
-  if (r.error) return <ErrorState error={r.error} onRetry={r.reload} />;
-  if (!r.data) return <Loading label="Şube özeti yükleniyor…" />;
-  const s = r.data;
-  const [thisWeek, nextWeek] = s.weeks;
-  const weekTone = (st: string): Tone => (st === 'PUBLISHED' ? 'good' : st === 'DRAFT' ? 'warning' : 'critical');
-  return (
-    <Card title="Şube yönetimi" subtitle="Bugünün ekibi, vardiya programı ve merkez kararı bekleyenler">
-      <ul className="dj-mgr-list">
-        <li>
-          <span><strong>Bugünün ekibi</strong><br /><span className="dj-small muted">{s.team.planned} planlı · {s.team.confirmed} işe başladı · {s.team.onLeave} izinli{s.team.notPlanned ? ` · ${s.team.notPlanned} planlanmadı` : ''}</span></span>
-          <span className="dj-mgr-act">{s.team.unconfirmed ? <StatusBadge tone="warning">{s.team.unconfirmed} teyit bekliyor</StatusBadge> : null}<Button size="sm" onClick={() => onOpen('records')}>Çalışmayı gir</Button></span>
-        </li>
-        <li>
-          <span><strong>Haftalık vardiya</strong><br /><span className="dj-small muted">Bu hafta: {thisWeek.label} · Gelecek hafta: {nextWeek.label}</span></span>
-          <span className="dj-mgr-act"><StatusBadge tone={weekTone(nextWeek.status)}>{nextWeek.status === 'PUBLISHED' ? 'Hazır' : 'Gelecek hafta eksik'}</StatusBadge><Button size="sm" onClick={() => onOpen('schedule')}>Programı aç</Button></span>
-        </li>
-        <li>
-          <span><strong>Personel durumları</strong><br /><span className="dj-small muted">{s.team.headcount} kişilik ekip, görev ve bugünkü durum</span></span>
-          <span className="dj-mgr-act"><Button size="sm" onClick={() => onOpen('team')}>Ekibim</Button></span>
-        </li>
-        {s.work && (s.work.tasksEnabled || s.work.requests) ? (
-          <li>
-            <span><strong>Görevler ve mesai talepleri</strong><br /><span className="dj-small muted">{s.work.tasksEnabled ? `${s.work.taskAttention} görev dikkat istiyor · ` : ''}{s.work.requests} mesai talebi bekliyor</span></span>
-            <span className="dj-mgr-act">
-              {s.work.tasksEnabled ? <Button size="sm" onClick={() => onOpen('tasks')}>Görevler</Button> : null}
-              <Button size="sm" variant={s.work.requests ? 'primary' : undefined} onClick={() => onOpen('requests')}>Mesai talepleri</Button>
-            </span>
-          </li>
-        ) : null}
-        <li>
-          <span><strong>Bekleyen işlemler</strong><br /><span className="dj-small muted">{s.pending.expenses} masraf · {s.pending.dayEnds} gün sonu merkezde{s.pending.corrections ? ` · ${s.pending.corrections} düzeltme istendi` : ''}</span></span>
-          {s.pending.corrections ? <StatusBadge tone="critical">Düzeltme var</StatusBadge> : null}
-        </li>
-        <li>
-          <span><strong>Eksik belgeler</strong><br /><span className="dj-small muted">Son 30 günde belgesi eklenmemiş masraf</span></span>
-          <StatusBadge tone={s.missingDocs ? 'warning' : 'good'}>{s.missingDocs ? `${s.missingDocs} masraf` : 'Eksik yok'}</StatusBadge>
-        </li>
-        <li>
-          <span><strong>Gün sonu kontrolü</strong><br /><span className="dj-small muted">Bugün: {s.dayEnd.label}</span></span>
-          {s.dayEnd.status === 'NONE' && onDayEnd ? <Button size="sm" onClick={onDayEnd}>Gün sonu gir</Button> : <StatusBadge tone={s.dayEnd.status === 'CORRECTION' ? 'critical' : s.dayEnd.status === 'NONE' ? 'neutral' : 'good'}>{s.dayEnd.label}</StatusBadge>}
-        </li>
-      </ul>
-    </Card>
-  );
-}
 
 // ------------------------------------------------------------------ Ekibim
 
@@ -327,7 +277,9 @@ function needWhen(n: Need) { return n.scope === 'DOW' ? DAY_LONG[(n.weekday ?? 1
 
 /** Şube yöneticisi: görev × saat asgari personel tanımları. Özel tarih > belirli gün > hafta içi/sonu (gün bazında) */
 function NeedsEditor({ onChanged }: { onChanged: () => void }) {
-  const r = useApi<{ items: Need[]; jobRoles: { id: string; name: string }[] }>('/sube/program/ihtiyac');
+  const r = useApi<{ items: Need[]; jobRoles: { id: string; name: string }[]; departments?: { id: string; name: string }[] }>('/sube/program/ihtiyac');
+  const [target, setTarget] = useState<'ROLE' | 'DEPARTMENT'>('ROLE');
+  const [dep, setDep] = useState('');
   const [scope, setScope] = useState<Need['scope']>('WEEKDAY');
   const [weekday, setWeekday] = useState('6');
   const [day, setDay] = useState('');
@@ -339,7 +291,7 @@ function NeedsEditor({ onChanged }: { onChanged: () => void }) {
   const [confirmEl, confirm] = useConfirm();
   const save = useSubmit(async (e: FormEvent) => {
     e.preventDefault();
-    await api('/sube/program/ihtiyac', { method: 'POST', json: { scope, weekday: scope === 'DOW' ? Number(weekday) : null, date: scope === 'DATE' ? day : null, label: scope === 'DATE' && label.trim() ? label.trim() : null, jobRoleId: role, start, end, count: Number(count) } });
+    await api('/sube/program/ihtiyac', { method: 'POST', json: { scope, weekday: scope === 'DOW' ? Number(weekday) : null, date: scope === 'DATE' ? day : null, label: scope === 'DATE' && label.trim() ? label.trim() : null, ...(target === 'ROLE' ? { jobRoleId: role } : { departmentId: dep }), start, end, count: Number(count) } });
     await r.reload(); onChanged();
   });
   const del = useSubmit(async (n: Need) => {
@@ -351,9 +303,9 @@ function NeedsEditor({ onChanged }: { onChanged: () => void }) {
   if (!r.data) return <Loading />;
   return (
     <div className="stack">
-      <p className="dj-small muted" style={{ margin: 0 }}>Belirli saat aralığında her görevde en az kaç kişi çalışması gerektiğini girin. Mola saatleri çalışmıyor sayılır; bir kişi aynı anda tek görevi karşılar. Özel tarih tanımı, o gün için diğer tanımların yerine geçer.</p>
+      <p className="dj-small muted" style={{ margin: 0 }}>Belirli saat aralığında her görevde veya departmanda en az kaç kişi çalışması gerektiğini girin. Mola saatleri çalışmıyor sayılır; bir kişi aynı anda tek görevi karşılar. Özel tarih tanımı, o gün için diğer tanımların yerine geçer.</p>
       {r.data.items.length ? (
-        <div className="dj-table-wrap"><table className="dj-table"><thead><tr><th>Ne zaman</th><th>Saat</th><th>Görev</th><th className="num">Kişi</th><th></th></tr></thead>
+        <div className="dj-table-wrap"><table className="dj-table"><thead><tr><th>Ne zaman</th><th>Saat</th><th>Görev / departman</th><th className="num">Kişi</th><th></th></tr></thead>
           <tbody>{r.data.items.map((n) => <tr key={n.id}><td>{needWhen(n)}</td><td>{n.start}–{n.end === '00:00' ? '24:00' : n.end}</td><td>{n.jobRole}</td><td className="num">{n.count}</td><td><Button size="sm" variant="ghost" busy={del.busy} onClick={() => del.run(n)}>Kaldır</Button></td></tr>)}</tbody></table></div>
       ) : <EmptyState title="İhtiyaç tanımı yok" reason="Tanım girilene kadar vardiya ekranında eksik personel uyarısı gösterilmez." />}
       <form className="stack" onSubmit={save.run}>
@@ -366,14 +318,16 @@ function NeedsEditor({ onChanged }: { onChanged: () => void }) {
             <Field label="Açıklama" optional hint="Örn. Yılbaşı">{(id) => <input id={id} maxLength={60} value={label} onChange={(e) => setLabel(e.target.value)} />}</Field>
           </div>
         ) : null}
-        <Field label="Görev" required>{(id) => <select id={id} required value={role} onChange={(e) => setRole(e.target.value)}><SelectOptions items={r.data!.jobRoles} placeholder="Görev seçin" /></select>}</Field>
+        {r.data.departments?.length ? <Field label="İhtiyaç neye göre">{(id) => <select id={id} value={target} onChange={(e) => setTarget(e.target.value as 'ROLE' | 'DEPARTMENT')}><option value="ROLE">Göreve göre (ör. barista)</option><option value="DEPARTMENT">Departmana göre (ör. bar)</option></select>}</Field> : null}
+        {target === 'ROLE' ? <Field label="Görev" required>{(id) => <select id={id} required value={role} onChange={(e) => setRole(e.target.value)}><SelectOptions items={r.data!.jobRoles} placeholder="Görev seçin" /></select>}</Field>
+          : <Field label="Departman" required>{(id) => <select id={id} required value={dep} onChange={(e) => setDep(e.target.value)}><SelectOptions items={r.data!.departments ?? []} placeholder="Departman seçin" /></select>}</Field>}
         <div className="dj-form-row">
           <Field label="Başlangıç" required>{(id) => <input id={id} type="time" step={900} required value={start} onChange={(e) => setStart(e.target.value)} />}</Field>
           <Field label="Bitiş" required hint="00.00 gece yarısı demektir">{(id) => <input id={id} type="time" step={900} required value={end} onChange={(e) => setEnd(e.target.value)} />}</Field>
           <Field label="Kişi sayısı" required>{(id) => <input id={id} inputMode="numeric" required value={count} onChange={(e) => setCount(e.target.value.replace(/\D/g, '').slice(0, 2))} />}</Field>
         </div>
         {save.error || del.error ? <Alert tone="critical" title="Kaydedilemedi">{(save.error ?? del.error)!.message}</Alert> : null}
-        <Button type="submit" variant="primary" busy={save.busy} disabled={!role || !count || (scope === 'DATE' && !day)}>İhtiyacı kaydet</Button>
+        <Button type="submit" variant="primary" busy={save.busy} disabled={(target === 'ROLE' ? !role : !dep) || !count || (scope === 'DATE' && !day)}>İhtiyacı kaydet</Button>
       </form>
       {confirmEl}
     </div>

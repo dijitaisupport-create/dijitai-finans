@@ -23,6 +23,8 @@ const CardDto = z
     jobRoleId: uuid.nullable().optional(),
     extraRoleIds: z.array(uuid).max(10).optional(),
     department: z.string().trim().max(60).nullable().optional(),
+    /** Paket 09.32: departman kataloğundan seçim (unvan ve sistem yetkisinden bağımsız) */
+    departmentId: uuid.nullable().optional(),
     managerId: uuid.nullable().optional(),
     startDate: isoDate.nullable().optional(),
     endDate: isoDate.nullable().optional(),
@@ -84,7 +86,7 @@ export class StaffCenterController {
       const roles = await this.staff.jobRoles(tx, ctx.tenantId, true);
       const used = await tx.employee.groupBy({ by: ['jobRoleId'], where: { active: true, jobRoleId: { not: null } }, _count: { _all: true } });
       const templates = await this.staff.templates(tx, ctx.tenantId, '00000000-0000-0000-0000-000000000000');
-      const departments = (await tx.employee.findMany({ where: { department: { not: null } }, distinct: ['department'], select: { department: true } })).map((d) => d.department!).sort((a, b) => a.localeCompare(b, 'tr'));
+      const departments = (await tx.department.findMany({ where: { active: true }, orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }], select: { name: true } })).map((d) => d.name);
       return { items: roles.map((r) => ({ ...r, employees: used.find((u) => u.jobRoleId === r.id)?._count._all ?? 0 })), templates, departments };
     });
   }
@@ -152,6 +154,7 @@ export class StaffCenterController {
         const other = await tx.employee.findFirst({ where: { userId: d.userId, id: { not: id } }, select: { fullName: true } });
         if (other) throw new DomainError(`Bu kullanıcı zaten ${other.fullName} kartına bağlı`, 'USER_LINKED', 409);
       }
+      const dep = await this.staff.resolveDepartment(tx, ctx.tenantId, d);
       const start = d.startDate === undefined ? fmtDate(e.startDate) : d.startDate;
       const end = d.endDate === undefined ? fmtDate(e.endDate) : d.endDate;
       if (start && end && end < start) throw new DomainError('Çıkış tarihi giriş tarihinden önce olamaz', 'DATES');
@@ -161,7 +164,8 @@ export class StaffCenterController {
           branchId: d.branchId,
           jobRoleId: d.jobRoleId,
           extraRoleIds: d.extraRoleIds ? [...new Set(d.extraRoleIds.filter((x) => x !== (d.jobRoleId ?? e.jobRoleId)))] : undefined,
-          department: d.department === undefined ? undefined : d.department || null,
+          department: dep ? dep.department : undefined,
+          departmentId: dep ? dep.departmentId : undefined,
           managerId: d.managerId,
           startDate: d.startDate === undefined ? undefined : d.startDate ? dateOf(d.startDate) : null,
           endDate: d.endDate === undefined ? undefined : d.endDate ? dateOf(d.endDate) : null,

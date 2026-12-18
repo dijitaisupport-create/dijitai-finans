@@ -11,7 +11,7 @@ import { MobileService } from './mobile.service';
 import { StaffWorkService } from './staff-work.service';
 import { CorrectionDto } from './mobile-staff.controller';
 
-const kind = z.enum(['GOODS_RECEIPT', 'STOCK_COUNT', 'WASTE', 'CASH', 'CLEANING', 'GENERAL']);
+const kind = z.enum(['GOODS_RECEIPT', 'STOCK_COUNT', 'WASTE', 'CASH', 'CLEANING', 'GENERAL', 'OPENING', 'CLOSING', 'BAR', 'STORAGE', 'FLOOR', 'SHIFT_LEAD']);
 export const RespDto = z.object({ name: z.string().trim().min(2, 'Sorumluluk adı en az 2 karakter').max(80), kind, templateId: uuid.nullable().optional() }).strict();
 export const CustodyDto = z.object({ name: z.string().max(200) }).strict();
 const RuleDto = z.object({ title: z.string().trim().min(2, 'Görev adı en az 2 karakter').max(120), employeeId: uuid.nullable().optional(), date: isoDate.nullable().optional(), weekdays: z.array(z.number().int().min(1).max(7)).max(7).optional(), responsibilityId: uuid.nullable().optional() }).strict();
