@@ -23,3 +23,17 @@ test('lisans ve kullanım kartı; patron erişemez', async ({ page }) => {
   expect(r.status()).toBe(403);
   expect(await r.text()).not.toContain('maxBranches');
 });
+
+test('Paket 10.1: dosya alanı kartı yalnız sayı ve boyut gösterir; patron erişemez', async ({ page }) => {
+  expect((await page.request.post('/api/auth/giris', { data: { email: `yonetici@${SLUG}.test`, password: PW } })).status()).toBe(200);
+  await page.goto('/sistem-durumu');
+  await expect(page.getByRole('heading', { name: 'Dosya alanı' })).toBeVisible();
+  await expect(page.getByText(/Lisansta sayılan .* · diskte /)).toBeVisible();
+  await expect(page.getByRole('row', { name: /İzin ve rapor ekleri/ })).toBeVisible();
+  await page.getByText('Dosyası saklanmayan akışlar').click();
+  await expect(page.getByText(/e-Fatura XML dosyaları/)).toBeVisible();
+  await noOverflow(page);
+  await page.request.post('/api/auth/cikis');
+  expect((await page.request.post('/api/auth/giris', { data: { email: `patron@${SLUG}.test`, password: PW } })).status()).toBe(200);
+  expect((await page.request.get('/api/kurulum/depolama')).status()).toBe(403);
+});

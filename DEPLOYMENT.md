@@ -217,6 +217,15 @@ Migration içeren her sürümden önce sunucuda root ile çalıştırılır; can
 - `restore.sh` yeni `KEEP_OWNERSHIP=1` kipi (felaket kurtarma; sahiplik ve haklar korunur). Haftalık geri yükleme testi varsayılan kipte kalır. Kılavuz: `docs/FELAKET-KURTARMA.md`.
 - Geri dönüş `release.sh 71c4f20fba170becfe1a5ebccb0915b3028da45b`; eski kod tenant_plan'ı kullanmaz.
 
+### 9.14 Paket 10.1 — dayanıklılık, güvenlik ve yayın kabul kontrolleri (yayında değil)
+- Migration `20261231020000_paket_10_1_haklar` (yalnız hak; 53→54): `01-roles.sql`'in eski varsayılanı nedeniyle uygulama rolünde kalan fazladan hakları (81 tablo, çoğu DELETE) kaldırır ve finans_app için varsayılan tablo/dizi hakkını siler. Test ortamıyla aynı asgari küme. Yayından önce ve sonra salt okunur: `sudo -u postgres psql -d finans_prod -f deploy/sql/acl-check.sql` (yayından sonra "HAK DENETİMİ GEÇTİ" beklenir).
+- `backup.sh`: döküm artık sahiplik ve tablo haklarını içerir (`--no-owner --no-privileges` kaldırıldı). Zamanlama ve saklama değişmedi. Haftalık/gecelik geri yükleme testi hakları yine yüklemez.
+- `restore.sh`: `KEEP_OWNERSHIP=1` hak içermeyen yedeği algılayıp durur (çıkış 6); eski yedekler için `DATA_ONLY=1` kipi (`docs/FELAKET-KURTARMA.md` §5–6).
+- `deploy/sql/01-roles.sql`: yeni kurulumda finans_app'e varsayılan hak verilmez.
+- Kota kontrolü eşzamanlı isteklerde atomik (müşteri + tür anahtarlı danışma kilidi; sınırsız müşteride kilit yok). Başarısız dosya yüklemeleri `document.upload_failed` denetim kaydına yazılır. Yeni uç `GET /api/kurulum/depolama` (merkez yöneticisi; yalnız sayı/bayt).
+- Geri dönüş `release.sh 71c4f20fba170becfe1a5ebccb0915b3028da45b` (yalnız kod; 71c4f20 kodu 54 migration'lı şemada 299/299 test geçti).
+- Not (§3 güncellemesi): aynı sunucuda Holy Cup servisleri de çalışıyor; §3 kapasite tablosundaki "sunucuda başka ürün yok" 2026-12-12 ölçümüdür.
+
 ## 10. Yayın kapısı (her sürüm)
 
 - Birim, gerçek PostgreSQL entegrasyon, Playwright (masaüstü + mobil), tip kontrolü, lint ve derleme geçti.

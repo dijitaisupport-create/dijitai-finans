@@ -58,7 +58,9 @@ offsite_once() {
 
 log "başladı ($PGDATABASE)"
 step="döküm ve şifreleme"
-pg_dump --format=custom --compress=6 --no-owner --no-privileges --serializable-deferrable "$PGDATABASE" \
+# Paket 10.1: sahiplik ve tablo hakları yedekte tutulur (felaket kurtarmada uygulama rolü hemen çalışsın).
+# Haftalık geri yükleme testi hakları yine yüklemez (restore.sh varsayılan kipi --no-owner --no-privileges kullanır).
+pg_dump --format=custom --compress=6 --serializable-deferrable "$PGDATABASE" \
   | age --encrypt --recipients-file "$AGE_RECIPIENTS_FILE" --output "$out.partial"
 mv "$out.partial" "$out"
 size=$(stat -c %s "$out")

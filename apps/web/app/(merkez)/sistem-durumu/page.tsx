@@ -12,7 +12,7 @@ interface View { configured: boolean; hours: number; backup: Backup | null; hist
 const SERVICE_LABEL: Record<string, string> = { 'dijitai-finans-api': 'Uygulama sunucusu', 'dijitai-finans-web': 'Web arayüzü', 'postgresql@16-main': 'Veritabanı', nginx: 'Web geçidi (Nginx)' };
 const OFFSITE: Record<Backup['offsite'], { tone: Tone; label: string }> = { verified: { tone: 'good', label: 'Doğrulandı' }, failed: { tone: 'critical', label: 'Doğrulanamadı' }, skipped: { tone: 'warning', label: 'Yapılmadı' } };
 const gb = (mb: number) => `${(mb / 1024).toLocaleString('tr-TR', { maximumFractionDigits: 1 })} GB`;
-const size = (b: number) => (b >= 1024 * 1024 ? `${(b / 1024 / 1024).toLocaleString('tr-TR', { maximumFractionDigits: 1 })} MB` : `${Math.round(b / 1024).toLocaleString('tr-TR')} KB`);
+const size = (b: number) => (b >= 1024 * 1024 ? `${(b / 1024 / 1024).toLocaleString('tr-TR', { maximumFractionDigits: 1 })} MB` : b > 0 && b < 1024 ? '1 KB altı' : `${Math.round(b / 1024).toLocaleString('tr-TR')} KB`);
 const ago = (iso: string) => {
   const h = (Date.now() - Date.parse(iso)) / 3600_000;
   return h < 1 ? `${Math.max(1, Math.round(h * 60))} dk önce` : h < 48 ? `${Math.round(h)} saat önce` : `${Math.round(h / 24)} gün önce`;
@@ -34,6 +34,7 @@ export default function SystemStatusPage() {
         </ul>
       </ProcedureNote>
       <LicenseCard />
+      <StorageCard />
       {loading && !data ? <Loading /> : error ? <ErrorState error={error} onRetry={reload} /> : data ? (
         !data.configured ? (
           <EmptyState title="Sistem izleme bu ortamda kapalı" reason="Durum dosyalarının klasörü (OPS_STATUS_DIR) tanımlanmamış. Canlı sunucuda kurulum betiği bu klasörü oluşturur; geliştirme ortamında boş görünmesi normaldir." />
@@ -51,18 +52,20 @@ export default function SystemStatusPage() {
   );
 }
 
-interface License { planName: string | null; validUntil: string | null; expired: boolean; items: { kind: string; label: string; used: number; limit: number | null; full: boolean }[] }
+interface License { planName: string | null; validUntil: string | null; expired: boolean; items: { kind: string; label: string; used: number; limit: number | null; full: boolean; near?: boolean }[] }
 
 /** Paket 10: lisans ve kullanım. Sınırlar yalnız yeni kayıt açmayı durdurur; var olan kayıtlar etkilenmez. */
 function LicenseCard() {
   const { data, error, loading, reload } = useApi<License>('/kurulum/lisans');
   const full = data?.items.filter((i) => i.full) ?? [];
+  const near = data?.items.filter((i) => i.near) ?? [];
   return (
     <Card title="Lisans ve kullanım" subtitle={data ? `${data.planName ? `Plan: ${data.planName}` : 'Plan tanımlanmamış (sınırsız)'}${data.validUntil ? ` · Geçerlilik ${new Date(`${data.validUntil}T00:00:00`).toLocaleDateString('tr-TR')}` : ''}` : undefined}>
       {loading && !data ? <Loading /> : error ? <ErrorState error={error} onRetry={reload} /> : data ? (
         <div className="stack">
           {data.expired ? <Alert tone="warning" title="Lisans süresi doldu">Kayıtlarınıza erişim ve çalışma devam eder. Yenilemek için Dijitai ile görüşün.</Alert> : null}
           {full.length ? <Alert tone="warning" title="Bazı sınırlara ulaşıldı">{full.map((i) => i.label).join(', ')} için yeni kayıt açılamaz. Var olan kayıtlar etkilenmez. Sınırı genişletmek için Dijitai ile görüşün.</Alert> : null}
+          {near.length ? <Alert tone="info" title="Sınıra yaklaşıldı">{near.map((i) => i.label).join(', ')} kullanımı sınırın yüzde 80 düzeyini geçti. Sınıra ulaşıldığında yalnız yeni kayıt açılamaz.</Alert> : null}
           <div className="dj-table-wrap">
             <table className="dj-table">
               <thead><tr><th>Kalem</th><th className="num">Kullanılan</th><th className="num">Sınır</th></tr></thead>
@@ -71,13 +74,67 @@ function LicenseCard() {
                   <tr key={i.kind}>
                     <td>{i.label}</td>
                     <td className="num">{i.used.toLocaleString('tr-TR')}</td>
-                    <td className="num">{i.limit == null ? 'Sınırsız' : i.limit.toLocaleString('tr-TR')}{i.full ? <><br /><StatusBadge tone="warning">Sınırda</StatusBadge></> : null}</td>
+                    <td className="num">{i.limit == null ? 'Sınırsız' : i.limit.toLocaleString('tr-TR')}{i.full ? <><br /><StatusBadge tone="warning">Sınırda</StatusBadge></> : i.near ? <><br /><StatusBadge tone="info">Sınıra yakın</StatusBadge></> : null}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
           <p className="dj-small muted" style={{ margin: 0 }}>Sınırlar yalnız yeni işletme, şube, kullanıcı, personel veya belge eklemeyi durdurur. Hiçbir kayıt silinmez veya kapatılmaz.</p>
+        </div>
+      ) : null}
+    </Card>
+  );
+}
+
+interface Storage {
+  categories: { key: string; label: string; files: number; bytes: number; removedFiles: number; removedBytes: number }[];
+  leaveAttachments: { files: number; bytes: number };
+  passLogos: { files: number; bytes: number };
+  totals: { physicalBytes: number; uniqueBytes: number; duplicateBytes: number };
+  integrity: { missingContent: number; orphanContent: number; sizeMismatch: number };
+  failedUploads30d: { code: string; count: number }[];
+  notStored: { key: string; label: string; note: string }[];
+}
+const FAIL_LABEL: Record<string, string> = { QUOTA_EXCEEDED: 'Belge alanı sınırı', FILE_TYPE: 'Desteklenmeyen dosya türü', FILE_TOO_LARGE: 'Dosya çok büyük', DUPLICATE_DOCUMENT: 'Aynı belge zaten var', HTTP_413: 'Dosya çok büyük', FILE_REQUIRED: 'Dosya seçilmedi' };
+
+/** Paket 10.1: müşterinin dosya alanı. Yalnız sayı ve boyut gösterilir; dosya adı veya içerik gösterilmez. */
+function StorageCard() {
+  const { data, error, loading, reload } = useApi<Storage>('/kurulum/depolama');
+  const integ = data ? data.integrity.missingContent + data.integrity.orphanContent + data.integrity.sizeMismatch : 0;
+  const failed = data?.failedUploads30d.reduce((s, f) => s + f.count, 0) ?? 0;
+  const quotaFails = data?.failedUploads30d.find((f) => f.code === 'QUOTA_EXCEEDED')?.count ?? 0;
+  return (
+    <Card title="Dosya alanı" subtitle={data ? `Lisansta sayılan ${size(data.totals.uniqueBytes)} · diskte ${size(data.totals.physicalBytes)}` : undefined}>
+      {loading && !data ? <Loading /> : error ? <ErrorState error={error} onRetry={reload} /> : data ? (
+        <div className="stack">
+          {quotaFails ? <Alert tone="warning" title="Belge alanı sınırı nedeniyle yüklenemeyen belgeler var">Son 30 günde {quotaFails} belge yüklenemedi. Kullanıcıya hata gösterildi; mevcut belgeler ve finans kayıtları etkilenmedi. Sınırı genişletmek için Dijitai ile görüşün.</Alert> : null}
+          {integ ? <Alert tone="critical" title="Dosya bütünlüğü sorunu">{data.integrity.missingContent ? `${data.integrity.missingContent} belgenin içeriği yok. ` : ''}{data.integrity.orphanContent ? `${data.integrity.orphanContent} içerik bir belgeye bağlı değil. ` : ''}{data.integrity.sizeMismatch ? `${data.integrity.sizeMismatch} dosyanın boyutu kayıtla uyuşmuyor. ` : ''}Dijitai destek ekibine bildirin; kayıtları silmeyin.</Alert> : null}
+          <div className="dj-table-wrap">
+            <table className="dj-table">
+              <thead><tr><th>Dosya türü</th><th className="num">Adet</th><th className="num">Boyut</th></tr></thead>
+              <tbody>
+                {data.categories.map((c) => (
+                  <tr key={c.key}>
+                    <td>{c.label}{c.removedFiles ? <><br /><span className="dj-small muted">{c.removedFiles} kaldırılmış belge, içerik korunuyor</span></> : null}</td>
+                    <td className="num">{c.files.toLocaleString('tr-TR')}</td>
+                    <td className="num">{size(c.bytes)}</td>
+                  </tr>
+                ))}
+                <tr><td>İzin ve rapor ekleri</td><td className="num">{data.leaveAttachments.files.toLocaleString('tr-TR')}</td><td className="num">{size(data.leaveAttachments.bytes)}</td></tr>
+                <tr><td>Dijitai Pass kart logoları</td><td className="num">{data.passLogos.files.toLocaleString('tr-TR')}</td><td className="num">{size(data.passLogos.bytes)}</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p className="dj-small muted" style={{ margin: 0 }}>Aynı dosya birden çok kayda eklendiyse lisansta bir kez sayılır{data.totals.duplicateBytes ? ` (${size(data.totals.duplicateBytes)} tekrar)` : ''}. Dosyalar veritabanında saklanır ve gece yedeğine dahildir.</p>
+          <details>
+            <summary>Başarısız yüklemeler (son 30 gün): {failed.toLocaleString('tr-TR')}</summary>
+            {failed ? <ul className="dj-small" style={{ marginTop: 8 }}>{data.failedUploads30d.map((f) => <li key={f.code}>{FAIL_LABEL[f.code] ?? f.code}: {f.count}</li>)}</ul> : <p className="dj-small muted">Kayıt yok.</p>}
+          </details>
+          <details>
+            <summary>Dosyası saklanmayan akışlar</summary>
+            <ul className="dj-small" style={{ marginTop: 8 }}>{data.notStored.map((n) => <li key={n.key}><strong>{n.label}:</strong> {n.note}</li>)}</ul>
+          </details>
         </div>
       ) : null}
     </Card>

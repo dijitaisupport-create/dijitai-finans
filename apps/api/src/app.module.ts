@@ -15,7 +15,8 @@ import { PlanningService } from './planning/planning.service';
 import { PartnersController } from './partners/partners.controller';
 import { ControlSettingsController } from './settings/control-settings.controller';
 import { DynamicModule, Module } from '@nestjs/common';
-import { APP_FILTER, APP_GUARD } from '@nestjs/core';
+import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
+import { UploadFailureInterceptor } from './common/upload-failure.interceptor';
 import { AppConfig, CONFIG } from './config';
 import { PrismaService } from './common/prisma.service';
 import { AllExceptionsFilter } from './common/errors';
@@ -117,6 +118,7 @@ export class AppModule {
         TeamService,
         { provide: APP_GUARD, useClass: AuthGuard },
         { provide: APP_FILTER, useClass: AllExceptionsFilter },
+        { provide: APP_INTERCEPTOR, useClass: UploadFailureInterceptor },
       ],
     };
   }

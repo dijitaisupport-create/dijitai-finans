@@ -715,3 +715,48 @@ describe('09.23 kabul senaryosu 7: girişler puantaj ve kasayı değiştirmez; �
     }
   });
 });
+
+describe('Paket 10.1: kart ve cihaz doğrulama uçları sır açığa çıkarmaz', () => {
+  it('eşleştirme, sınama, okutma, hatalı/doğru PIN, vazgeç, tekrar ve geçiş anahtarı seçenekleri: yanıt gövdesi ve başlıkları sır içermez; tekrar kullanım reddedilir', async () => {
+    const { t, enable, staff, issue, device, activeCard } = await setup('p101-sir');
+    await enable();
+    const seen: request.Response[] = [];
+    const rec = (r: request.Response) => (seen.push(r), r);
+    const a = await staff('Sır Testi Personeli');
+    const dev = await device();
+    const c = await activeCard(a.emp, dev);
+    const n = rec(await dev.agent.post('/api/auth/cihaz/sinama'));
+    expect(n.status).toBe(200);
+    const s = rec(await dev.scan(c.qr));
+    expect(s.status).toBe(200);
+    rec(await dev.verify(s.body.requestId, { pin: '000000' }));
+    const okv = rec(await dev.verify(s.body.requestId, { pin: PIN }));
+    expect(okv.status).toBe(200);
+    // Aynı doğrulama isteği ikinci kez kullanılamaz
+    const replay = rec(await dev.verify(s.body.requestId, { pin: PIN }));
+    expect(replay.status).toBeGreaterThanOrEqual(400);
+    rec(await dev.logout());
+    // Aynı sınama (nonce) ikinci kez kullanılamaz
+    const proof = await dev.proof();
+    rec(await dev.agent.post('/api/auth/kart/okut').send({ card: c.qr, scanKey: key(), proof }));
+    const reuse = rec(await dev.agent.post('/api/auth/kart/okut').send({ card: c.qr, scanKey: key(), proof }));
+    expect(reuse.status).toBeGreaterThanOrEqual(400);
+    const s2 = rec(await dev.scan(c.qr));
+    rec(await dev.agent.post('/api/auth/kart/vazgec').send({ requestId: s2.body.requestId }));
+    rec(await dev.agent.get('/api/auth/cihaz'));
+    rec(await request.agent(app.getHttpServer()).post('/api/auth/gecis-anahtari/secenekler'));
+    // Bilinmeyen kart ve cihazsız istek
+    rec(await dev.scan(`DJF1.${randomBytes(32).toString('base64url')}`));
+    rec(await request.agent(app.getHttpServer()).post('/api/auth/kart/okut').send({ card: c.qr, scanKey: key() }));
+    const all = seen.map((r) => `${JSON.stringify(r.headers)}\n${r.text}`).join('\n');
+    expect(all).not.toMatch(SECRET_RE);
+    expect(all).not.toContain(c.qr.slice(5));
+    expect(all).not.toContain(c.activationCode);
+    expect(all).not.toContain(PIN);
+    expect(all).not.toMatch(/passwordHash|prisma|SELECT |\.ts:\d+/i);
+    expect(all).not.toContain(t.tenantId);
+    // Okutma yanıtında kart numarası maskeli
+    expect(s.body.card).toMatch(/^•••• [A-Z0-9]{4}$/);
+    void issue;
+  });
+});

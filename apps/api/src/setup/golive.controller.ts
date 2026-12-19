@@ -8,6 +8,7 @@ import { Auth, CenterStaff, Roles } from '../auth/decorators';
 import { AuthContext, canSeeBusiness, hasPermission } from '../auth/context';
 import { LedgerService } from '../ledger/ledger.service';
 import { quotaOverview } from '../common/quota';
+import { storageReport } from '../common/storage';
 
 /** Önerilen başlangıç: kullanıcının hedefi 1 Ocak 2027 (kayıtlı tarih yoksa öneri olarak gösterilir, kaydedilmez) */
 const SUGGESTED_START = '2027-01-01';
@@ -46,6 +47,13 @@ export class GoLiveController {
   @Get('lisans')
   license(@Auth() ctx: AuthContext) {
     return this.db.tx(ctx, (tx) => quotaOverview(tx));
+  }
+
+  /** Paket 10.1: dosya alanı envanteri (yalnız sayı ve bayt; dosya adı/içerik yok) */
+  @Roles('CENTER_ADMIN')
+  @Get('depolama')
+  storage(@Auth() ctx: AuthContext) {
+    return this.db.tx(ctx, (tx) => storageReport(tx));
   }
 
   @CenterStaff()

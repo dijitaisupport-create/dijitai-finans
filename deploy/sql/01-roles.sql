@@ -21,7 +21,7 @@ ALTER ROLE finans_app SET idle_in_transaction_session_timeout = '60s';
 CREATE EXTENSION IF NOT EXISTS btree_gist;
 REVOKE CREATE ON SCHEMA public FROM PUBLIC;
 -- Sonraki migration'larda eklenen tablolar için varsayılan haklar; kısıtlamalar migration'larda yeniden uygulanır.
-ALTER DEFAULT PRIVILEGES FOR ROLE finans_owner IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO finans_app;
+-- Paket 10.1: finans_app için varsayılan tablo/dizi hakkı verilmez; her migration gereken hakkı açıkça verir
+-- (test ortamıyla aynı). Eski kurulumlarda bu varsayılan, 20261231020000_paket_10_1_haklar migration'ı ile kaldırılır.
 ALTER DEFAULT PRIVILEGES FOR ROLE finans_owner IN SCHEMA public GRANT SELECT ON TABLES TO finans_backup;
-ALTER DEFAULT PRIVILEGES FOR ROLE finans_owner IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO finans_app;
 GRANT USAGE ON SCHEMA public TO finans_backup;
