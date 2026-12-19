@@ -493,3 +493,12 @@ Yayın adayı f843ff5 korunuyor; yeni commit'ler aynı dalda (`claude/project-th
 - `tenant_plan` + `assertQuota` + plan-cli + Sistem durumu "Lisans ve kullanım" kartı; varsayılan sınırsız.
 - `restore.sh KEEP_OWNERSHIP=1`; yerel felaket kurtarma provası geçti; `docs/FELAKET-KURTARMA.md`.
 - Testler: core 253, API 309 (+3 atlandı), e2e 158 (iki saate/güne bağlı test düzeltildi). Rapor `docs/paket-10/PAKET-10-TESLIM-RAPORU.md`.
+
+## Paket 10.1 — SaaS dayanıklılığı, güvenlik ve yayın kabul kontrolleri (19.12.2026, yayında değil)
+- Dal `claude/paket-10-1-dayaniklilik` (760f971 üstüne). +1 migration `20261231020000_paket_10_1_haklar` (canlı 52→54).
+- Atomik kota (advisory xact lock, 24 eşzamanlı istek testi + kontrol deneyi); dosya alanı ölçümü (sha256 tekil), başarısız yükleme kaydı, Sistem durumu "Dosya alanı" kartı.
+- İçerik bazlı izolasyon taraması 6.471 istek; 19 açık uç matrisi `docs/GUVENLIK-ACIK-UCLAR.md`; kart/cihaz sır testi.
+- Bulgu: canlı yedeklerde hak satırı yok ve canlı benzeri kurulumda `finans_app` 81 tabloda fazla haklı. Düzeltme: backup.sh, restore.sh `DATA_ONLY=1`, 01-roles.sql, hak migration'ı, `deploy/sql/acl-check.sql`. Sentetik belge + veritabanı kurtarma tatbikatı geçti.
+- Takvim denetimi: gece yarısını geçen ihtiyaç aralığı ve dünden süren vardiya hataları düzeltildi (`team.service.ts`, `staffing.ts`), kalıcı test.
+- Testler: core 255; API 323 (+3 atlandı) × 4 koşu (varsayılan, cumartesi New York, pazar 23:57, pazartesi 00:40 UTC); e2e 160 (1 test verisi çakışması düzeltildi, 2/2 yeniden geçti); tsc, lint, derleme geçti; eski kod 71c4f20 54 migration'lı şemada 299 geçti.
+- Belgeler: `docs/PAKET-10.1-TESLIM-RAPORU.md`, `FELAKET-KURTARMA.md` (yeniden yazıldı), `RPO-RTO-ONERISI.md`, `YEDEK-ANAHTARI-KILAVUZU.md`, `LISANS-MODELI-ANALIZI.md`.

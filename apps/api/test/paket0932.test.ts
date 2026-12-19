@@ -34,6 +34,13 @@ const hhmm = (deltaMin: number) => {
   x = Math.max(0, Math.min(23 * 60 + 45, x));
   return `${String(Math.floor(x / 60)).padStart(2, '0')}:${String(x % 60).padStart(2, '0')}`;
 };
+/** hhmm gibi, ama bitiş gece yarısını geçebilir (23:57'de +120 dk → 01:45). "Şu an" her saatte aralığın içinde kalır. */
+const hhmmF = (deltaMin: number) => {
+  const [h, m] = localNow().slice(11, 16).split(':').map(Number);
+  let x = Math.max(0, Math.floor((h * 60 + m + deltaMin) / 15) * 15);
+  x %= 1440;
+  return `${String(Math.floor(x / 60)).padStart(2, '0')}:${String(x % 60).padStart(2, '0')}`;
+};
 const SENSITIVE = /monthlySalary|officialSalary|sgk|grossSalary|iban|payChannel|bonusMonthly|mealAllowance/i;
 
 async function setup(label: string) {
@@ -170,11 +177,11 @@ describe('09.32 departman bazlı ihtiyaç', () => {
     ok(await y.put(`/api/personel/${a}/kart`).send({ departmentId: dep }));
     ok(await y.put(`/api/personel/${b}/kart`).send({ departmentId: dep }));
     const d = today();
-    ok(await m.agent.post('/api/sube/program/ihtiyac').send({ scope: 'DATE', date: d, departmentId: dep, start: hhmm(-60), end: hhmm(120), count: 3 }));
-    ok(await m.agent.post('/api/sube/program/ihtiyac').send({ scope: 'DATE', date: d, departmentId: salon, start: hhmm(-60), end: hhmm(120), count: 1 }));
+    ok(await m.agent.post('/api/sube/program/ihtiyac').send({ scope: 'DATE', date: d, departmentId: dep, start: hhmmF(-60), end: hhmmF(120), count: 3 }));
+    ok(await m.agent.post('/api/sube/program/ihtiyac').send({ scope: 'DATE', date: d, departmentId: salon, start: hhmmF(-60), end: hhmmF(120), count: 1 }));
     expect((await m.agent.post('/api/sube/program/ihtiyac').send({ scope: 'DATE', date: d, start: '08:00', end: '10:00', count: 1 })).body.code).toBe('NEED_INVALID');
-    ok(await m.agent.post('/api/sube/program/ata').send({ weekStart: ws, employeeIds: [a, b], dates: [d], start: hhmm(-120), end: hhmm(240) }), 201);
-    ok(await m.agent.post('/api/sube/calisma').send({ employeeId: a, date: d, status: 'STARTED', start: hhmm(-100) }));
+    ok(await m.agent.post('/api/sube/program/ata').send({ weekStart: ws, employeeIds: [a, b], dates: [d], start: hhmmF(-120), end: hhmmF(240) }), 201);
+    ok(await m.agent.post('/api/sube/calisma').send({ employeeId: a, date: d, status: 'STARTED', start: hhmmF(-100) }));
     const o = ok(await m.agent.get('/api/sube/ekip-merkezi'));
     const bar = o.needs.now.find((x: { label: string }) => x.label === 'Bar');
     expect(bar).toMatchObject({ need: 3, planned: 2, actual: 1, plannedGap: 1, actualGap: 2, target: 'Departman' });

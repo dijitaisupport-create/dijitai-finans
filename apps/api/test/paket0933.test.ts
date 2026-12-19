@@ -499,6 +499,33 @@ describe('09.33 personel detayı, izolasyon ve hassas alanlar', () => {
   });
 });
 
+describe('Paket 10.1: gece yarısını geçen vardiya', () => {
+  it('saat 00.40 iken dün 22.00 itibarıyla başlayan vardiya ve açık mesai bugünün ekip merkezinde ve personel detayında görünür; biten dünkü vardiya görünmez', async () => {
+    const { t, staff, plain, week, br } = await setup('gv');
+    const m = await staff('Gece Yönetici', { manager: true, phone: false });
+    const a = await plain('Gece Çalışan');
+    const b = await plain('Dün Biten');
+    const clock = (globalThis as unknown as { __testClock: { set: (iso: string) => void; reset: () => void } }).__testClock;
+    const d = today();
+    const yd = core.addDaysIso(d, -1);
+    const w = await week(br, core.weekStartOf(yd));
+    // Gerçek gece vardiyası: dün 22:00 – bugün 06:00; açık mesai dün 22:05'te başladı. Saat bugün 00:40'a alınır.
+    const sh = await t.db.workShift.create({ data: { tenantId: t.tenantId, weekId: w.id, branchId: br, employeeId: a, workDate: new Date(`${yd}T00:00:00Z`), kind: 'WORK', startsAt: ts(`${yd}T22:00:00`), endsAt: ts(`${d}T06:00:00`), breakMinutes: 0 } });
+    await t.db.workRecord.create({ data: { tenantId: t.tenantId, employeeId: a, branchId: br, workDate: new Date(`${yd}T00:00:00Z`), shiftId: sh.id, status: 'STARTED', actualStart: ts(`${yd}T22:05:00`), source: 'MANAGER' } });
+    await t.db.workShift.create({ data: { tenantId: t.tenantId, weekId: w.id, branchId: br, employeeId: b, workDate: new Date(`${yd}T00:00:00Z`), kind: 'WORK', startsAt: ts(`${yd}T12:00:00`), endsAt: ts(`${yd}T20:00:00`), breakMinutes: 0 } });
+    clock.set(`${d}T00:40:00+03:00`);
+    try {
+      const o = ok(await m.agent.get('/api/sube/ekip-merkezi'));
+      expect(o.people.find((p: { id: string }) => p.id === a)).toMatchObject({ status: 'WORKING' });
+      expect(o.people.find((p: { id: string }) => p.id === b)?.status).not.toBe('WORKING');
+      const p = ok(await m.agent.get(`/api/sube/ekip-merkezi/kisi/${a}`));
+      expect(p).toMatchObject({ status: 'WORKING', todayBranch: expect.any(String) });
+    } finally {
+      clock.reset();
+    }
+  });
+});
+
 describe('Yayın hazırlığı: ekip merkezi uyarı ayarları', () => {
   it('geç kalma toleransı ve aynı anda mola sınırı merkezden kaydedilir, sınırlar uygulanır, denetime önceki/sonraki değer yazılır', async () => {
     const { t, y, br, enable } = await setup('ay');

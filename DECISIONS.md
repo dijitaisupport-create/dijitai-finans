@@ -271,3 +271,12 @@ Kaynak: kullanıcının yüklediği `docs/DIJITAI-KURUMSAL-TASARIM-STANDARDI-V1.
 - Sınırları uygulama değil, yalnız sahip rolüyle çalışan sunucu komutu değiştirir (uygulama rolü SELECT).
 - Kota sayımında eşzamanlılık kilidi yok (en çok bir kayıt aşım riski kabul edildi).
 - Felaket kurtarmada geri yükleme sahiplik ve haklarla yapılır (KEEP_OWNERSHIP=1); haftalık test sahipsiz kipte kalır.
+
+## 2026-12-19 — Paket 10.1
+- Paket 10'daki "kota sayımında kilit yok" kararı kaldırıldı: sınır tanımlıysa kontrol ve kayıt aynı işlemde, `pg_advisory_xact_lock(hashtext('quota:'||müşteri), kota_türü)` ile. Sınırsız müşteride kilit alınmaz.
+- Paket 10'daki "felaket kurtarmada KEEP_OWNERSHIP=1" kararı düzeltildi: canlı yedekler `--no-privileges` ile alındığı için hak satırı içermiyordu. Bugünkü yedekler `DATA_ONLY=1` ile (kurulum betikleri + migration ile hazırlanan şemaya yalnız veri) açılır; yeni sürümden sonra yedek hakları da içerir. Hak satırı olmayan yedekte KEEP_OWNERSHIP durur.
+- `finans_app` varsayılan tablo hakları kaldırıldı; her tablonun hakları migration'da açıkça verilir. Fazla haklar `20261231020000_paket_10_1_haklar` ile geri alınır; `deploy/sql/acl-check.sql` beklenen hakları denetler.
+- Dosya alanı kotası aynı içeriği (sha256) bir kez sayar; belge, izin eki ve kart logosu dahil. Kaldırılmış belgeler alan kaplamaya devam eder (silme yok) ve ayrı gösterilir.
+- Başarısız dosya yüklemeleri denetim kaydına neden koduyla yazılır; dosya adı yazılmaz.
+- Kota dolduğunda kritik belgeler için ek pay ve eksik belge kuyruğu yalnız öneri; ticari kural kullanıcı onayı bekliyor. Lisansta merkez kullanıcısı sayacı da onay bekliyor.
+- Gece yarısını geçen vardiya: dün başlayıp şu an süren vardiya ve açık mesai bugünün ekip merkezinde ve personel detayında görünür; ihtiyaç aralığı "şu an" karşılaştırması dakika bazında (22:45–01:45 desteklenir).

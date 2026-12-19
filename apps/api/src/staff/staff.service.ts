@@ -656,7 +656,7 @@ export class StaffService {
   /** Belirli bir anda görev bazında açık (Kim Nerede için) */
   shortageAt(day: { ranges: { start: string; end: string; gap: number; status: string }[] }, time: string | null) {
     if (!time) return null;
-    return day.ranges.filter((r) => r.start <= time && time < r.end && (r.status === 'SHORT' || r.status === 'UNPLANNED')).reduce((a, r) => a + r.gap, 0);
+    return day.ranges.filter((r) => core.inNeedRange(r, time) && (r.status === 'SHORT' || r.status === 'UNPLANNED')).reduce((a, r) => a + r.gap, 0);
   }
 
   async myShifts(tx: Tx, ctx: AuthContext, today: string) {

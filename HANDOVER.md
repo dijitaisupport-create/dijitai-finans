@@ -1,5 +1,10 @@
 # Devir notu (HANDOVER)
 
+## Paket 10.1 (19.12.2026, yayında değil)
+- Dal `claude/paket-10-1-dayaniklilik` (760f971 üstüne). Atomik kota, dosya alanı ölçümü ve kartı, içerik bazlı izolasyon taraması (6.471 istek), 19 açık uç matrisi, yedek hakları düzeltmesi (`backup.sh`, `restore.sh DATA_ONLY=1`, `acl-check.sql`), gece yarısını geçen vardiya düzeltmesi, RPO/RTO önerisi, sahip anahtarı kılavuzu, lisans analizi. +1 migration `20261231020000_paket_10_1_haklar` (canlı 52→54). Rapor `docs/PAKET-10.1-TESLIM-RAPORU.md`.
+- Yayın öncesi canlıda salt okunur `deploy/sql/acl-check.sql` çalıştırılmalı. Bugünkü canlı yedeklerden kurtarma yalnız `DATA_ONLY=1` ile.
+- Onay bekleyen: yayın, kota dolunca kritik belge kuralı, merkez kullanıcısı sayacı, RPO planı, sahip anahtarı ikinci kopyası.
+
 ## Paket 10 (19.12.2026, yayında değil)
 - Dal `claude/paket-10-kurulum-dayaniklilik` (71c4f20 üstüne). Uç taraması, lisans/kota (varsayılan sınırsız), restore.sh KEEP_OWNERSHIP, felaket kurtarma kılavuzu. +1 migration (52→53). Rapor `docs/paket-10/PAKET-10-TESLIM-RAPORU.md`.
 

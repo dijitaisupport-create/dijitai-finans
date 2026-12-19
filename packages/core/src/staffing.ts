@@ -82,6 +82,23 @@ export function needWindow(r: { start: string; end: string }): { start: number; 
   return { start: s, end: e };
 }
 
+/**
+ * "Şu an" bu aralıkta mı? Gece yarısını geçen aralık ("22:45"–"01:45") ve gün sonu ("24:00") desteklenir.
+ * `time` aynı günün yerel saatidir (HH:MM).
+ */
+export function inNeedRange(r: { start: string; end: string }, time: string): boolean {
+  const t = hm(time);
+  const s = hm(r.start);
+  const e = r.end === '24:00' ? 1440 : needWindow(r).end;
+  return s <= t && t < e;
+}
+
+/** Aralık bu saatten sonra hâlâ sürüyor mu (bitmemiş)? Gece yarısını geçen aralık için bitiş ertesi gündür. */
+export function needRangeNotEnded(r: { start: string; end: string }, time: string): boolean {
+  const e = r.end === '24:00' ? 1440 : needWindow(r).end;
+  return e > hm(time);
+}
+
 const isoDow = (date: string) => {
   const d = new Date(`${date}T00:00:00Z`).getUTCDay();
   return d === 0 ? 7 : d;

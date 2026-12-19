@@ -76,13 +76,20 @@ export class TeamService {
     const n = await this.names(tx, cached);
     const home = await this.staff.team(tx, branchId, date);
     const homeIds = home.map((e) => e.id);
-    const shifts = await tx.workShift.findMany({ where: { workDate: dateOf(date), OR: [{ branchId }, { employeeId: { in: homeIds } }] }, orderBy: { startsAt: 'asc' } });
+    // Paket 10.1: gece yarısını geçen vardiya — dün başlayıp şu an süren vardiya bugünün ekibinde görünür
+    const prev = core.addDaysIso(date, -1);
+    const isToday = now.slice(0, 10) === date;
+    const shifts = (await tx.workShift.findMany({ where: { workDate: { in: isToday ? [dateOf(prev), dateOf(date)] : [dateOf(date)] }, OR: [{ branchId }, { employeeId: { in: homeIds } }] }, orderBy: { startsAt: 'asc' } })).filter(
+      (s) => fmtDate(s.workDate) === date || (s.kind === 'WORK' && (fromTs(s.endsAt) ?? '') > now),
+    );
     const visitorIds = [...new Set(shifts.filter((s) => s.branchId === branchId && s.kind === 'WORK' && !homeIds.includes(s.employeeId)).map((s) => s.employeeId))];
     const visitors = visitorIds.length ? await tx.employee.findMany({ where: { id: { in: visitorIds } }, select: { id: true, fullName: true, title: true, jobRoleId: true, departmentId: true, branchId: true } }) : [];
     const emps = new Map<string, { id: string; fullName: string; title: string; jobRoleId: string | null; departmentId: string | null; branchId: string | null }>();
     const homeFull = await tx.employee.findMany({ where: { id: { in: homeIds } }, select: { id: true, fullName: true, title: true, jobRoleId: true, departmentId: true, branchId: true } });
     for (const e of [...homeFull, ...visitors]) emps.set(e.id, e);
-    const records = await tx.workRecord.findMany({ where: { workDate: dateOf(date), employeeId: { in: [...emps.keys()] } }, orderBy: { createdAt: 'asc' } });
+    const records = (await tx.workRecord.findMany({ where: { workDate: { in: isToday ? [dateOf(prev), dateOf(date)] : [dateOf(date)] }, employeeId: { in: [...emps.keys()] } }, orderBy: { createdAt: 'asc' } })).filter(
+      (r) => fmtDate(r.workDate) === date || (r.status === 'STARTED' && !!r.actualStart && !r.actualEnd),
+    );
     const tplIds = [...new Set(shifts.map((s) => s.templateId).filter(Boolean))] as string[];
     const tpls = new Map((tplIds.length ? await tx.shiftTemplate.findMany({ where: { id: { in: tplIds } }, select: { id: true, name: true, groupKind: true } }) : []).map((t) => [t.id, t]));
     // 09.33: gerçek molalar (mesai kaydına bağlı; planlanan mola durum değiştirmez)
@@ -189,7 +196,7 @@ export class TeamService {
     const cov = (await this.staff.coverage(tx, branchId, [date])).days[0] as { ranges: { targetKey: string; jobRole: string; start: string; end: string; need: number; planned: number; gap: number; status: string; jobRoleId: string | null; departmentId: string | null }[] };
     const time = now.slice(11, 16);
     const present = people.filter((p) => p.status === 'WORKING' || p.status === 'UNPLANNED_WORKING');
-    const nowRanges = date === today ? cov.ranges.filter((r) => r.start <= time && time < r.end) : [];
+    const nowRanges = date === today ? cov.ranges.filter((r) => core.inNeedRange(r, time)) : [];
     const resting = people.filter((p) => p.status === 'ON_BREAK');
     const match = (r: { jobRoleId: string | null; departmentId: string | null }) => (p: { jobRoleId: string | null; departmentId: string | null }) => (r.jobRoleId ? p.jobRoleId === r.jobRoleId : p.departmentId === r.departmentId);
     // Bir kişi yalnız kendi görevi/departmanı için sayılır (coverage ile aynı kural; tam kapasite iki yerde sayılmaz)
@@ -202,7 +209,7 @@ export class TeamService {
     // Bugünün kalan saatlerindeki plan açıkları (hedef başına ilk açık; uyarı tekrarı yok)
     const seen = new Set<string>();
     const shortages = cov.ranges
-      .filter((r) => (r.status === 'SHORT' || r.status === 'UNPLANNED') && (date !== today || r.end > time))
+      .filter((r) => (r.status === 'SHORT' || r.status === 'UNPLANNED') && (date !== today || core.needRangeNotEnded(r, time)))
       .filter((r) => (seen.has(r.targetKey) ? false : (seen.add(r.targetKey), true)))
       .map((r) => ({ targetKey: r.targetKey, label: r.jobRole, start: r.start, end: r.end, gap: r.gap }));
     const resp = await this.dayResponsibilities(tx, branchId, date);
@@ -339,9 +346,15 @@ export class TeamService {
       return { id: r.id, date: fmtDate(r.workDate), status: r.status, statusLabel: core.WORK_STATUS_LABEL[r.status as core.WorkStatus], plannedStart: sh ? hm(fromTs(sh.startsAt)) : null, plannedEnd: sh ? hm(fromTs(sh.endsAt)) : null, start: hm(start), end: hm(end), plannedBreak: sh?.breakMinutes ?? 0, breakMinutes: sum.totalMinutes, breakCount: sum.count, breaks: rb.map((b) => ({ start: hm(b.startedAt), end: hm(b.endedAt) })), late: lateMinutes > grace, lateMinutes: lateMinutes > grace ? lateMinutes : 0, shortMinutes: shortMinutes > 0 ? shortMinutes : 0, workedMinutes: worked, branchName: n.branch.get(r.branchId) ?? '—', source: r.source };
     });
     // Bugünkü durum ve bugün çalıştığı şube (her şubedeki vardiya ve kayıt birlikte)
-    const todays = shifts.filter((s) => fmtDate(s.workDate) === today && pubWeeks.has(s.weekId));
-    const todayRec = records.filter((r) => fmtDate(r.workDate) === today).pop() ?? null;
-    const todayBreaks = todayRec ? breaks.filter((b) => b.workRecordId === todayRec.id).map((b) => ({ startedAt: fromTs(b.startedAt)!, endedAt: fromTs(b.endedAt) })) : [];
+    // Paket 10.1: dün başlayıp şu an süren vardiya ve açık mesai bugünün durumuna dahil (gece yarısını geçen vardiya)
+    const prevDay = core.addDaysIso(today, -1);
+    const carryShifts = (await tx.workShift.findMany({ where: { employeeId: id, workDate: dateOf(prevDay), kind: 'WORK' }, orderBy: { startsAt: 'asc' } })).filter((s) => (fromTs(s.endsAt) ?? '') > now);
+    const carryPub = new Set((carryShifts.length ? await tx.scheduleWeek.findMany({ where: { id: { in: [...new Set(carryShifts.map((s) => s.weekId))] }, status: 'PUBLISHED' }, select: { id: true } }) : []).map((w) => w.id));
+    const todays = [...carryShifts.filter((s) => carryPub.has(s.weekId)), ...shifts.filter((s) => fmtDate(s.workDate) === today && pubWeeks.has(s.weekId))];
+    const carryRec = await tx.workRecord.findFirst({ where: { employeeId: id, workDate: dateOf(prevDay), status: 'STARTED', actualEnd: null, actualStart: { not: null } }, orderBy: { createdAt: 'desc' } });
+    const todayRec = records.filter((r) => fmtDate(r.workDate) === today).pop() ?? carryRec ?? null;
+    const recBreakRows = todayRec && !records.some((r) => r.id === todayRec.id) ? await tx.workBreak.findMany({ where: { workRecordId: todayRec.id }, orderBy: { startedAt: 'asc' }, select: { workRecordId: true, startedAt: true, endedAt: true } }) : breaks;
+    const todayBreaks = todayRec ? recBreakRows.filter((b) => b.workRecordId === todayRec.id).map((b) => ({ startedAt: fromTs(b.startedAt)!, endedAt: fromTs(b.endedAt) })) : [];
     const tsum = core.breakSummary(todayBreaks, now, core.plannedBreakMinutes(todays.map((s) => ({ kind: s.kind, breakMinutes: s.breakMinutes ?? 0 }))));
     const pres = core.presence({ now, graceMinutes: grace, shifts: todays.map((s) => ({ kind: s.kind, startsAt: fromTs(s.startsAt), endsAt: fromTs(s.endsAt), breakMinutes: s.breakMinutes, breakStart: fromTs(s.breakStart) })), record: todayRec ? { status: todayRec.status, actualStart: fromTs(todayRec.actualStart), actualEnd: fromTs(todayRec.actualEnd), breakOpenSince: todayRec.actualEnd ? null : tsum.openSince } : null });
     const workToday = todays.find((s) => s.kind === 'WORK');

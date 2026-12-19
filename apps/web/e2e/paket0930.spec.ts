@@ -63,10 +63,14 @@ test('09.30: NFC Dijitai Pass, sevkiyat QR ve terminalde kart + PIN ile eksiksiz
   await design.getByLabel(/^Logo/).setInputFiles({ name: 'logo.png', mimeType: 'image/png', buffer: PNG });
   await design.getByRole('button', { name: 'Logoyu kaydet' }).click();
   await expect(page.getByText('Logo kaydedildi')).toBeVisible();
+  const savedColor = (await design.getByLabel('Kart rengi').inputValue()).toLowerCase();
   await design.getByLabel('Kart rengi').fill('#ffffff');
   await expect(design.getByText(/Yetersiz/)).toBeVisible();
   await expect(design.getByRole('button', { name: 'Renkleri kaydet' })).toBeDisabled();
-  const dark = `#7a1f${(Date.now() % 200 + 16).toString(16).padStart(2, '0')}`; // her çalıştırmada farklı koyu renk
+  // Her çalıştırmada farklı koyu renk; kayıtlı renkle aynıysa "Renkleri kaydet" görünmez, bu yüzden kayıtlıdan farklı seçilir
+  let n = (Date.now() % 200) + 16;
+  if (`#7a1f${n.toString(16).padStart(2, '0')}` === savedColor) n = n === 215 ? 16 : n + 1;
+  const dark = `#7a1f${n.toString(16).padStart(2, '0')}`;
   await design.getByLabel('Kart rengi').fill(dark);
   await design.getByRole('button', { name: 'Renkleri kaydet' }).click();
   await expect(page.getByText('Kart renkleri kaydedildi')).toBeVisible();
