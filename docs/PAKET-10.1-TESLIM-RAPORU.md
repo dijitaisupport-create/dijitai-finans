@@ -183,7 +183,9 @@ API koşularının içinde güvenlik ve izolasyon (`paket10-uc-taramasi`, `paket
 
 ## 13. Değiştirilen dosyalar
 
-COMMIT_BURAYA
+- Dal: `claude/paket-10-1-dayaniklilik` (temel 760f971, Paket 10)
+- Commitler: `6ebc0e8` (kota, dosya alanı, izolasyon, yedek hakları ve kurtarma), `5678718` (gece yarısı düzeltmesi, takvim testleri, regresyon, rapor) ve bu bilgiyi ekleyen belge commit'i. Yayın için dalın son commit'i kullanılır (`git ls-remote origin claude/paket-10-1-dayaniklilik`).
+- Canlı: `71c4f20` (değişmedi).
 
 Kod: `apps/api/src/staff/team.service.ts`, `apps/api/src/staff/staff.service.ts`, `packages/core/src/staffing.ts` (gece yarısı düzeltmesi), `apps/api/src/common/quota.ts`, `apps/api/src/common/storage.ts` (yeni), `apps/api/src/common/upload-failure.interceptor.ts` (yeni), `apps/api/src/app.module.ts`, `apps/api/src/setup/golive.controller.ts`, `apps/web/app/(merkez)/sistem-durumu/page.tsx`.
 Veritabanı: `apps/api/prisma/migrations/20261231020000_paket_10_1_haklar/` (yeni).
