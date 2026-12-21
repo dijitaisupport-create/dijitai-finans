@@ -85,6 +85,8 @@ Kasa, şube yönetimi, onay ve kullanıcı yönetimi izinlerini yalnız merkez y
 | iPhone (Safari) | Destekleniyor | Destekleniyor (kamera) | **Desteklenmiyor** (Safari'de Web NFC yok) |
 | Ortak şube terminali (tablet/PC) | — | Destekleniyor | Klavye gibi çalışan USB/Bluetooth okuyucu ile okunabilir; **doğrulayıcı yok** |
 
+**Karar (21.12.2026 19.21 TSİ):** pilot kişisel telefon ve QR kart + PIN ile başlar; NFC gerçek kartlar gelince ayrı çalışma olarak ele alınır.
+
 NFC'nin çalışması için: NTAG 424 DNA kartlar, kartlara anahtar yazma (NXP TagXplorer/TagWriter benzeri araçla), sunucu
 doğrulayıcısının yazılması ve gerçek kartla test. Bu yeni geliştirmedir; kararınız beklenir.
 
@@ -116,7 +118,7 @@ doğrulayıcısının yazılması ve gerçek kartla test. Bu yeni geliştirmedir
 - [ ] Konum: kapı önünde kabul, 200 m dışında ret (gerçek telefonla)
 - [ ] Telefon kaydı ve mesai/mola iki kişide çalıştı
 - [ ] QR kart + PIN ortak cihazda çalıştı
-- [ ] NFC: yöntem kararı verildi; gerçek kartla test edilmeden kullanılmıyor
+- [x] NFC: yöntem kararı verildi (telefon + QR+PIN); NFC gerçek kartla test edilmeden kullanılmıyor
 - [ ] Kasa açılış bakiyesi gerçek sayımla girildi
 - [ ] OCR kapalı, otomatik masraf onayı kapalı, diğer şubelerde ayar yok
 
