@@ -1,6 +1,11 @@
 # Devir notu (HANDOVER)
 
-## Paket 10.1 (19.12.2026, yayında değil)
+## Paket 10.2 (21.12.2026, geliştiriliyor, yayında değil)
+- Dal `claude/paket-10-2-lisans-yedekleme` (3770696 üstüne). Kapsam: kritik belge kotası, ayrı lisans sayaçları, saatlik yedek, hız sınırı incelemesi, anahtar kılavuzu. Kendiliğinden yayın yok, Paket 11 yok.
+
+## Paket 10.1 — YAYINDA (37706969618ed4e726b9cbb88782eb808ef6ee30, 2026-12-21 14:14 TSİ, 54 migration; Paket 10 dahil)
+- Önceki canlı 71c4f20. Geri dönüş `release.sh 71c4f20fba170becfe1a5ebccb0915b3028da45b` (yalnız kod). Yedekler öncesi T110806Z (DATA_ONLY prova geçti), sonrası T111504Z (KEEP_OWNERSHIP prova + hak denetimi GEÇTİ). Sunucu günlüğü /root/yayin-3770696.log.
+- Uygulama adresleri: hesaplar `/hesaplar`, lisans `/api/kurulum/lisans`, vardiya Personel altında.
 - Dal `claude/paket-10-1-dayaniklilik` (760f971 üstüne). Atomik kota, dosya alanı ölçümü ve kartı, içerik bazlı izolasyon taraması (6.471 istek), 19 açık uç matrisi, yedek hakları düzeltmesi (`backup.sh`, `restore.sh DATA_ONLY=1`, `acl-check.sql`), gece yarısını geçen vardiya düzeltmesi, RPO/RTO önerisi, sahip anahtarı kılavuzu, lisans analizi. +1 migration `20261231020000_paket_10_1_haklar` (canlı 52→54). Rapor `docs/PAKET-10.1-TESLIM-RAPORU.md`.
 - Yayın öncesi canlıda salt okunur `deploy/sql/acl-check.sql` çalıştırılmalı. Bugünkü canlı yedeklerden kurtarma yalnız `DATA_ONLY=1` ile.
 - Onay bekleyen: yayın, kota dolunca kritik belge kuralı, merkez kullanıcısı sayacı, RPO planı, sahip anahtarı ikinci kopyası.

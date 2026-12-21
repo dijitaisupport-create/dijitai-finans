@@ -49,10 +49,10 @@ Portlar 4100/3100 diğer ürünlerle çakışmasın diye seçildi; kapasite öl�
 | Disk boş alan | / ext4 (LVM) 107 GB, kullanılan 5,2 GB (%6) | Yeterli |
 | fsync'li 4K yazma gecikmesi | ~2 ms/fsync (~480 senkron yazma/sn, dd dsync 2000×4K = 4,17 sn) | Pilot için yeterli, hızlı değil; büyümede yeniden ölçülür |
 | PostgreSQL `max_connections` / kullanılan | Kurulu değil | Kurulumda 100 varsayılan; finans_app 40 + sahip 5 + yedek 3 sığar |
-| Diğer ürünlerin yedek saatleri | Sunucuda başka ürün yok (yalnız Ubuntu standart zamanlayıcıları) | 03:30 yedeği çakışmıyor |
+| Diğer ürünlerin yedek saatleri | 2026-12-12 ölçümünde başka ürün yoktu. 2026-12-21 itibarıyla Holy Cup servisleri aynı sunucuda ve ayrı PostgreSQL kümesinde (16/master, port 5433) çalışıyor; Finans kümesi 16/main, port 5432 | 03:30 yedeği yalnız Finans kümesini okur |
 
 Ölçüm: 2026-12-12, `dijitai-deploy` ile salt okunur. Sunucu boş: dinleyen portlar yalnız 22 ve yerel 53; nginx, postgres, docker, node yok;
-/opt, /srv boş. Ubuntu 24.04.1, kernel 6.8.0-41.
+/opt, /srv boş. Ubuntu 24.04.1, kernel 6.8.0-41 (2026-12-12 ölçümü). 2026-12-21 durumu: Ubuntu 24.04.5, kernel 6.8.0-155, PostgreSQL 16.16, nginx 1.24.0, Node 22.24.0, 5 çekirdek, 9,9 GB RAM, disk %13.
 
 **Güvenlik bulgusu:** sunucunun SSH host anahtarı (ED25519 `SHA256:OBEb/6S5XuNtiQVn6sNhJrXMkE7CJkcOdCqUKhvRCNY`, 2025-02-02 tarihli)
 başka bir projenin sunucusu (153.56.184.60) ile aynı; sağlayıcı kalıbından kopyalanmış. 2026-12-12'de host anahtarları yeniden üretildi; yeni ED25519 parmak izi `SHA256:sJf2D2TgAc9YAZJT9QLOGnqwoQnlJlJpoI5oHHfvgHQ`

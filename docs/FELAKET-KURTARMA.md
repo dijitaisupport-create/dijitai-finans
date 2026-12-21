@@ -64,7 +64,7 @@ tam kurtarma için yeterlidir. Sahip anahtarı ve (kayıtlı SMTP/VAPID için) S
 | Node.js | v22.24.0 (resmî tarball, `/usr/local`) | DEPLOYMENT.md §3 | Belgeye göre |
 | Diğer | certbot 2.9.0, age, rclone (yedek resmî 1.76.1, `/opt`), git, fail2ban, unattended-upgrades, sysstat, ufw (22/80/443) | DEPLOYMENT.md §3, Paket 06 notu | Belgeye göre |
 | AlmaLinux / Plesk | **Bu ürünün belgelerinde ve betiklerinde geçmiyor.** Başka Dijitai ürünlerine ait olabilir (ör. 153.56.184.60 başka projenin sunucusu) | Depo taraması | Bu ürünle ilişkisi yok; doğrulanamaz, tahmin edilmedi |
-| Aynı sunucudaki diğer uygulama | Holy Cup servisleri (holycup-master-web/worker) | Yayın sonrası kontrol notları | DEPLOYMENT.md §3 kapasite tablosu "sunucuda başka ürün yok" diyor (2026-12-12); bu artık güncel değil. Holy Cup'ın aynı PostgreSQL kümesini kullanıp kullanmadığı bilinmiyor |
+| Aynı sunucudaki diğer uygulama | Holy Cup servisleri (holycup-master-web/worker) | Yayın sonrası kontrol notları | DEPLOYMENT.md §3 kapasite tablosu "sunucuda başka ürün yok" diyor (2026-12-12); bu artık güncel değil. 2026-12-21 kontrolü: Holy Cup ayrı PostgreSQL kümesi kullanıyor (16/master, port 5433); Finans 16/main, port 5432. Finans geri yüklemesi Holy Cup kümesine dokunmaz |
 
 Yeni sunucu kurulumunda gerekli bağımlılıklar (depodaki betiklere göre): Ubuntu 24.04 LTS x64; `nginx`, `postgresql-16`
 (+ `btree_gist` uzantısı, paketle gelir), Node.js 22 LTS ve `corepack` (pnpm 10.28), `certbot`, `age`, `rclone` (resmî ikili),
@@ -148,4 +148,4 @@ kullanıcı kararıyla, şifreli dosya başka güvenli yere elle alınır.
 - Canlı veritabanında uygulama rolünün fazladan hakları büyük olasılıkla var (kurulum betiğine göre); `acl-check.sql` ile doğrulanmadı. Paket 10.1 migration'ı yayında kaldırır.
 - Sahip anahtarının tek kopyası kullanıcının bilgisayarında.
 - Sunucu kaybı gerçek ortamda denenmedi; RTO ölçülmedi.
-- Holy Cup aynı sunucuda; yedeği bu ürünün kapsamında değil ve PostgreSQL kümesini paylaşıp paylaşmadığı bilinmiyor.
+- Holy Cup aynı sunucuda; yedeği bu ürünün kapsamında değil ve ayrı PostgreSQL kümesi (16/master, port 5433) kullanıyor; Finans kurtarma adımları yalnız 16/main (5432) kümesine uygulanır.

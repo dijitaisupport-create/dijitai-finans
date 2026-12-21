@@ -137,6 +137,8 @@ WITH expected(t, privs) AS (VALUES
   FROM expected e FULL JOIN actual a ON a.t = e.t
   WHERE e.privs IS DISTINCT FROM a.privs
 )
-SELECT tablo, beklenen, mevcut FROM diff
-UNION ALL
-SELECT CASE WHEN (SELECT count(*) FROM diff) = 0 THEN 'HAK DENETİMİ GEÇTİ' ELSE 'HAK DENETİMİ: ' || (SELECT count(*) FROM diff) || ' FARK' END, NULL, NULL;
+SELECT tablo, beklenen, mevcut FROM (
+  SELECT 0 AS k, tablo, beklenen, mevcut FROM diff
+  UNION ALL
+  SELECT 1, CASE WHEN (SELECT count(*) FROM diff) = 0 THEN 'HAK DENETİMİ GEÇTİ' ELSE 'HAK DENETİMİ: ' || (SELECT count(*) FROM diff) || ' FARK' END, NULL, NULL
+) r ORDER BY k, tablo COLLATE "C";
