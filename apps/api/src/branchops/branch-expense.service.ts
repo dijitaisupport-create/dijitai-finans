@@ -8,7 +8,7 @@ import { AuthContext, hasBranchCash, inScope, isBranchManager } from '../auth/co
 import { LedgerService } from '../ledger/ledger.service';
 import { BranchCashService } from './branch-cash.service';
 import { TransactionsController } from '../transactions/transactions.controller';
-import { storeBranchDocument } from '../documents/doc-store';
+import { criticalSpaceFull, DocumentGapInfo, recordDocumentGap, storeBranchDocument } from '../documents/doc-store';
 import { AppConfig, CONFIG } from '../config';
 import { BranchCtx, branchCash, branchPostingCtx, branchSetting } from './common';
 
@@ -96,7 +96,19 @@ export class BranchExpenseService {
     });
     for (const [i, l] of lines.entries()) await tx.branchExpenseLine.create({ data: { tenantId: ctx.tenantId, expenseId: e.id, sortOrder: i, ...l } });
     if (d.existingDocumentId) await tx.document.update({ where: { id: d.existingDocumentId }, data: { branchExpenseId: e.id, shiftId: shift?.id ?? undefined } });
-    const doc = file ? await storeBranchDocument(tx, { tenantId: ctx.tenantId, userId: ctx.userId, businessId: b.businessId, branchId: b.branchId, branchExpenseId: e.id, userType: d.docType ?? null, ocrEnabled: this.config.OCR_ENABLED === 'on' }, file) : null;
+    // Paket 10.2: belge alanı ve kritik belge ek alanı doluysa masraf kaybolmaz; belge eksik olarak işaretlenir ve onay
+    // kuralları "belge yok" durumuna göre işler (belge zorunluysa kendiliğinden onay verilmez).
+    let doc: Awaited<ReturnType<typeof storeBranchDocument>> | null = null;
+    let documentMissing: DocumentGapInfo | null = null;
+    if (file) {
+      try {
+        doc = await storeBranchDocument(tx, { tenantId: ctx.tenantId, userId: ctx.userId, businessId: b.businessId, branchId: b.branchId, branchExpenseId: e.id, userType: d.docType ?? null, ocrEnabled: this.config.OCR_ENABLED === 'on' }, file);
+      } catch (err) {
+        const full = criticalSpaceFull(err);
+        if (!full) throw err;
+        documentMissing = await recordDocumentGap(tx, { tenantId: ctx.tenantId, userId: ctx.userId, businessId: b.businessId, branchId: b.branchId, branchExpenseId: e.id, docType: 'GIDER_BELGESI', fileSize: file.size, limitMb: full.limitMb });
+      }
+    }
     const today = await tx.$queryRaw<{ s: string | null }[]>`
       SELECT sum(amount)::text s FROM branch_expense WHERE "branchId" = ${b.branchId}::uuid AND date = ${d.date}::date AND status = 'APPROVED' AND "autoApproved" AND id <> ${e.id}::uuid`;
     const control = await tx.controlSetting.findUnique({ where: { tenantId: ctx.tenantId }, select: { branchAutoApprove: true } });
@@ -133,14 +145,17 @@ export class BranchExpenseService {
       decision.auto = false;
       decision.reasons.push(`Masraf kartı: ${card.name} (${core.monthOf(d.date)})`);
     }
+    if (documentMissing) {
+      decision.reasons.push('Belge alanı dolu olduğu için belge eklenemedi; eksik belge kaydı açıldı');
+    }
     if (decision.auto) {
       const journalId = await this.post(tx, branchPostingCtx(ctx, b), e.id, b.cash!.id, cat.name);
       await tx.branchExpense.update({ where: { id: e.id }, data: { status: 'APPROVED', autoApproved: true, approvalReason: 'Şube limiti içinde kendiliğinden onaylandı', decidedAt: new Date(), journalId } });
     } else {
       await tx.branchExpense.update({ where: { id: e.id }, data: { approvalReason: decision.reasons.join('; ') } });
     }
-    await tx.auditLog.create({ data: { tenantId: ctx.tenantId, userId: ctx.userId, action: 'branch_expense.submit', entity: 'branch_expense', entityId: e.id, data: { auto: decision.auto, paidFrom: d.paidFrom, hasDocument: !!doc || !!d.existingDocumentId, source: d.source ?? 'MANUAL' } } });
-    return { id: e.id, status: decision.auto ? 'APPROVED' : 'PENDING', autoApproved: decision.auto, reasons: decision.reasons, document: doc, repeated: false };
+    await tx.auditLog.create({ data: { tenantId: ctx.tenantId, userId: ctx.userId, action: 'branch_expense.submit', entity: 'branch_expense', entityId: e.id, data: { auto: decision.auto, paidFrom: d.paidFrom, hasDocument: !!doc || !!d.existingDocumentId, source: d.source ?? 'MANUAL', documentMissing: !!documentMissing } } });
+    return { id: e.id, status: decision.auto ? 'APPROVED' : 'PENDING', autoApproved: decision.auto, reasons: decision.reasons, document: doc, documentMissing, repeated: false };
   }
 
   /** Defter kaydı: kasadan ödenen masraf gider + kasa çıkışı; personel cebinden ödenen gider + personele borç */

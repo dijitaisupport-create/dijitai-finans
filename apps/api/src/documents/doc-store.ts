@@ -3,7 +3,7 @@ import { fileDigest } from '@dijitai-finans/core/import';
 import { Prisma } from '../generated/prisma/client';
 import { Tx } from '../common/prisma.service';
 import { DomainError } from '../common/errors';
-import { assertQuota } from '../common/quota';
+import { assertDocumentSpace, CRITICAL_DOC_LABEL, CriticalDocType, DocumentSpaceFull, notifySpace } from '../common/quota';
 
 export const MAX_DOC_BYTES = 10 * 1024 * 1024;
 /** İzin verilen türler: içerik imzasına (magic bytes) göre doğrulanır, dosya uzantısına güvenilmez */
@@ -24,6 +24,91 @@ export function safeFileName(original: string, ext: string): string {
   return decoded.split(/[\\/]/).pop()!.replace(/[\u0000-\u001f\u007f"<>|:*?]/g, '').trim().slice(0, 120) || `belge.${ext}`;
 }
 
+/**
+ * Paket 10.2 — kritik belge sınıflandırması (sunucuda, belgenin bağlandığı kayda göre; istemci bayrağı kullanılmaz).
+ * Masrafa bağlı veya masraf başlatan belge = gider belgesi. Vardiyaya bağlı Z raporu, POS gün sonu ve dekont kritiktir.
+ * Teslimat fotoğrafı, irsaliye ve diğer belgeler normaldir.
+ */
+export function branchCriticalType(a: { branchExpenseId?: string | null; shiftId?: string | null; purpose?: 'expense' | null }, docType: core.DocType): CriticalDocType | null {
+  if (a.branchExpenseId || a.purpose === 'expense') return 'GIDER_BELGESI';
+  if (a.shiftId) {
+    if (docType === 'Z_RAPORU') return 'Z_RAPORU';
+    if (docType === 'POS_SLIP') return 'POS_SLIP';
+    if (docType === 'DEKONT') return 'DEKONT';
+  }
+  return null;
+}
+
+/** Merkez kaydına eklenen belge: gider/maliyet hareketinin belgesi ve ödeme/avans dekontu kritiktir */
+export function journalCriticalType(journalType: string): CriticalDocType | null {
+  if (['EXPENSE', 'EXPENSE_ACCRUAL', 'COST', 'COST_ACCRUAL'].includes(journalType)) return 'GIDER_BELGESI';
+  if (['PAYMENT', 'EMPLOYEE_ADVANCE'].includes(journalType)) return 'DEKONT';
+  return null;
+}
+
+export interface GapTarget { businessId: string; branchId?: string | null; branchExpenseId?: string | null; shiftId?: string | null; journalId?: string | null }
+
+/**
+ * Paket 10.2 — belge alanı ve ek alan dolu olduğu için saklanamayan kritik belge için eksik belge kaydı. Aynı kayıt ve tür
+ * için tek açık satır tutulur (tekrar denemeler yeni satır açmaz). Dosya, adı veya içeriği saklanmaz.
+ */
+export async function recordDocumentGap(tx: Tx, a: GapTarget & { tenantId: string; userId: string; docType: CriticalDocType; fileSize: number; limitMb?: number | null }) {
+  const where = { branchExpenseId: a.branchExpenseId ?? null, shiftId: a.shiftId ?? null, journalId: a.journalId ?? null, docType: a.docType, resolvedAt: null };
+  const open = await tx.documentGap.findFirst({ where });
+  if (open) return { id: open.id, docType: open.docType as CriticalDocType, label: CRITICAL_DOC_LABEL[a.docType], createdAt: open.createdAt.toISOString(), repeated: true };
+  // Belge alanı kilidi altında çalışır (aynı müşteride sıralı). Yine de tekil açık satır dizini çakışırsa işlem bozulmasın
+  // diye ON CONFLICT DO NOTHING kullanılır ve var olan satır döner.
+  const ins = await tx.$queryRaw<{ id: string }[]>`
+    INSERT INTO document_gap ("tenantId", "businessId", "branchId", "branchExpenseId", "shiftId", "journalId", "docType", "fileSize", "createdById")
+    VALUES (${a.tenantId}::uuid, ${a.businessId}::uuid, ${a.branchId ?? null}::uuid, ${a.branchExpenseId ?? null}::uuid, ${a.shiftId ?? null}::uuid, ${a.journalId ?? null}::uuid, ${a.docType}, ${a.fileSize}, ${a.userId}::uuid)
+    ON CONFLICT DO NOTHING RETURNING id`;
+  if (!ins.length) {
+    const ex = await tx.documentGap.findFirstOrThrow({ where });
+    return { id: ex.id, docType: a.docType, label: CRITICAL_DOC_LABEL[a.docType], createdAt: ex.createdAt.toISOString(), repeated: true };
+  }
+  const g = await tx.documentGap.findUniqueOrThrow({ where: { id: ins[0].id } });
+  await tx.auditLog.create({ data: { tenantId: a.tenantId, userId: a.userId, action: 'document_gap.create', entity: 'document_gap', entityId: g.id, data: { docType: a.docType, size: a.fileSize, reason: 'QUOTA' } } });
+  if (a.limitMb != null) await notifySpace(tx, a.limitMb, 110);
+  return { id: g.id, docType: a.docType, label: CRITICAL_DOC_LABEL[a.docType], createdAt: g.createdAt.toISOString(), repeated: false };
+}
+
+/** Aynı kayda belge yüklenince açık eksik belge satırlarını kapatır */
+export async function resolveDocumentGaps(tx: Tx, t: { branchExpenseId?: string | null; shiftId?: string | null; journalId?: string | null }, docType: CriticalDocType | null, documentId: string) {
+  const or: Prisma.DocumentGapWhereInput[] = [];
+  if (t.branchExpenseId) or.push({ branchExpenseId: t.branchExpenseId, docType: 'GIDER_BELGESI' });
+  if (t.shiftId && docType) or.push({ shiftId: t.shiftId, docType });
+  if (t.journalId) {
+    or.push({ journalId: t.journalId });
+    const exp = await tx.branchExpense.findMany({ where: { journalId: t.journalId }, select: { id: true } });
+    if (exp.length) or.push({ branchExpenseId: { in: exp.map((e) => e.id) }, docType: 'GIDER_BELGESI' });
+  }
+  if (!or.length) return 0;
+  const r = await tx.documentGap.updateMany({ where: { resolvedAt: null, OR: or }, data: { resolvedAt: new Date(), resolvedDocumentId: documentId } });
+  return r.count;
+}
+
+/** Kritik belge için ek alan da dolu mu (eksik belge kaydı açılmalı mı); öyleyse sınır değerini döndürür */
+export function criticalSpaceFull(err: unknown): { limitMb: number | null; docType: CriticalDocType } | null {
+  if (!(err instanceof DocumentSpaceFull)) return null;
+  const d = (err.getResponse() as { details?: { limit?: number; criticalType?: CriticalDocType | null } }).details;
+  return d?.criticalType ? { limitMb: d.limit ?? null, docType: d.criticalType } : null;
+}
+
+export type DocumentGapInfo = Awaited<ReturnType<typeof recordDocumentGap>>;
+export interface GapResult { gap: DocumentGapInfo }
+
+/**
+ * Eksik belge kaydı işlemle birlikte kaydedildikten sonra kullanıcıya açık hata döndürür. (Hata işlem içinde fırlatılsaydı
+ * eksik belge kaydı da geri alınırdı; bu nedenle işlem sonucu olarak taşınır ve commit sonrası hataya çevrilir.)
+ */
+export function throwIfGap<T>(r: T | GapResult): T {
+  if (r && typeof r === 'object' && 'gap' in r && !('id' in r)) {
+    const g = (r as GapResult).gap;
+    throw new DomainError(`${g.label} saklanamadı: belge alanı ve kritik belgeler için ayrılan ek alan dolu. Kayıt korunur; belge eksik olarak işaretlendi ve alan açıldığında aynı kayda yüklenebilir.`, 'QUOTA_EXCEEDED', 422, { kind: 'documentMb', critical: true, extraFull: true, gap: g });
+  }
+  return r as T;
+}
+
 export interface StoredDoc {
   id: string;
   docType: core.DocType;
@@ -32,6 +117,8 @@ export interface StoredDoc {
   reasons: string[];
   duplicateOf: { id: string; createdAt: string; fileName: string } | null;
   ocrQueued: boolean;
+  critical?: CriticalDocType | null;
+  extraSpace?: boolean;
 }
 
 /**
@@ -40,7 +127,7 @@ export interface StoredDoc {
  */
 export async function storeBranchDocument(
   tx: Tx,
-  a: { tenantId: string; userId: string; businessId: string; branchId: string; branchExpenseId?: string | null; shiftId?: string | null; userType?: core.DocType | null; note?: string | null; ocrEnabled: boolean },
+  a: { tenantId: string; userId: string; businessId: string; branchId: string; branchExpenseId?: string | null; shiftId?: string | null; userType?: core.DocType | null; note?: string | null; ocrEnabled: boolean; purpose?: 'expense' | null },
   file: { buffer: Buffer; originalname: string; size: number },
 ): Promise<StoredDoc> {
   if (file.size > MAX_DOC_BYTES) throw new DomainError('Belge en çok 10 MB olabilir', 'FILE_TOO_LARGE');
@@ -53,7 +140,8 @@ export async function storeBranchDocument(
   }
   const fileName = safeFileName(file.originalname, sig.ext);
   const c = core.classifyDocument({ fileName, userType: a.userType ?? null });
-  await assertQuota(tx, 'documentMb', { addBytes: file.size });
+  const critical = branchCriticalType(a, c.type);
+  const space = await assertDocumentSpace(tx, file.size, critical);
   const d = await tx.document.create({
     data: {
       tenantId: a.tenantId,
@@ -75,8 +163,9 @@ export async function storeBranchDocument(
   });
   await tx.documentContent.create({ data: { documentId: d.id, tenantId: a.tenantId, data: new Uint8Array(file.buffer) } });
   const ocrQueued = a.ocrEnabled ? await enqueueOcr(tx, a.tenantId, d.id, sig.mime) : false;
-  await tx.auditLog.create({ data: { tenantId: a.tenantId, userId: a.userId, action: 'document.upload', entity: 'document', entityId: d.id, data: { docType: c.type, source: c.source, size: file.size, target: a.branchExpenseId ? 'branch_expense' : 'shift' } } });
-  return { id: d.id, docType: c.type, confidence: c.confidence, source: c.source, reasons: c.reasons, duplicateOf: null, ocrQueued };
+  const resolvedGaps = await resolveDocumentGaps(tx, { branchExpenseId: a.branchExpenseId, shiftId: a.shiftId }, critical, d.id);
+  await tx.auditLog.create({ data: { tenantId: a.tenantId, userId: a.userId, action: 'document.upload', entity: 'document', entityId: d.id, data: { docType: c.type, source: c.source, size: file.size, target: a.branchExpenseId ? 'branch_expense' : 'shift', critical, extraSpace: space.extraUsed, resolvedGaps } } });
+  return { id: d.id, docType: c.type, confidence: c.confidence, source: c.source, reasons: c.reasons, duplicateOf: null, ocrQueued, critical, extraSpace: space.extraUsed };
 }
 
 /** Okuma açıksa kuyruğa ekler. Paket 09.4: fotoğraf (HEIC dahil) ve PDF (metin katmanı veya taranmış sayfa) okunur. */

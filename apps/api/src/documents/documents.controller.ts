@@ -9,7 +9,8 @@ import { DomainError } from '../common/errors';
 import { fmtDate, month, uuid } from '../common/validate';
 import { Auth, CenterStaff, RequirePermission } from '../auth/decorators';
 import { AuthContext, hasPermission, inScope } from '../auth/context';
-import { assertQuota } from '../common/quota';
+import { assertDocumentSpace, CRITICAL_DOC_LABEL, CriticalDocType } from '../common/quota';
+import { criticalSpaceFull, GapResult, journalCriticalType, recordDocumentGap, resolveDocumentGaps, throwIfGap } from './doc-store';
 
 const MAX_BYTES = 10 * 1024 * 1024;
 /** İzin verilen türler: içerik imzasına (magic bytes) göre doğrulanır, dosya uzantısına güvenilmez */
@@ -93,12 +94,23 @@ export class DocumentsController {
       // Dosya adı yalnız gösterim için; yol ve denetim karakterleri temizlenir
       const decoded = Buffer.from(file.originalname, "latin1").toString("utf8");
       const base = decoded.split(/[\\/]/).pop()!.replace(/[\u0000-\u001f\u007f"<>|:*?]/g, '').trim().slice(0, 120) || `belge.${sig.ext}`;
-      await assertQuota(tx, 'documentMb', { addBytes: file.size });
+      // Paket 10.2: gider/maliyet hareketinin belgesi ve ödeme dekontu kritik (sunucuda hareket türünden belirlenir)
+      const jType = dto.journalId ? (await tx.journal.findUnique({ where: { id: dto.journalId }, select: { type: true } }))?.type ?? null : null;
+      const critical = jType ? journalCriticalType(jType) : null;
+      let space;
+      try {
+        space = await assertDocumentSpace(tx, file.size, critical);
+      } catch (err) {
+        const full = criticalSpaceFull(err);
+        if (!full || !dto.journalId) throw err;
+        return { gap: await recordDocumentGap(tx, { tenantId: ctx.tenantId, userId: ctx.userId, businessId: t.businessId, journalId: dto.journalId, docType: full.docType, fileSize: file.size, limitMb: full.limitMb }) } as GapResult;
+      }
       const d = await tx.document.create({ data: { tenantId: ctx.tenantId, businessId: t.businessId, journalId: dto.journalId ?? null, eInvoiceId: dto.eInvoiceId ?? null, leaseId: dto.leaseId ?? null, kind: dto.kind, fileName: base, mimeType: sig.mime, size: file.size, sha256: sha, note: dto.note ?? null, createdById: ctx.userId } });
       await tx.documentContent.create({ data: { documentId: d.id, tenantId: ctx.tenantId, data: new Uint8Array(file.buffer) } });
-      await tx.auditLog.create({ data: { tenantId: ctx.tenantId, userId: ctx.userId, action: 'document.upload', entity: 'document', entityId: d.id, data: { kind: dto.kind, size: file.size, target: dto.journalId ? 'journal' : dto.eInvoiceId ? 'e_invoice' : 'lease' } } });
-      return { id: d.id };
-    });
+      const resolvedGaps = dto.journalId ? await resolveDocumentGaps(tx, { journalId: dto.journalId }, critical, d.id) : 0;
+      await tx.auditLog.create({ data: { tenantId: ctx.tenantId, userId: ctx.userId, action: 'document.upload', entity: 'document', entityId: d.id, data: { kind: dto.kind, size: file.size, target: dto.journalId ? 'journal' : dto.eInvoiceId ? 'e_invoice' : 'lease', critical, extraSpace: space.extraUsed, resolvedGaps } } });
+      return { id: d.id, critical, extraSpace: space.extraUsed };
+    }).then(throwIfGap);
   }
 
   @CenterStaff()
@@ -154,7 +166,11 @@ export class DocumentsController {
       const visible = await missingDocuments(tx, ctx, from, to, f.businessId);
       const tally = new Map<string, number>();
       for (const r of visible) tally.set(r.businessId, (tally.get(r.businessId) ?? 0) + 1);
+      // Paket 10.2: belge alanı dolduğu için saklanamayan kritik belgeler (kayıt korunmuş, belge bekleniyor)
+      const gaps = (await tx.documentGap.findMany({ where: { resolvedAt: null, ...(f.businessId ? { businessId: f.businessId } : {}) }, orderBy: { createdAt: 'desc' }, take: 300 }))
+        .filter((g) => inScope(ctx.scope, g.businessId, g.branchId));
       return {
+        quotaGaps: gaps.map((g) => ({ id: g.id, businessId: g.businessId, branchId: g.branchId, docType: g.docType, label: CRITICAL_DOC_LABEL[g.docType as CriticalDocType] ?? 'Belge', target: g.branchExpenseId ? 'Şube masrafı' : g.shiftId ? 'Vardiya / gün sonu' : 'Merkez kaydı', journalId: g.journalId, createdAt: g.createdAt.toISOString() })),
         month: m,
         total: visible.length,
         byBusiness: [...tally.entries()].map(([businessId, count]) => ({ businessId, count })),

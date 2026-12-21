@@ -4,11 +4,12 @@ import { Suspense, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { useApi } from '@/lib/hooks';
 import { date, TYPE_LABEL } from '@/lib/format';
-import { Button, Card, EmptyState, ErrorState, Field, Loading, Money, PageHeader, ProcedureNote, SelectOptions } from '@/components/ui';
+import { Button, Card, EmptyState, ErrorState, Field, Loading, Money, PageHeader, ProcedureNote, SelectOptions, StatusBadge } from '@/components/ui';
 import { branchName, bizName, useMeta } from '@/components/shell/meta';
 
 interface Missing {
   month: string; total: number;
+  quotaGaps?: { id: string; businessId: string; branchId: string | null; label: string; target: string; journalId: string | null; createdAt: string }[];
   byBusiness: { businessId: string; count: number }[];
   items: { journalId: string; businessId: string; branchId: string | null; type: string; date: string; memo: string | null; amount: string | null }[];
 }
@@ -58,6 +59,27 @@ function MissingDocuments() {
         )}</Field>
         <Field label="İşletme">{(id) => <select id={id} value={businessId} onChange={(e) => setBusiness(e.target.value)}><SelectOptions items={meta.businesses.map((b) => ({ id: b.id, name: b.name }))} placeholder="Tüm işletmeler" /></select>}</Field>
       </form>
+      {data?.quotaGaps?.length ? (
+        <Card title={`Belge alanı dolduğu için eklenemeyen ${data.quotaGaps.length.toLocaleString('tr-TR')} kritik belge`} subtitle="Kayıtlar korundu. Belge alanı açıldığında belgeyi aynı kayda yükleyin; satır kendiliğinden kapanır.">
+          <div className="dj-table-wrap">
+            <table className="dj-table">
+              <thead><tr><th>Tarih</th><th>Belge</th><th>Kayıt</th><th>İşletme</th><th>Şube</th><th><span className="sr-only">Eylem</span></th></tr></thead>
+              <tbody>
+                {data.quotaGaps.map((g) => (
+                  <tr key={g.id}>
+                    <td>{date(g.createdAt.slice(0, 10))}</td>
+                    <td><StatusBadge tone="warning">{g.label} eksik</StatusBadge></td>
+                    <td>{g.target}</td>
+                    <td>{bizName(meta, g.businessId)}</td>
+                    <td>{g.branchId ? branchName(meta, g.branchId) : 'Merkez'}</td>
+                    <td>{g.journalId ? <Link className="dj-btn" data-size="sm" href={`/hareketler/${g.journalId}`}>Belge ekle</Link> : <span className="muted">Şubeden eklenir</span>}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </Card>
+      ) : null}
       {loading && !data ? <Loading /> : error ? <ErrorState error={error} onRetry={reload} /> : data ? (
         <Card title={`${data.total.toLocaleString('tr-TR')} kayıtta belge eksik`} subtitle={data.byBusiness.length > 1 ? data.byBusiness.map((b) => `${bizName(meta, b.businessId)}: ${b.count}`).join(' · ') : undefined}>
           {data.items.length === 0 ? (

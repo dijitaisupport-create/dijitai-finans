@@ -11,7 +11,7 @@ import { AuthContext, hasBranchCash } from '../auth/context';
 import { AppConfig, CONFIG } from '../config';
 import { LedgerService } from '../ledger/ledger.service';
 import { expectedCash, recordCashCount, recordPhysicalCount } from '../reconciliation/reconciliation.controller';
-import { DOC_TYPES, MAX_DOC_BYTES, storeBranchDocument } from '../documents/doc-store';
+import { criticalSpaceFull, DOC_TYPES, GapResult, MAX_DOC_BYTES, recordDocumentGap, storeBranchDocument, throwIfGap } from '../documents/doc-store';
 import { BranchCtx, branchCtx, branchPostingCtx } from './common';
 import { BranchExpenseService } from './branch-expense.service';
 import { OcrService } from '../documents/ocr.service';
@@ -347,10 +347,18 @@ export class BranchPanelController {
       const e = await tx.branchExpense.findUnique({ where: { id } });
       if (!e || e.branchId !== b.branchId || e.createdById !== ctx.userId) throw new NotFoundException({ message: 'Masraf bulunamadı', code: 'NOT_FOUND' });
       if (e.status === 'REJECTED' || e.status === 'CANCELLED') throw new DomainError('Reddedilen veya iptal edilen masrafa belge eklenmez', 'EXPENSE_CLOSED');
-      const doc = await storeBranchDocument(tx, { tenantId: ctx.tenantId, userId: ctx.userId, businessId: e.businessId, branchId: e.branchId, branchExpenseId: e.id, userType: d.docType ?? null, note: d.note ?? null, ocrEnabled: this.config.OCR_ENABLED === 'on' }, file);
+      let doc;
+      try {
+        doc = await storeBranchDocument(tx, { tenantId: ctx.tenantId, userId: ctx.userId, businessId: e.businessId, branchId: e.branchId, branchExpenseId: e.id, userType: d.docType ?? null, note: d.note ?? null, ocrEnabled: this.config.OCR_ENABLED === 'on' }, file);
+      } catch (err) {
+        // Paket 10.2: ek alan da doluysa masraf korunur, eksik belge kaydı açık kalır
+        const full = criticalSpaceFull(err);
+        if (!full) throw err;
+        return { gap: await recordDocumentGap(tx, { tenantId: ctx.tenantId, userId: ctx.userId, businessId: e.businessId, branchId: e.branchId, branchExpenseId: e.id, docType: 'GIDER_BELGESI', fileSize: file.size, limitMb: full.limitMb }) } as GapResult;
+      }
       if (e.status === 'APPROVED' && e.journalId) await tx.document.update({ where: { id: doc.id }, data: { journalId: e.journalId } });
       return doc;
-    });
+    }).then(throwIfGap);
   }
 
   @HttpCode(200)
@@ -381,7 +389,7 @@ export class BranchPanelController {
       const cash = this.needCash(b);
       const s = await this.myOpenShift(tx, ctx, cash.id);
       return this.storeShiftDoc(tx, ctx, b, s, d, file);
-    }));
+    }).then(throwIfGap));
   }
 
   private async storeShiftDoc(tx: Tx, ctx: AuthContext, b: BranchCtx, s: { id: string; businessId: string; branchId: string; businessDate: Date }, d: z.infer<typeof ShiftDocDto>, file: Express.Multer.File) {
@@ -393,7 +401,15 @@ export class BranchPanelController {
     }
     if (d.mealCard) docType = 'POS_SLIP';
     const note = d.mealCard ? `Yemek kartı raporu${d.note ? ` · ${d.note}` : ''}` : (d.note ?? null);
-    const doc = await storeBranchDocument(tx, { tenantId: ctx.tenantId, userId: ctx.userId, businessId: s.businessId, branchId: s.branchId, shiftId: s.id, userType: docType as core.DocType | null, note, ocrEnabled: this.config.OCR_ENABLED === 'on' }, file);
+    let doc;
+    try {
+      doc = await storeBranchDocument(tx, { tenantId: ctx.tenantId, userId: ctx.userId, businessId: s.businessId, branchId: s.branchId, shiftId: s.id, userType: docType as core.DocType | null, note, ocrEnabled: this.config.OCR_ENABLED === 'on' }, file);
+    } catch (err) {
+      // Paket 10.2: Z raporu / POS gün sonu / dekont için ek alan da doluysa vardiya kaydı korunur, eksik belge açılır
+      const full = criticalSpaceFull(err);
+      if (!full) throw err;
+      return { gap: await recordDocumentGap(tx, { tenantId: ctx.tenantId, userId: ctx.userId, businessId: s.businessId, branchId: s.branchId, shiftId: s.id, docType: full.docType, fileSize: file.size, limitMb: full.limitMb }) } as GapResult;
+    }
     if (d.posTerminalId) await tx.document.update({ where: { id: doc.id }, data: { posTerminalId: d.posTerminalId } });
     return { ...doc, posTerminalId: d.posTerminalId ?? null, ocrNote: doc.ocrQueued ? 'Belge okunuyor; okunan tutar yalnız öneri olarak gösterilir.' : 'Otomatik okuma yapılmadı (belge okuma kapalı). Tutarları elle girin.' };
   }
@@ -464,7 +480,7 @@ export class BranchPanelController {
       if (r.status === 'DONE') throw new DomainError('Sonuçlanan gün sonuna belge eklenmez; merkeze iletin', 'DAY_END_DONE', 409);
       const s = await tx.shift.findUniqueOrThrow({ where: { id: r.shiftId } });
       return this.storeShiftDoc(tx, ctx, b, s, d, file);
-    }));
+    }).then(throwIfGap));
   }
 
   /** Belge kaydı tamamlandıktan sonra okuma kuyruğunu hemen başlat (okuma kapalıysa iş yoktur) */
@@ -489,7 +505,7 @@ export class BranchPanelController {
     return this.db
       .tx(ctx, async (tx) => {
         const b = await this.bctx(tx, ctx);
-        const doc = await storeBranchDocument(tx, { tenantId: ctx.tenantId, userId: ctx.userId, businessId: b.businessId, branchId: b.branchId, userType: d.docType ?? null, note: d.note ?? null, ocrEnabled: this.config.OCR_ENABLED === 'on' }, file);
+        const doc = await storeBranchDocument(tx, { tenantId: ctx.tenantId, userId: ctx.userId, businessId: b.businessId, branchId: b.branchId, userType: d.docType ?? null, note: d.note ?? null, ocrEnabled: this.config.OCR_ENABLED === 'on', purpose: 'expense' }, file);
         const draft = await tx.expenseDraft.create({
           data: { tenantId: ctx.tenantId, businessId: b.businessId, branchId: b.branchId, documentId: doc.id, createdById: ctx.userId, status: doc.ocrQueued ? 'READING' : 'MANUAL', readNote: doc.ocrQueued ? null : 'Otomatik okuma kapalı' },
         });

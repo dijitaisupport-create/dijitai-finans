@@ -434,8 +434,13 @@ function ExpenseForm({ d, onDone }: { d: Durum; onDone: (m: { tone: Tone; title:
     f.set('paidFrom', paidFrom);
     if (paidFrom === 'EMPLOYEE') f.set('employeeId', employeeId);
     if (file) { f.set('file', file); if (docType) f.set('docType', docType); }
-    const r = await api<{ status: string; autoApproved: boolean; reasons: string[]; document: null | { docType: string; duplicateOf: unknown } }>('/sube/masraf', { method: 'POST', body: f });
+    const r = await api<{ status: string; autoApproved: boolean; reasons: string[]; document: null | { docType: string; duplicateOf: unknown }; documentMissing?: null | { label: string } }>('/sube/masraf', { method: 'POST', body: f });
     const docNote = r.document ? `Belge: ${DOC_TYPE_LABEL[r.document.docType] ?? 'Diğer'}` : '';
+    // Paket 10.2: belge alanı doluysa masraf kaydedilir, belge eksik işaretlenir; personel açıkça bilgilendirilir
+    if (r.documentMissing) {
+      await onDone({ tone: 'warning', title: 'Masraf kaydedildi, belge eklenemedi', text: sentences(r.autoApproved ? 'Limit içinde olduğu için onaylandı' : 'Merkez onayına gönderildi', 'Belge alanı dolu olduğu için fotoğraf saklanamadı ve masraf “belgesi eksik” olarak işaretlendi', 'Belgeyi saklayın; alan açıldığında Masraflarım listesinden aynı masrafa ekleyin') });
+      return;
+    }
     await onDone(r.autoApproved ? { tone: 'good', title: 'Masraf kaydedildi', text: sentences('Limit içinde olduğu için onaylandı', docNote) } : { tone: 'info', title: 'Masraf merkez onayına gönderildi', text: sentences(...r.reasons, docNote) });
   });
   const cats = d.categories.map((c) => ({ id: c.id, name: c.parentId ? `${d.categories.find((p) => p.id === c.parentId)?.name ?? ''} › ${c.name}` : c.name }));

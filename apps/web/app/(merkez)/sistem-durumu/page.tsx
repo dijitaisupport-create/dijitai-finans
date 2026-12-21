@@ -52,7 +52,12 @@ export default function SystemStatusPage() {
   );
 }
 
-interface License { planName: string | null; validUntil: string | null; expired: boolean; items: { kind: string; label: string; used: number; limit: number | null; full: boolean; near?: boolean }[] }
+interface License {
+  planName: string | null; validUntil: string | null; expired: boolean;
+  items: { kind: string; label: string; used: number; limit: number | null; full: boolean; near?: boolean }[];
+  counters?: { key: string; label: string; value: number; unit?: 'bytes'; note: string }[];
+  documentSpace?: { usedBytes: number; limitBytes: number | null; extraBytes: number | null; inExtra: boolean; extraFull: boolean; openGaps: number };
+}
 
 /** Paket 10: lisans ve kullanım. Sınırlar yalnız yeni kayıt açmayı durdurur; var olan kayıtlar etkilenmez. */
 function LicenseCard() {
@@ -80,7 +85,31 @@ function LicenseCard() {
               </tbody>
             </table>
           </div>
-          <p className="dj-small muted" style={{ margin: 0 }}>Sınırlar yalnız yeni işletme, şube, kullanıcı, personel veya belge eklemeyi durdurur. Hiçbir kayıt silinmez veya kapatılmaz.</p>
+          {data.documentSpace?.extraFull ? (
+            <Alert tone="critical" title="Kritik belgeler için ek alan da doldu">Yeni Z raporu, POS gün sonu, gider belgesi ve dekontlar saklanamıyor; kayıtlar korunuyor ve belge eksik olarak işaretleniyor ({data.documentSpace.openGaps.toLocaleString('tr-TR')} açık). <a href="/belgeler">Eksik belgeler</a> listesinden izleyin.</Alert>
+          ) : data.documentSpace?.inExtra ? (
+            <Alert tone="warning" title="Belge alanı doldu, kritik belgeler ek alanı kullanıyor">Normal belgeler eklenemez. Z raporu, POS gün sonu, gider belgesi ve ödeme dekontları toplam alanın yüzde 10'u kadar ek alana kaydediliyor ({size(data.documentSpace.usedBytes - (data.documentSpace.limitBytes ?? 0))} / {size(data.documentSpace.extraBytes ?? 0)}).</Alert>
+          ) : data.documentSpace?.openGaps ? (
+            <Alert tone="info" title={`${data.documentSpace.openGaps.toLocaleString('tr-TR')} belge alanı nedeniyle eksik`}>Belge alanı açıldı. Bu belgeleri aynı kayıtlara yükleyin; <a href="/belgeler">Eksik belgeler</a>.</Alert>
+          ) : null}
+          {data.counters?.length ? (
+            <div className="dj-table-wrap">
+              <table className="dj-table" aria-label="Lisans sayaçları">
+                <caption className="dj-small muted" style={{ textAlign: 'left', captionSide: 'top', paddingBottom: 4 }}>Ayrı sayaçlar (yalnız bilgi; kısıtlama uygulanmaz)</caption>
+                <thead><tr><th>Sayaç</th><th className="num">Değer</th><th>Açıklama</th></tr></thead>
+                <tbody>
+                  {data.counters.map((c) => (
+                    <tr key={c.key}>
+                      <td>{c.label}</td>
+                      <td className="num">{c.unit === 'bytes' ? size(c.value) : c.value.toLocaleString('tr-TR')}</td>
+                      <td className="dj-small muted">{c.note}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : null}
+          <p className="dj-small muted" style={{ margin: 0 }}>Sınırlar yalnız yeni işletme, şube, kullanıcı, personel veya belge eklemeyi durdurur. Hiçbir kayıt silinmez veya kapatılmaz. Belge alanı dolduğunda kritik belgeler (Z raporu, POS gün sonu, gider belgesi, ödeme dekontu) yüzde 10 ek alana kaydedilir; o da dolarsa kayıt korunur ve belge eksik olarak işaretlenir.</p>
         </div>
       ) : null}
     </Card>

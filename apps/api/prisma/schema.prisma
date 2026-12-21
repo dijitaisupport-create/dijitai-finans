@@ -2650,3 +2650,24 @@ model TenantPlan {
 
   @@map("tenant_plan")
 }
+
+/// Paket 10.2 — belge alanı dolduğu için saklanamayan kritik belge (kayıt korunur, belge sonra aynı kayda yüklenir)
+model DocumentGap {
+  id                 String    @id @default(uuid()) @db.Uuid
+  tenantId           String    @db.Uuid
+  businessId         String    @db.Uuid
+  branchId           String?   @db.Uuid
+  branchExpenseId    String?   @db.Uuid
+  shiftId            String?   @db.Uuid
+  journalId          String?   @db.Uuid
+  docType            String
+  reason             String    @default("QUOTA")
+  fileSize           Int
+  createdById        String    @db.Uuid
+  createdAt          DateTime  @default(now())
+  resolvedAt         DateTime?
+  resolvedDocumentId String?   @db.Uuid
+
+  @@unique([tenantId, id])
+  @@map("document_gap")
+}
