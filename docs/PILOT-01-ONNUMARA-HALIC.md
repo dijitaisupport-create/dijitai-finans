@@ -50,6 +50,10 @@ canlıda hiçbir kayıt açılmadı veya değiştirilmedi. Pilot onayı: 21.12.2
 9. Elinizdeki **NFC kartların türü ve adedi**, şubede kullanılacak telefon/tablet ve varsa kart okuyucu modeli.
 10. İkinci bir **onay yetkilisi** olacak mı (şu an yalnız siz onaylayabiliyorsunuz).
 
+### Gelen bilgiler (21.12.2026 19.23 TSİ)
+- İşletme: **Kutsal Turizm** (resmî unvan doğrulanmadı). Şube: **Onnumara Cafe**, kısa kod **on-halic**.
+- Kasa açılış bakiyesi ve mola süreleri **01.01.2027 kurulumunda** girilecek; o zamana kadar kasa bakiyesi girilmez.
+
 ## 4. Yetki matrisi (sunucuda zorlanan kurallar)
 
 | Yetki | Zeki Eres (şube yöneticisi + kasa) | Yakup Öztaş (şube personeli) |
