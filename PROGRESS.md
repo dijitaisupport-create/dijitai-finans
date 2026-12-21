@@ -494,7 +494,7 @@ Yayın adayı f843ff5 korunuyor; yeni commit'ler aynı dalda (`claude/project-th
 - `restore.sh KEEP_OWNERSHIP=1`; yerel felaket kurtarma provası geçti; `docs/FELAKET-KURTARMA.md`.
 - Testler: core 253, API 309 (+3 atlandı), e2e 158 (iki saate/güne bağlı test düzeltildi). Rapor `docs/paket-10/PAKET-10-TESLIM-RAPORU.md`.
 
-## Paket 10.1 — SaaS dayanıklılığı, güvenlik ve yayın kabul kontrolleri (19.12.2026, yayında değil)
+## Paket 10.1 — SaaS dayanıklılığı, güvenlik ve yayın kabul kontrolleri (19.12.2026; YAYINDA 2026-12-21 14:14 TSİ, 3770696, 54 migration)
 - Dal `claude/paket-10-1-dayaniklilik` (760f971 üstüne). +1 migration `20261231020000_paket_10_1_haklar` (canlı 52→54).
 - Atomik kota (advisory xact lock, 24 eşzamanlı istek testi + kontrol deneyi); dosya alanı ölçümü (sha256 tekil), başarısız yükleme kaydı, Sistem durumu "Dosya alanı" kartı.
 - İçerik bazlı izolasyon taraması 6.471 istek; 19 açık uç matrisi `docs/GUVENLIK-ACIK-UCLAR.md`; kart/cihaz sır testi.
@@ -502,3 +502,11 @@ Yayın adayı f843ff5 korunuyor; yeni commit'ler aynı dalda (`claude/project-th
 - Takvim denetimi: gece yarısını geçen ihtiyaç aralığı ve dünden süren vardiya hataları düzeltildi (`team.service.ts`, `staffing.ts`), kalıcı test.
 - Testler: core 255; API 323 (+3 atlandı) × 4 koşu (varsayılan, cumartesi New York, pazar 23:57, pazartesi 00:40 UTC); e2e 160 (1 test verisi çakışması düzeltildi, 2/2 yeniden geçti); tsc, lint, derleme geçti; eski kod 71c4f20 54 migration'lı şemada 299 geçti.
 - Belgeler: `docs/PAKET-10.1-TESLIM-RAPORU.md`, `FELAKET-KURTARMA.md` (yeniden yazıldı), `RPO-RTO-ONERISI.md`, `YEDEK-ANAHTARI-KILAVUZU.md`, `LISANS-MODELI-ANALIZI.md`.
+
+## Paket 10.2 — kritik belge kotası, lisans sayaçları, saatlik yedek (21.12.2026, yayında değil)
+- Dal `claude/paket-10-2-lisans-yedekleme` (3770696 üstüne). +1 ekleyici migration `20261231030000_paket_10_2_belge_eksigi` (canlı 54→55, `document_gap`).
+- A: kritik belge (gider belgesi, Z raporu, POS gün sonu, ödeme dekontu) sunucuda kayda göre sınıflanır; %10 ek alan; %80/%100/ek alan dolu bildirimleri; ek alan da doluysa kayıt korunur, eksik belge açılır, aynı kayda yüklenince kapanır.
+- B: ayrı lisans sayaçları yalnız bilgi (merkez, patron, etkin personel kişi bir kez, etkin şube, şirket — firmasız kasa hariç, belge alanı).
+- C: saatlik şifreli yedek (`BACKUP_KIND=hourly`, ayrı klasör, 48 saat), ortak `flock`, kurtarma noktası kartı ve uyarısı; zamanlayıcı yalnız `install-app.sh saatlik-yedek` ile açılır.
+- D: `docs/HIZ-SINIRI-INCELEMESI.md` (öneri; kod değişmedi). E: anahtar kılavuzunda tam dosya doğrulaması.
+- Testler: core 255, API 334 (+3 atlanan performans), hak denetimi 55 migration GEÇTİ. Rapor `docs/PAKET-10.2-TESLIM-RAPORU.md`.

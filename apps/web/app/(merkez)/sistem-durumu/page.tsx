@@ -75,7 +75,7 @@ function LicenseCard() {
       {loading && !data ? <Loading /> : error ? <ErrorState error={error} onRetry={reload} /> : data ? (
         <div className="stack">
           {data.expired ? <Alert tone="warning" title="Lisans süresi doldu">Kayıtlarınıza erişim ve çalışma devam eder. Yenilemek için Dijitai ile görüşün.</Alert> : null}
-          {full.length ? <Alert tone="warning" title="Bazı sınırlara ulaşıldı">{full.map((i) => i.label).join(', ')} için yeni kayıt açılamaz. Var olan kayıtlar etkilenmez. Sınırı genişletmek için Dijitai ile görüşün.</Alert> : null}
+          {full.length ? <Alert tone="warning" title="Bazı sınırlara ulaşıldı">{full.map((i) => i.label).join(', ')} için yeni kayıt açılamaz.{full.some((i) => i.kind === 'documentMb') && !data.documentSpace?.extraFull ? ' Kritik belgeler (Z raporu, POS gün sonu, gider belgesi, ödeme dekontu) ek alana kaydedilmeye devam eder.' : ''} Var olan kayıtlar etkilenmez. Sınırı genişletmek için Dijitai ile görüşün.</Alert> : null}
           {near.length ? <Alert tone="info" title="Sınıra yaklaşıldı">{near.map((i) => i.label).join(', ')} kullanımı sınırın yüzde 80 düzeyini geçti. Sınıra ulaşıldığında yalnız yeni kayıt açılamaz.</Alert> : null}
           <div className="dj-table-wrap">
             <table className="dj-table">
@@ -94,7 +94,7 @@ function LicenseCard() {
           {data.documentSpace?.extraFull ? (
             <Alert tone="critical" title="Kritik belgeler için ek alan da doldu">Yeni Z raporu, POS gün sonu, gider belgesi ve dekontlar saklanamıyor; kayıtlar korunuyor ve belge eksik olarak işaretleniyor ({data.documentSpace.openGaps.toLocaleString('tr-TR')} açık). <a href="/belgeler">Eksik belgeler</a> listesinden izleyin.</Alert>
           ) : data.documentSpace?.inExtra ? (
-            <Alert tone="warning" title="Belge alanı doldu, kritik belgeler ek alanı kullanıyor">Normal belgeler eklenemez. Z raporu, POS gün sonu, gider belgesi ve ödeme dekontları toplam alanın yüzde 10'u kadar ek alana kaydediliyor ({size(data.documentSpace.usedBytes - (data.documentSpace.limitBytes ?? 0))} / {size(data.documentSpace.extraBytes ?? 0)}).</Alert>
+            <Alert tone="warning" title="Belge alanı doldu, kritik belgeler ek alanı kullanıyor">Normal belgeler eklenemez. Z raporu, POS gün sonu, gider belgesi ve ödeme dekontları toplam alanın yüzde 10’u kadar ek alana kaydediliyor ({size(data.documentSpace.usedBytes - (data.documentSpace.limitBytes ?? 0))} / {size(data.documentSpace.extraBytes ?? 0)}).</Alert>
           ) : data.documentSpace?.openGaps ? (
             <Alert tone="info" title={`${data.documentSpace.openGaps.toLocaleString('tr-TR')} belge alanı nedeniyle eksik`}>Belge alanı açıldı. Bu belgeleri aynı kayıtlara yükleyin; <a href="/belgeler">Eksik belgeler</a>.</Alert>
           ) : null}
