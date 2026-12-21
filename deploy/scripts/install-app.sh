@@ -13,6 +13,7 @@
 #   tls           Let's Encrypt sertifikası (DNS kaydı bu sunucuyu göstermeli)
 #   nginx         tam HTTPS sitesi
 #   yedek         yedek zamanlayıcılarını etkinleştirir (backup.env ve alıcı anahtarı hazır olmalı)
+#   saatlik-yedek saatlik şifreli yedeği etkinleştirir (Paket 10.2; yalnız açıkça istenince, 48 saat saklama)
 #   izleme        yedek/geri yükleme durum dosyaları ve 5 dakikalık kaynak ölçümü (Paket 06; salt okunur ölçüm)
 #
 # Kapsam: yalnız bu ürünün dosyaları, servisleri, veritabanı ve Nginx sitesi. Diğer siteler ve servisler değişmez.
@@ -162,6 +163,21 @@ step_yedek() {
   systemctl start dijitai-finans-backup.service && systemctl enable --now dijitai-finans-backup.timer dijitai-finans-restore-test.timer
 }
 
+step_saatlik_yedek() {
+  log "Saatlik yedek (Paket 10.2)"
+  [ -s "$ETC/backup-recipients.txt" ] || { echo "HATA: $ETC/backup-recipients.txt (age açık anahtarı) yok"; exit 1; }
+  [ -s "$ETC/rclone.conf" ] || { echo "HATA: $ETC/rclone.conf (sunucu dışı hedef) yok"; exit 1; }
+  ensure_ops_dir
+  grep -q '^HOURLY_KEEP_HOURS=' "$ETC/backup.env" || echo 'HOURLY_KEEP_HOURS=48' >> "$ETC/backup.env"
+  install -m 644 "$HERE"/systemd/dijitai-finans-backup-hourly.service "$HERE"/systemd/dijitai-finans-backup-hourly.timer /etc/systemd/system/
+  systemctl daemon-reload
+  # İlk çalışma elle başlatılır ve sonucu görülür; ancak başarılıysa zamanlayıcı açılır
+  systemctl start dijitai-finans-backup-hourly.service
+  grep -q '"status":"ok"' /var/lib/dijitai-finans/ops/backup-hourly.json || { echo "HATA: ilk saatlik yedek başarısız; zamanlayıcı açılmadı"; exit 1; }
+  systemctl enable --now dijitai-finans-backup-hourly.timer
+  systemctl list-timers 'dijitai-finans-backup*' --no-pager
+}
+
 ensure_ops_dir() {
   # Durum dosyaları: yedek kullanıcısı yazar, uygulama (dijitai-finans grubu) okur. Sır içermez.
   install -d -m 2750 -o dijitai-finans-backup -g "$APP_USER" /var/lib/dijitai-finans/ops
@@ -188,6 +204,7 @@ case "${1:-}" in
   depo-anahtari) step_depo_anahtari ;;
   kod) step_kod ;;
   surum) step_surum "${2:-}" ;;
+  saatlik-yedek) step_saatlik_yedek ;;
   nginx-http) step_nginx_http ;;
   tls) step_tls ;;
   nginx) step_nginx ;;

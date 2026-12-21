@@ -6,6 +6,9 @@ import { AppConfig, CONFIG } from '../config';
 /** Sunucudaki betiklerin yazdığı durum dosyaları (deploy/scripts/backup.sh, restore-test.sh, resource-sample.sh) */
 export interface BackupStatus {
   kind: 'backup';
+  /** Paket 10.2: daily | hourly (eski dosyalarda yok → günlük) */
+  schedule?: 'daily' | 'hourly';
+  durationSec?: number;
   status: 'ok' | 'fail';
   startedAt: string;
   finishedAt: string;
@@ -103,6 +106,41 @@ export class OpsStatusService {
   restoreTest() {
     return this.readJson<RestoreStatus>('restore-test.json');
   }
+  /** Paket 10.2: saatlik yedek (dosya yoksa saatlik yedek etkinleştirilmemiş sayılır) */
+  hourlyBackup() {
+    return this.readJson<BackupStatus>('backup-hourly.json');
+  }
+  async hourlyHistory() {
+    return (await this.readLines<BackupStatus>('backup-hourly-history.jsonl', 72)).slice(0, 48);
+  }
+
+  /**
+   * Paket 10.2 — kurtarma noktası (RPO) yalnız BAŞARILI ve sunucu dışında DOĞRULANMIŞ yedeklerden ölçülür. Günlük ve saatlik
+   * geçmişten en yeni doğrulanmış yedeğin zamanı ve şimdiye uzaklığı döner. Yerel kalan veya doğrulanamayan yedek sayılmaz.
+   */
+  async recoveryPoint(now = new Date()) {
+    const [d, dh, h, hh] = await Promise.all([this.backup(), this.backupHistory(), this.hourlyBackup(), this.hourlyHistory()]);
+    const all = [d, ...dh, h, ...hh].filter((x): x is BackupStatus => !!x && x.status === 'ok' && x.offsite === 'verified');
+    const last = all.reduce<BackupStatus | null>((a, b) => (!a || Date.parse(b.finishedAt) > Date.parse(a.finishedAt) ? b : a), null);
+    const hourlyEnabled = !!h;
+    const limitH = hourlyEnabled ? this.config.HOURLY_BACKUP_MAX_AGE_HOURS : this.config.BACKUP_MAX_AGE_HOURS;
+    const ageMin = last ? Math.max(0, Math.round((now.getTime() - Date.parse(last.finishedAt)) / 60_000)) : null;
+    // Son 24 saatte saatlik çalışmaların sonucu (ölçülebilir payda: yalnız gerçekten çalışan işler)
+    const since = now.getTime() - 24 * HOUR;
+    const runs = [h, ...hh].filter((x): x is BackupStatus => !!x && Date.parse(x.finishedAt) >= since);
+    const uniq = new Map(runs.map((r) => [r.file + r.finishedAt, r]));
+    const r24 = [...uniq.values()];
+    return {
+      hourlyEnabled,
+      lastVerifiedAt: last?.finishedAt ?? null,
+      lastVerifiedSchedule: last ? (last.schedule ?? 'daily') : null,
+      ageMinutes: ageMin,
+      limitHours: limitH,
+      late: ageMin == null || ageMin > limitH * 60,
+      hourly24h: hourlyEnabled ? { runs: r24.length, verified: r24.filter((x) => x.status === 'ok' && x.offsite === 'verified').length, failed: r24.filter((x) => x.status === 'fail').length } : null,
+      lastHourly: h ? { status: h.status, finishedAt: h.finishedAt, offsite: h.offsite, size: h.size, durationSec: h.durationSec ?? null, step: h.step, error: h.error } : null,
+    };
+  }
 
   /** Kaynak geçmişi: son `hours` saat, en çok `points` noktaya inceltilmiş (her aralığın en yüksek değeri korunur) */
   async resources(hours = 24, points = 96) {
@@ -132,6 +170,13 @@ export class OpsStatusService {
       if (b.status === 'fail') out.push({ key: `backup:fail:${b.file}`, severity: 'critical', title: 'Yedekleme başarısız oldu', body: `Adım: ${b.step}. ${b.error || 'Ayrıntı sunucu günlüğünde.'} Sonraki gece yedeği beklenmeden kontrol edilmeli.` });
       else if (ageH > this.config.BACKUP_MAX_AGE_HOURS) out.push({ key: `backup:stale:${b.file}`, severity: 'critical', title: 'Yedek gecikti', body: `Son başarılı yedek ${Math.floor(ageH)} saat önce alındı (sınır ${this.config.BACKUP_MAX_AGE_HOURS} saat).` });
       else if (b.offsite !== 'verified') out.push({ key: `backup:offsite:${b.file}`, severity: 'critical', title: 'Sunucu dışı yedek doğrulanmadı', body: 'Yedek yalnız sunucuda duruyor; sunucu dışı kopya doğrulanmadı.' });
+    }
+    // Paket 10.2: saatlik yedek etkinse başarısızlık ve kurtarma noktası gecikmesi ayrıca bildirilir
+    const h = await this.hourlyBackup();
+    if (h) {
+      if (h.status === 'fail') out.push({ key: `backup-hourly:fail:${h.file}`, severity: 'critical', title: 'Saatlik yedek başarısız oldu', body: `Adım: ${h.step}. ${h.error || 'Ayrıntı sunucu günlüğünde.'} Bir sonraki saatlik yedek kendiliğinden denenecek.` });
+      const rp = await this.recoveryPoint(now);
+      if (rp.late) out.push({ key: `rpo:late:${rp.lastVerifiedAt ?? 'yok'}`, severity: 'critical', title: 'Kurtarma noktası gecikti', body: rp.ageMinutes == null ? 'Sunucu dışında doğrulanmış yedek bulunamadı.' : `Sunucu dışında doğrulanmış son yedek ${Math.floor(rp.ageMinutes / 60)} saat ${rp.ageMinutes % 60} dakika önce (sınır ${rp.limitHours} saat).` });
     }
     const r = await this.restoreTest();
     if (!r) out.push({ key: 'restore:missing', severity: 'warning', title: 'Geri yükleme doğrulaması henüz yapılmadı', body: 'Yedeğin açılabildiği henüz sınanmadı.' });

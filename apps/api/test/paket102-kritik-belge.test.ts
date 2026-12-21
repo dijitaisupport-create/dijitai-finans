@@ -13,6 +13,7 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 import request from 'supertest';
 import { freshTenant, key, login, makeApp } from './helpers';
 import { setTenantPlan } from '../src/admin/plan';
+import { branchCriticalType, journalCriticalType } from '../src/documents/doc-store';
 
 let app: NestExpressApplication;
 beforeAll(async () => {
@@ -152,7 +153,6 @@ describe('Paket 10.2 — kritik belge kotası', () => {
   });
 
   it('teslimat fotoğrafı gibi normal belgeler ek alanı kullanamaz; vardiyadaki Z raporu kullanır (sunucu sınıflandırması)', async () => {
-    const { branchCriticalType, journalCriticalType } = await import('../src/documents/doc-store');
     expect(branchCriticalType({ shiftId: 'x' }, 'Z_RAPORU')).toBe('Z_RAPORU');
     expect(branchCriticalType({ shiftId: 'x' }, 'POS_SLIP')).toBe('POS_SLIP');
     expect(branchCriticalType({ shiftId: 'x' }, 'DEKONT')).toBe('DEKONT');

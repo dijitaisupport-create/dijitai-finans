@@ -50,12 +50,22 @@ Gerçek müşteri verisini açmadan, yalnız örnek bir şifreli dosyayla doğru
    Compare-Object (Get-Content deneme.txt) (Get-Content deneme-acik.txt)   # çıktı boş olmalı
    Remove-Item deneme.txt, deneme-acik.txt, deneme.txt.age
    ```
-3. İsteğe bağlı tam deneme (önerilen, yılda bir): R2'den bir gece yedeğini indirip yalnız başlığını açabildiğinizi deneyin.
-   Veriyi diske açmadan:
+3. Tam dosya denemesi (önerilen: ikinci kopyayı aldığınızda bir kez, sonra yılda bir). R2'den bir gece yedeğini ve yanındaki
+   `.sha256` dosyasını indirin. Önce dosyanın indirme sırasında bozulmadığını, sonra **dosyanın tamamının** ikinci kopyayla
+   çözülebildiğini doğrulayın. Çözülen veri diske yazılmaz (`-o NUL`, Windows'un boş aygıtı):
    ```powershell
-   age -d -i ikinci.txt finans_finans_prod_<tarih>.dump.age | Select-Object -First 1 | Out-Null; $LASTEXITCODE
+   $f = "finans_finans_prod_<tarih>.dump.age"
+   (Get-FileHash -Algorithm SHA256 $f).Hash.ToLower() -eq (Get-Content "$f.sha256").Split(' ')[0]   # True olmalı
+   age -d -i ikinci.txt -o NUL $f; $LASTEXITCODE                                                   # 0 olmalı
    ```
-   `0` açılabildiğini gösterir. Yedeği açıp içeriğine bakmayın; dosyayı silin.
+   - İlk satır `True` değilse dosya eksik veya bozuk indirilmiştir; yeniden indirin.
+   - `age`, şifreli dosyayı 64 KB'lık parçalar hâlinde çözer ve **her parçanın** doğruluk etiketini denetler; son parçayı
+     da ayrıca işaretler. Bu nedenle `0` sonucu yalnız başlığın değil, dosyanın baştan sona eksiksiz ve değiştirilmeden
+     çözüldüğünü gösterir. Anahtar yanlışsa, dosya kesikse veya bir bayt bile değişmişse komut `1` döner
+     (`failed to decrypt and authenticate payload chunk` veya `no identity matched any of the recipients`).
+   - Eski yöntem (`| Select-Object -First 1`) yalnız ilk satırı okuyup durduğu için tam doğrulama sayılmaz; kullanmayın.
+   - Komut anahtarı veya veriyi ekrana yazmaz. Yedeği açıp içeriğine bakmayın; deneme bitince indirdiğiniz dosyaları silin.
+   - Sunucu tarafında aynı denetim her gece geri yükleme testiyle yapılır (yedek ayrı bir deneme veritabanına tamamen açılır).
 
 Kâğıt kopya için: önce kâğıttaki satırı bir dosyaya elle yazın, sonra 1. ve 2. adımları uygulayın.
 

@@ -1,0 +1,24 @@
+[Unit]
+Description=Dijitai Finans saatlik şifreli yedek (48 saat saklanır)
+After=postgresql.service
+
+[Service]
+Type=oneshot
+User=dijitai-finans-backup
+Group=dijitai-finans-backup
+EnvironmentFile=/etc/dijitai-finans/backup.env
+# Paket 10.2: aynı betik, ayrı klasör ve saklama süresi. Günlük yedekle aynı kilidi kullanır (aynı anda iki döküm yok).
+Environment=BACKUP_KIND=hourly
+ExecStart=/opt/dijitai-finans/current/deploy/scripts/backup.sh
+# Düşük öncelik: canlı istekler ve aynı sunucudaki diğer uygulamalar önce gelir
+Nice=15
+IOSchedulingClass=idle
+CPUQuota=50%
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/var/backups/dijitai-finans /var/lib/dijitai-finans/ops
+# Kilit beklemesi (25 dk) + döküm + sunucu dışı yeniden denemeler
+TimeoutStartSec=55min
+UMask=0077
