@@ -34,6 +34,19 @@ export function branchStaffRules(permissions: string[], scopes: { businessId?: s
   if (permissions.some((p) => p !== 'branch_manager' && p !== 'branch_cash')) throw new DomainError('Şube personeline merkez işlem izni verilemez', 'BRANCH_NO_PERMISSIONS');
   if (!scopes.length || scopes.some((s) => !s.branchId || s.businessId)) throw new DomainError('Şube personeli için yalnız şube seçin (en az bir şube)', 'BRANCH_SCOPE_REQUIRED');
 }
+/**
+ * Pilot kuralı (21.12.2026): kasa vardiyası açma ve kasa teslim alma (branch_cash), şube yönetimi (branch_manager),
+ * masraf onaylama ve finansal işlem kesinleştirme (approve) ile kullanıcı yönetimi (manage_users) yalnız merkez
+ * yöneticisi tarafından verilir. Yeni hesaplarda bu izinler varsayılan olarak kapalıdır; var olan hesaplar değişmez.
+ */
+export const SENSITIVE_PERMISSIONS = ['branch_cash', 'branch_manager', 'approve', 'manage_users'] as const;
+export function assertCanGrant(ctx: Pick<AuthContext, 'role'>, next: readonly string[], before: readonly string[] = []) {
+  const added = next.filter((p) => !before.includes(p) && (SENSITIVE_PERMISSIONS as readonly string[]).includes(p));
+  if (added.length && ctx.role !== 'CENTER_ADMIN') throw new DomainError('Kasa, şube yönetimi, onay ve kullanıcı yönetimi izinlerini yalnız merkez yöneticisi verebilir', 'GRANT_ADMIN_ONLY', 403);
+}
+export function assertRoleAllows(role: string, permissions: readonly string[]) {
+  if (role === 'FINANCE_STAFF' && permissions.includes('manage_users')) throw new DomainError('Finans çalışanına kullanıcı yönetimi izni verilemez', 'FINANCE_NO_MANAGE_USERS');
+}
 const PasswordDto = z.object({ password: z.string().min(10, 'Parola en az 10 karakter').max(200) });
 
 /** Kullanıcı ve yetki yönetimi. Kapsam/izin değişince scopeVersion artar ve eski oturumlar düşer. */
@@ -64,6 +77,8 @@ export class UsersController {
   create(@Auth() ctx: AuthContext, @Body() body: unknown) {
     const dto = CreateDto.parse(body);
     if (dto.role === 'OWNER' && dto.permissions.length) throw new DomainError('Patron rolüne işlem izni verilemez', 'OWNER_NO_PERMISSIONS');
+    assertCanGrant(ctx, dto.permissions);
+    assertRoleAllows(dto.role, dto.permissions);
     if (dto.role === 'BRANCH_STAFF') branchStaffRules(dto.permissions, dto.scopes);
     else if (dto.permissions.includes('branch_manager') || dto.permissions.includes('branch_cash')) throw new DomainError('Şube yöneticisi profili yalnız şube personeline verilir', 'BRANCH_MANAGER_ROLE');
     return this.db.tx(ctx, async (tx) => {
@@ -91,6 +106,8 @@ export class UsersController {
       if (dto.role && u.role === 'BRANCH_STAFF') throw new DomainError('Şube personeli hesabının rolü değiştirilemez; gerekirse yeni hesap açın', 'BRANCH_ROLE_FIXED');
       if (u.role === 'BRANCH_STAFF') branchStaffRules(dto.permissions ?? [], dto.scopes ?? [{ branchId: 'x' }]);
       else if (dto.permissions?.includes('branch_manager') || dto.permissions?.includes('branch_cash')) throw new DomainError('Şube yöneticisi profili yalnız şube personeline verilir', 'BRANCH_MANAGER_ROLE');
+      if (dto.permissions) assertCanGrant(ctx, dto.permissions, u.permissions);
+      assertRoleAllows(dto.role ?? u.role, dto.permissions ?? u.permissions);
       if (dto.scopes) await this.checkScopes(tx, dto.scopes);
       // Kendini kilitleme ve son yöneticiyi kaybetme koruması (merkez yöneticisi rol gereği tüm izinlere sahiptir)
       const stillAdmin = (dto.role ?? u.role) === 'CENTER_ADMIN' && (dto.status ?? u.status) === 'ACTIVE';

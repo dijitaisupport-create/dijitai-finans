@@ -11,7 +11,10 @@ describe('Kalıcı parola deneme sayacı', () => {
   let t: Awaited<ReturnType<typeof freshTenant>>;
   const apps: NestExpressApplication[] = [];
   const app = async () => { const a = await makeApp(CFG); apps.push(a); return a; };
-  const post = (a: NestExpressApplication, email: string, password: string) => request(a.getHttpServer()).post('/api/auth/giris').send({ email, password });
+  const post = (a: NestExpressApplication, email: string, password: string, ip?: string) => {
+    const r = request(a.getHttpServer()).post('/api/auth/giris');
+    return (ip ? r.set('X-Forwarded-For', ip) : r).send({ email, password });
+  };
   const fails = async (email: string, reason = 'PASSWORD_WRONG') => {
     const u = await t.db.user.findFirstOrThrow({ where: { email } });
     return t.db.loginEvent.count({ where: { userId: u.id, kind: 'LOGIN_FAIL', reason } });
@@ -77,5 +80,51 @@ describe('Kalıcı parola deneme sayacı', () => {
     expect(k2.status).toBe(429); expect(u2.status).toBe(429);
     expect(k2.body.code).toBe(u2.body.code);
     expect(Object.keys(k2.body).sort()).toEqual(Object.keys(u2.body).sort());
+  });
+
+  it('varsayılan sınır (15 dakikada 10): farklı IP adreslerinden gelen denemeler toplanır', async () => {
+    const a = await makeApp(); apps.push(a); // PASSWORD_FAIL_LIMIT=10, PASSWORD_FAIL_WINDOW_MIN=15
+    const email = `finans1@${t.slug}.test`;
+    const u = await t.db.user.findFirstOrThrow({ where: { email } });
+    await t.db.loginEvent.deleteMany({ where: { userId: u.id } });
+    for (let i = 0; i < 10; i++) expect((await post(a, email, 'yanlis', `203.0.113.${i + 1}`)).status).toBe(401);
+    const r = await post(a, email, DEMO_PASSWORD, '198.51.100.7'); // hiç denemesi olmayan yeni IP, doğru parola
+    expect(r.status).toBe(429);
+    expect(await fails(email)).toBe(10);
+  });
+
+  it('aynı IP + hesap için hızlı koruma (5 dakikada 5) korunur, başka IP bundan etkilenmez', async () => {
+    const a = await makeApp(); apps.push(a);
+    const email = `finans2@${t.slug}.test`;
+    const u = await t.db.user.findFirstOrThrow({ where: { email } });
+    await t.db.loginEvent.deleteMany({ where: { userId: u.id } });
+    for (let i = 0; i < 5; i++) expect((await post(a, email, 'yanlis', '203.0.113.50')).status).toBe(401);
+    expect((await post(a, email, DEMO_PASSWORD, '203.0.113.50')).status).toBe(429);
+    expect((await post(a, email, DEMO_PASSWORD, '203.0.113.51')).status).toBe(200);
+  });
+
+  it('kötüye kullanım: kilitlenen hesap başka hesapları etkilemez; başka yöntemle başarılı giriş kilidi kaldırır', async () => {
+    const a = await makeApp(); apps.push(a);
+    const victim = `finans1@${t.slug}.test`;
+    const u = await t.db.user.findFirstOrThrow({ where: { email: victim } });
+    await t.db.loginEvent.deleteMany({ where: { userId: u.id } });
+    for (let i = 0; i < 10; i++) await post(a, victim, 'yanlis', `192.0.2.${i + 1}`);
+    expect((await post(a, victim, DEMO_PASSWORD, '192.0.2.200')).status).toBe(429);
+    expect((await post(a, `finans2@${t.slug}.test`, DEMO_PASSWORD, '192.0.2.1')).status).toBe(200); // saldırgan IP'sinden başka hesap
+    // Kişi geçiş anahtarı veya kartla girdiğinde (LOGIN_OK hareketi) eski hatalar sayılmaz
+    await t.db.loginEvent.create({ data: { tenantId: u.tenantId, userId: u.id, kind: 'LOGIN_OK', method: 'PASSKEY' } });
+    expect((await post(a, victim, DEMO_PASSWORD, '192.0.2.201')).status).toBe(200);
+  });
+
+  it('yeniden başlatmada kilit sürer, doğru parola kilitte belirteç veya çerez döndürmez', async () => {
+    const email = `patron@${t.slug}.test`;
+    const u = await t.db.user.findFirstOrThrow({ where: { email } });
+    await t.db.loginEvent.deleteMany({ where: { userId: u.id } });
+    const a1 = await makeApp(); apps.push(a1);
+    for (let i = 0; i < 10; i++) await post(a1, email, 'yanlis', `198.18.0.${i + 1}`);
+    const a2 = await makeApp(); apps.push(a2);
+    const r = await post(a2, email, DEMO_PASSWORD, '198.18.1.1');
+    expect(r.status).toBe(429);
+    expect(r.headers['set-cookie']).toBeUndefined();
   });
 });

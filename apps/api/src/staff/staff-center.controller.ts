@@ -14,7 +14,7 @@ import { NeedDto } from './staff-branch.controller';
 import { hashPassword } from '../auth/password';
 import { syncQuickLoginForEmployee } from '../auth/quick-login.service';
 import { randomBytes } from 'node:crypto';
-import { branchStaffRules, createInvite, PermissionEnum } from '../users/users.controller';
+import { assertCanGrant, assertRoleAllows, branchStaffRules, createInvite, PermissionEnum } from '../users/users.controller';
 import { assertQuota } from '../common/quota';
 
 const RoleDto = z.object({ name: z.string().trim().min(2, 'Görev adı en az 2 karakter').max(60), active: z.boolean().optional(), sortOrder: z.number().int().min(0).max(9999).optional() }).strict();
@@ -223,6 +223,8 @@ export class StaffCenterController {
       } else if (d.role === 'FINANCE_STAFF' && !scopes.length) {
         throw new DomainError('Finans çalışanı için işletme veya şube kapsamı seçin', 'SCOPE_REQUIRED');
       }
+      assertCanGrant(ctx, permissions);
+      assertRoleAllows(d.role, permissions);
       // Kapsam, açan yöneticinin kapsamını aşamaz
       for (const sc of scopes) {
         if (sc.branchId && !(await tx.branch.findUnique({ where: { id: sc.branchId } }))) throw new DomainError('Şube bulunamadı', 'INVALID_REFERENCE');
