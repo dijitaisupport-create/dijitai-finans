@@ -221,13 +221,13 @@ Migration içeren her sürümden önce sunucuda root ile çalıştırılır; can
 - Kamera ile QR okuma HTTPS ister (canlıda var). Kart bağlantısı `https://finans.dijitai.tr/sube/kart#k=…`, cihaz eşleştirme `…/sube/cihaz#e=…`; anahtar adres parçasında (#) olduğundan Nginx günlüğüne yazılmaz. Nginx'te ek kural gerekmez.
 - Geri dönüş: şema ekleyici; ffba06f yeni tabloları kullanmaz. Eski sürüme dönülürse kart ve geçiş anahtarı girişleri çalışmaz, parola ve QR bağlantılı giriş çalışmaya devam eder; kayıtlar korunur.
 
-### 9.10 Ara paket 09.24–09.29 — mobil personel, konumlu mesai, Dijitai Pass, görevler (yayında değil)
+### 9.10 Ara paket 09.24–09.29 — mobil personel, konumlu mesai, Dijitai Pass, görevler (71c4f20 ile yayında)
 - Migration (ekleyici): `20261227010000_ara_0924_0929` (canlı 48→49). Yeni tablolar personal_device, clock_event, work_correction, pass_card, responsibility_template, employee_responsibility, custody_item, expected_delivery(+_line), staff_task_rule, staff_task; branch_setting'e özellik ve konum sütunları, work_record'a source/startKey/endKey/reviewFlag, staff_login_card'a passCardId, business'a passColor. `wr_one_open` yalnız MOBILE kayıtlar için tekil.
 - Yeni ortam değişkeni ve bağımlılık yok. Özellikler tüm şubelerde varsayılan kapalı; yayın sonrası `staffMobileEnabled/geoClockEnabled/tasksEnabled` hepsi false doğrulanmalı.
 - Konum için HTTPS gerekir (canlıda var). Ham koordinat saklanmaz; Nginx erişim günlüğüne gövde yazılmaz (POST gövdesiyle gönderilir).
 - Geri dönüş: şema ekleyici; 41a8b65 yeni tabloları kullanmaz (eski kod yeni şemada 249/249). Mobil kaynaklı açık mesai varsa önce kapatılmalı.
 
-### 9.11 Paket 09.30 — kasa izni, NFC Dijitai Pass, sevkiyat QR ve terminal (yayında değil)
+### 9.11 Paket 09.30 — kasa izni, NFC Dijitai Pass, sevkiyat QR ve terminal (71c4f20 ile yayında)
 - Migration (ekleyici): `20261228010000_paket_0930` (9.10 ile birlikte canlı 48→50). Mevcut BRANCH_STAFF hesaplarına `branch_cash` eklenir. Yeni: `wr_open_guard` tetikleyicisi (çakışan çalışma aralığı reddi), pass_card tür/çip sütunları, business logo/yazı rengi, branch_device NFC okuyucu, nfc_read, expected_delivery sevkiyat no/kaynak/stok sahibi, delivery_receipt(+_line), delivery_event.
 - Ortam: `NFC_SIMULATOR` canlıda tanımlanmaz veya `off` olur (üretimde `on` başlatmayı durdurur). Yeni bağımlılık: `decimal.js` (api).
 - Yayın öncesi: mevcut yanlış çakışan açık çalışma kaydı yoksa sorun yok; tetikleyici yalnız yeni yazımları denetler.
@@ -238,13 +238,13 @@ Migration içeren her sürümden önce sunucuda root ile çalıştırılır; can
 - Yerel prova, yayın sırası, yayın sonrası salt okunur kontroller, pilot açılış listesi ve geri dönüş: `docs/yayin-09.24-09.33/YAYIN-HAZIRLIGI.md`. Prova: `compare-snapshot.sh` GEÇTİ, eski tabloların satır sayıları ve finans karmaları aynı.
 - Geri dönüş `release.sh 41a8b657c442984fc2aff098f90a1a3d682b6ab0`; eski kod 52 migration'lı şemada 249/249.
 
-### 9.13 Paket 10 — lisans/kota, uç taraması, felaket kurtarma (yayında değil)
+### 9.13 Paket 10 — lisans/kota, uç taraması, felaket kurtarma (3770696 ile yayında)
 - Migration `20261231010000_paket_10_plan` (ekleyici, 52→53): `tenant_plan` (RLS; finans_app yalnız SELECT). Satır yoksa sınırsız.
 - Sınır yönetimi yalnız sunucuda: `set -a; . /etc/dijitai-finans/migrate.env; set +a; node /opt/dijitai-finans/current/apps/api/dist/admin/plan-cli.js --slug <kısa-ad> [--isletme N --sube N --kullanici N --personel N --belge-mb N --bitis YYYY-AA-GG]` ("yok" sınırı kaldırır).
 - `restore.sh` yeni `KEEP_OWNERSHIP=1` kipi (felaket kurtarma; sahiplik ve haklar korunur). Haftalık geri yükleme testi varsayılan kipte kalır. Kılavuz: `docs/FELAKET-KURTARMA.md`.
 - Geri dönüş `release.sh 71c4f20fba170becfe1a5ebccb0915b3028da45b`; eski kod tenant_plan'ı kullanmaz.
 
-### 9.14 Paket 10.1 — dayanıklılık, güvenlik ve yayın kabul kontrolleri (yayında değil)
+### 9.14 Paket 10.1 — dayanıklılık, güvenlik ve yayın kabul kontrolleri (2026-12-21 14:14 TSİ yayında, 3770696)
 - Migration `20261231020000_paket_10_1_haklar` (yalnız hak; 53→54): `01-roles.sql`'in eski varsayılanı nedeniyle uygulama rolünde kalan fazladan hakları (81 tablo, çoğu DELETE) kaldırır ve finans_app için varsayılan tablo/dizi hakkını siler. Test ortamıyla aynı asgari küme. Yayından önce ve sonra salt okunur: `sudo -u postgres psql -d finans_prod -f deploy/sql/acl-check.sql` (yayından sonra "HAK DENETİMİ GEÇTİ" beklenir).
 - `backup.sh`: döküm artık sahiplik ve tablo haklarını içerir (`--no-owner --no-privileges` kaldırıldı). Zamanlama ve saklama değişmedi. Haftalık/gecelik geri yükleme testi hakları yine yüklemez.
 - `restore.sh`: `KEEP_OWNERSHIP=1` hak içermeyen yedeği algılayıp durur (çıkış 6); eski yedekler için `DATA_ONLY=1` kipi (`docs/FELAKET-KURTARMA.md` §5–6).
@@ -252,6 +252,14 @@ Migration içeren her sürümden önce sunucuda root ile çalıştırılır; can
 - Kota kontrolü eşzamanlı isteklerde atomik (müşteri + tür anahtarlı danışma kilidi; sınırsız müşteride kilit yok). Başarısız dosya yüklemeleri `document.upload_failed` denetim kaydına yazılır. Yeni uç `GET /api/kurulum/depolama` (merkez yöneticisi; yalnız sayı/bayt).
 - Geri dönüş `release.sh 71c4f20fba170becfe1a5ebccb0915b3028da45b` (yalnız kod; 71c4f20 kodu 54 migration'lı şemada 299/299 test geçti).
 - Not (§3 güncellemesi): aynı sunucuda Holy Cup servisleri de çalışıyor; §3 kapasite tablosundaki "sunucuda başka ürün yok" 2026-12-12 ölçümüdür.
+
+### 9.15 Paket 10.2 — kritik belge kotası, saatlik yedek (2026-12-21 16:51 TSİ yayında, 9b1d961)
+- 54→55 migration (yalnız `document_gap` tablosu, ekleyici). Ön kontrol /root/dijitai-finans-preflight/20261221T131742Z GEÇTİ.
+- Saatlik yedek §7.1 ile açıldı (16:52). Geri dönüş `release.sh 37706969618ed4e726b9cbb88782eb808ef6ee30` (yalnız kod).
+
+### 9.16 Parola sayacı ve izin kuralı (dal `claude/parola-sayaci`)
+- Migration yok, yeni ortam değişkeni zorunlu değil (`PASSWORD_FAIL_LIMIT=10`, `PASSWORD_FAIL_WINDOW_MIN=15` varsayılan).
+- Nginx ve PostgreSQL ayarı değişmez. Geri dönüş: `release.sh 9b1d9614a4f6c6655f0d4d76d6a2538df2d1aaa6` (yalnız kod).
 
 ## 10. Yayın kapısı (her sürüm)
 

@@ -1,6 +1,7 @@
 # Kalıcı parola deneme sayacı — test raporu
 
-Tarih: 2026-12-21. Dal `claude/parola-sayaci` (Paket 10.2 `9b1d961` üstüne). **Canlıda değil**, kendiliğinden yayınlanmaz.
+Tarih: 2026-12-21. Dal `claude/parola-sayaci` (Paket 10.2 `9b1d961` üstüne). Kullanıcı genel yaklaşımı kabul etti (21.12 17:19 TSİ);
+kritik risk yoksa mevcut yayın süreciyle yayınlanır.
 Yeni migration yok, Redis veya yeni sunucu hizmeti yok, Nginx giriş sınırı değişmedi.
 
 ## Ne değişti
@@ -49,6 +50,37 @@ Gerekirse ileride: kilit sırasında merkez yöneticisine bildirim, ya da yalnı
 
 Regresyon: kart, PIN, NFC, QR, geçiş anahtarı, mobil ve güvenlik testleri (6 dosya, 68 test) geçti; tam API takımı ve
 tip/lint denetimi teslim notunda.
+
+## Ek doğrulama (21.12.2026, yayın öncesi)
+
+| Senaryo | Sonuç |
+|---|---|
+| Varsayılan sınır: 10 farklı IP'den 10 hata → hiç denemesi olmayan 11. IP'den doğru parola | 429, kayıtlı hata 10 — **geçti** |
+| Aynı IP + hesap hızlı koruması (5 dk'da 5) → aynı IP 429, başka IP'den doğru parola | 200 — **geçti** |
+| Kötüye kullanım: 10 IP'den kurban hesabı kilitlenir; saldırgan IP'sinden başka hesap girer; kurban geçiş anahtarıyla girince (LOGIN_OK) parola tekrar açılır | **geçti** |
+| Kilitliyken yeniden başlatma ve doğru parola: belirteç/çerez yok | **geçti** |
+
+### Hesap varlığının anlaşılması riski
+- İlk yanıtlar, hızlı koruma ve kilit yanıtı bilinen ve bilinmeyen hesapta aynı durum kodu, kod ve alanlarla döner; süre
+  sahte parola karşılaştırmasıyla eşitlenir.
+- Tek fark: bilinmeyen e-postanın sayacı bellektedir. Saldırgan 10 deneme yapıp **API yeniden başlatıldıktan hemen sonra**
+  tekrar denerse bilinmeyen hesapta 401, kilitli bilinen hesapta 429 görür. Bu, yeniden başlatma anını bilmeyi ve hesabı
+  kilitlemeyi gerektirir; düşük risk olarak kabul edildi. Kapatmak için tenant'sız ayrı bir sayaç tablosu (migration) gerekir.
+
+### Kötüye kullanım değerlendirmesi
+- E-postayı bilen biri parola girişini 15 dakikalık pencerelerle kilitleyebilir. Kart+PIN, NFC, QR ve geçiş anahtarı açık
+  kalır; bu yollardan başarılı giriş sayacı sıfırlar. Kilit denemeleri Giriş hareketlerinde "geçici kilit" olarak görünür.
+- Kritik risk bulunmadı.
+
+## Kritik izinler (aynı dal)
+- Yeni hesaplarda kasa vardiyası açma ve kasa teslim alma (`branch_cash`), şube yönetimi (`branch_manager`), masraf onaylama
+  ve finansal işlem kesinleştirme (`approve`) kapalı başlar (zaten varsayılan boştu; şimdi testle sabitlendi).
+- Bu izinleri ve kullanıcı yönetimini sunucu yalnız merkez yöneticisinin vermesine izin verir; finans çalışanına kullanıcı
+  yönetimi izni verilemez. Var olan hesapların izinleri değişmez (migration yok).
+- Testler `test/varsayilan-izinler.test.ts` 5/5 geçti.
+
+## Toplam
+Tam API takımı 350 geçti (3 performans testi ayrı koşuda geçti), tip ve lint denetimi geçti. Uçtan uca 160/160 geçti (b878419, tek koşu).
 
 ## Nginx sınırı
 

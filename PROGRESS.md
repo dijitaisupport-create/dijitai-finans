@@ -262,7 +262,7 @@ Geliştirme veritabanı: `pnpm --filter @dijitai-finans/api db:reset-dev` (yaln�
 - Test: core 75/75, API 81/81 (24 dosya), API lint, web tsc/eslint/build, e2e 90/90 (masaüstü+mobil), görsel kontrol.
 
 ## 2026-12-16 — Paket 03: finansal kontrol ve akıllı otomasyon (f843ff5 üzerine)
-Yayın adayı f843ff5 korunuyor; yeni commit'ler aynı dalda (`claude/project-thread-ju701c`) üstüne eklendi. Canlı sürüm 0e8750f. Canlıya yayın yapılmadı.
+Yayın adayı f843ff5 korunuyor; yeni commit'ler aynı dalda (`claude/project-thread-ju701c`) üstüne eklendi. O tarihte canlı sürüm 0e8750f idi (tarihsel kayıt).
 
 ### 1 — Finansal doğruluk (5f7da24)
 - Migration `20261217050000_journal_party_document`: `journal.counterpartyId` (bileşik FK) ve aynı işletme + cari + belge no için tekil indeks (ters kayıtlı olanlar hariç). Aynı fatura ikinci kez gider olamaz (409 `DUPLICATE_DOCUMENT`).
@@ -503,7 +503,7 @@ Yayın adayı f843ff5 korunuyor; yeni commit'ler aynı dalda (`claude/project-th
 - Testler: core 255; API 323 (+3 atlandı) × 4 koşu (varsayılan, cumartesi New York, pazar 23:57, pazartesi 00:40 UTC); e2e 160 (1 test verisi çakışması düzeltildi, 2/2 yeniden geçti); tsc, lint, derleme geçti; eski kod 71c4f20 54 migration'lı şemada 299 geçti.
 - Belgeler: `docs/PAKET-10.1-TESLIM-RAPORU.md`, `FELAKET-KURTARMA.md` (yeniden yazıldı), `RPO-RTO-ONERISI.md`, `YEDEK-ANAHTARI-KILAVUZU.md`, `LISANS-MODELI-ANALIZI.md`.
 
-## Paket 10.2 — kritik belge kotası, lisans sayaçları, saatlik yedek (21.12.2026, yayında değil)
+## Paket 10.2 — kritik belge kotası, lisans sayaçları, saatlik yedek (21.12.2026; YAYINDA 16:51 TSİ, 9b1d961, 55 migration; saatlik yedek açık)
 - Dal `claude/paket-10-2-lisans-yedekleme` (3770696 üstüne). +1 ekleyici migration `20261231030000_paket_10_2_belge_eksigi` (canlı 54→55, `document_gap`).
 - A: kritik belge (gider belgesi, Z raporu, POS gün sonu, ödeme dekontu) sunucuda kayda göre sınıflanır; %10 ek alan; %80/%100/ek alan dolu bildirimleri; ek alan da doluysa kayıt korunur, eksik belge açılır, aynı kayda yüklenince kapanır.
 - B: ayrı lisans sayaçları yalnız bilgi (merkez, patron, etkin personel kişi bir kez, etkin şube, şirket — firmasız kasa hariç, belge alanı).

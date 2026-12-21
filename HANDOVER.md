@@ -1,6 +1,11 @@
 # Devir notu (HANDOVER)
 
-## Paket 10.2 (21.12.2026, geliştiriliyor, yayında değil)
+## Güncel canlı durum (21.12.2026)
+- Canlı: Paket 10.2, 9b1d9614a4f6c6655f0d4d76d6a2538df2d1aaa6, 55 migration (2026-12-21 16:51 TSİ). Saatlik yedek açık.
+- Sonraki yayın adayı: dal `claude/parola-sayaci` (kalıcı parola sayacı + kritik izinleri yalnız merkez yöneticisi verir; migration yok).
+- Pilot plan: docs/pilot/PILOT-KURULUM-LISTESI.md ve docs/pilot/PILOT-ASAMALARI.md. Paket 11 kullanıcının kapsam talimatını bekler.
+
+## Paket 10.2 (21.12.2026, YAYINDA 16:51 TSİ, 9b1d961)
 - Dal `claude/paket-10-2-lisans-yedekleme` (3770696 üstüne). Kapsam: kritik belge kotası, ayrı lisans sayaçları, saatlik yedek, hız sınırı incelemesi, anahtar kılavuzu. Kendiliğinden yayın yok, Paket 11 yok.
 
 ## Paket 10.1 — YAYINDA (37706969618ed4e726b9cbb88782eb808ef6ee30, 2026-12-21 14:14 TSİ, 54 migration; Paket 10 dahil)
