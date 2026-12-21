@@ -1,8 +1,10 @@
 # Devir notu (HANDOVER)
 
 ## Güncel canlı durum (21.12.2026)
-- Canlı: Paket 10.2, 9b1d9614a4f6c6655f0d4d76d6a2538df2d1aaa6, 55 migration (2026-12-21 16:51 TSİ). Saatlik yedek açık.
-- Sonraki yayın adayı: dal `claude/parola-sayaci` (kalıcı parola sayacı + kritik izinleri yalnız merkez yöneticisi verir; migration yok).
+- Canlı: 44250b1c591866ff9055bf71abe61dc724eb2238 (dal `claude/parola-sayaci`: Paket 10.2 + kalıcı parola sayacı + kritik
+  izinleri yalnız merkez yöneticisi verir), 55 migration, 2026-12-21 17:44 TSİ. Ön kontrol 20261221T144001Z, yedek
+  finans_finans_prod_20261221T144002Z (R2 doğrulandı). Saatlik yedek açık. Geri dönüş release.sh 9b1d961 (yalnız kod).
+- Canlıda şube personeli hesabı 0; branch_cash 0, branch_manager 0, approve 1 hesap.
 - Pilot plan: docs/pilot/PILOT-KURULUM-LISTESI.md ve docs/pilot/PILOT-ASAMALARI.md. Paket 11 kullanıcının kapsam talimatını bekler.
 
 ## Paket 10.2 (21.12.2026, YAYINDA 16:51 TSİ, 9b1d961)

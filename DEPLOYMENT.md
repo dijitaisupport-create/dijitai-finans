@@ -257,7 +257,7 @@ Migration içeren her sürümden önce sunucuda root ile çalıştırılır; can
 - 54→55 migration (yalnız `document_gap` tablosu, ekleyici). Ön kontrol /root/dijitai-finans-preflight/20261221T131742Z GEÇTİ.
 - Saatlik yedek §7.1 ile açıldı (16:52). Geri dönüş `release.sh 37706969618ed4e726b9cbb88782eb808ef6ee30` (yalnız kod).
 
-### 9.16 Parola sayacı ve izin kuralı (dal `claude/parola-sayaci`)
+### 9.16 Parola sayacı ve izin kuralı (2026-12-21 17:44 TSİ yayında, 44250b1)
 - Migration yok, yeni ortam değişkeni zorunlu değil (`PASSWORD_FAIL_LIMIT=10`, `PASSWORD_FAIL_WINDOW_MIN=15` varsayılan).
 - Nginx ve PostgreSQL ayarı değişmez. Geri dönüş: `release.sh 9b1d9614a4f6c6655f0d4d76d6a2538df2d1aaa6` (yalnız kod).
 
