@@ -50,12 +50,16 @@ async function request<T>(path: string, init?: RequestInit & { json?: unknown })
     body = JSON.stringify(init.json);
   }
   const res = await fetch(`/api${path}`, { ...init, body, headers: { ...headers, ...(init?.headers as Record<string, string>) }, credentials: 'same-origin', cache: 'no-store' });
-  if (res.status === 401 && typeof window !== 'undefined' && !path.startsWith('/auth/') && !path.startsWith('/terminal/')) {
+  // /auth/ben oturum kontrolüdür: düşmüş oturumda (ör. uzun süre açılmayan ana ekran uygulaması) giriş ekranına gider.
+  // Diğer /auth/ uçları (giriş, parola, geçiş anahtarı) hatayı kendi formunda gösterir.
+  const sessionCheck = path === '/auth/ben';
+  if (res.status === 401 && typeof window !== 'undefined' && (sessionCheck || !path.startsWith('/auth/')) && !path.startsWith('/terminal/')) {
     const data = await res.json().catch(() => ({}));
     const reason = data.code ? `?neden=${encodeURIComponent(data.code)}` : '';
     // Oturum düşünce tüm istemci durumu bilerek sıfırlanır (eski kapsamdaki veri bellekte kalmasın)
     // Şube personeli şube giriş ekranına döner (cihazdaki şube bağlantısıyla)
-    window.location.href = path.startsWith('/sube/') ? `/sube/giris` : `/giris${reason}`;
+    const sube = path.startsWith('/sube/') || window.location.pathname.startsWith('/sube');
+    window.location.href = sube ? `/sube/giris` : `/giris${sessionCheck ? '' : reason}`;
     throw new ApiError(401, data.code ?? 'UNAUTHORIZED', data.message ?? 'Oturum gerekli');
   }
   if (res.status === 423 && typeof window !== 'undefined') window.dispatchEvent(new Event(LOCKED_EVENT));
