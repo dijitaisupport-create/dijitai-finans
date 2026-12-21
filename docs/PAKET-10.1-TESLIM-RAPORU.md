@@ -200,3 +200,20 @@ Belgeler: `docs/FELAKET-KURTARMA.md`, `docs/GUVENLIK-ACIK-UCLAR.md`, `docs/RPO-R
 3. Lisansta merkez kullanıcısı sayacı (`maxCenterUsers`); bugünkü sayaç tüm rolleri sayıyor, 10 merkez kullanıcısı limiti bu yüzden henüz uygulanamaz.
 4. RPO planı (saatlik döküm, sonra WAL).
 5. Sahip anahtarının ikinci kopyası.
+
+## 15. Yayın onayı sonrası ek kontroller (2026-12-21)
+
+- **Uçtan uca, tek sefer:** 18d2399 üzerinde 160 testin tamamı tek komutla çalıştırıldı: **160/160 geçti** (6,3 dk, masaüstü + mobil).
+- **Performans testleri** (`PERF_0933=1`, yerel geliştirme kabı, sentetik veri; gerçek sunucu ölçümü değildir):
+
+| Ölçek | Uç | Medyan ms | En kötü ms | Sorgu | Yanıt KB |
+|---|---|---:|---:|---:|---:|
+| 10 şube / 70 personel | Merkez şube takibi | 303 | 362 | 304 | 5 |
+| 10 şube / 70 personel | Şube ekip merkezi (bir şube) | 46 | 48 | 43 | 13 |
+| 30 şube / 300 personel | Merkez şube takibi | 719 | 741 | 884 | 14 |
+| 30 şube / 300 personel | Şube ekip merkezi (bir şube) | 38 | 41 | 43 | 20 |
+| 100 şube / 1.000 personel | Merkez şube takibi | 2.148 | 2.156 | 2.901 | 47 |
+| 100 şube / 1.000 personel | Şube ekip merkezi (bir şube) | 37 | 40 | 43 | 22 |
+
+  Sorgu sayıları Paket 09.33 ölçümüyle aynı (304 / 884 / 2.901). Süreler 09.33 raporundakinin yaklaşık iki katı; aynı ölçüm gece yarısı düzeltmesinden önceki kodla bu kapta da çalıştırıldı ve aynı süreler çıktı (100 şubede 2.099 ms). Fark kodun değil, bu ölçüm makinesinin. Şube ekranı her ölçekte 50 ms altında. 30 şubeyi aşan müşteride merkez şube takibi için toplu sorgu önerisi geçerli.
+- **Hak denetimi referansı:** `deploy/sql/acl-expected-52.txt`: 52 migration'lı canlı kurulum benzeri veritabanında `acl-check.sql` çıktısı (81 fark: 80 tabloda fazla hak + henüz olmayan `tenant_plan`). Canlıdaki yayın öncesi çıktı bununla karşılaştırılır; fazladan veya farklı satır açıklanamayan fark sayılır ve yayını durdurur.

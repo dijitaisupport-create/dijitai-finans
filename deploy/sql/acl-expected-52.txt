@@ -1,0 +1,89 @@
+# Paket 10.1 — 52 migration'lı canlı kurulum benzeri veritabanında acl-check.sql beklenen çıktısı (yayından ÖNCE).
+# Canlı çıktısı bununla aynı olmalı; burada olmayan satır veya farklı 'mevcut' değeri açıklanamayan farktır → yayını durdur.
+# Üretim: yerel prova, 71c4f20 migration'ları + 01-roles.sql eski varsayılan hakları, 2026-12-19.
+          tablo          |       beklenen       |           mevcut            
+-------------------------+----------------------+-----------------------------
+ ai_analysis_run         | SELECT,INSERT,UPDATE | SELECT,INSERT,UPDATE,DELETE
+ ai_error                | SELECT,INSERT,UPDATE | SELECT,INSERT,UPDATE,DELETE
+ ai_finding              | SELECT,INSERT,UPDATE | SELECT,INSERT,UPDATE,DELETE
+ ai_finding_event        | SELECT,INSERT,UPDATE | SELECT,INSERT,UPDATE,DELETE
+ ai_question             | SELECT,INSERT,UPDATE | SELECT,INSERT,UPDATE,DELETE
+ ai_setting              | SELECT,INSERT,UPDATE | SELECT,INSERT,UPDATE,DELETE
+ ai_usage                | SELECT,INSERT,UPDATE | SELECT,INSERT,UPDATE,DELETE
+ allocation_rule         | SELECT,INSERT,UPDATE | SELECT,INSERT,UPDATE,DELETE
+ branch_access_link      | SELECT,INSERT,UPDATE | SELECT,INSERT,UPDATE,DELETE
+ branch_device           | SELECT,INSERT,UPDATE | SELECT,INSERT,UPDATE,DELETE
+ branch_expense          | SELECT,INSERT,UPDATE | SELECT,INSERT,UPDATE,DELETE
+ branch_expense_line     | SELECT,INSERT,DELETE | SELECT,INSERT,UPDATE,DELETE
+ branch_setting          | SELECT,INSERT,UPDATE | SELECT,INSERT,UPDATE,DELETE
+ cash_handover           | SELECT,INSERT,UPDATE | SELECT,INSERT,UPDATE,DELETE
+ cash_remittance         | SELECT,INSERT,UPDATE | SELECT,INSERT,UPDATE,DELETE
+ clock_event             | SELECT,INSERT        | SELECT,INSERT,UPDATE,DELETE
+ control_setting         | SELECT,INSERT,UPDATE | SELECT,INSERT,UPDATE,DELETE
+ cost_behavior           | SELECT,INSERT,UPDATE | SELECT,INSERT,UPDATE,DELETE
+ day_end_report          | SELECT,INSERT,UPDATE | SELECT,INSERT,UPDATE,DELETE
+ day_end_revision        | SELECT,INSERT,UPDATE | SELECT,INSERT,UPDATE,DELETE
+ delivery_event          | SELECT,INSERT        | SELECT,INSERT,UPDATE,DELETE
+ delivery_receipt        | SELECT,INSERT        | SELECT,INSERT,UPDATE,DELETE
+ delivery_receipt_line   | SELECT,INSERT        | SELECT,INSERT,UPDATE,DELETE
+ department              | SELECT,INSERT,UPDATE | SELECT,INSERT,UPDATE,DELETE
+ document                | SELECT,INSERT,UPDATE | SELECT,INSERT,UPDATE,DELETE
+ document_content        | SELECT,INSERT        | SELECT,INSERT,UPDATE,DELETE
+ employee_assignment     | SELECT,INSERT,UPDATE | SELECT,INSERT,UPDATE,DELETE
+ employee_pay_history    | SELECT,INSERT        | SELECT,INSERT,UPDATE,DELETE
+ employee_responsibility | SELECT,INSERT,UPDATE | SELECT,INSERT,UPDATE,DELETE
+ expected_delivery       | SELECT,INSERT,UPDATE | SELECT,INSERT,UPDATE,DELETE
+ expected_delivery_line  | SELECT,INSERT,UPDATE | SELECT,INSERT,UPDATE,DELETE
+ expense_draft           | SELECT,INSERT,UPDATE | SELECT,INSERT,UPDATE,DELETE
+ expense_reimbursement   | SELECT,INSERT,UPDATE | SELECT,INSERT,UPDATE,DELETE
+ goods_receipt           | SELECT,INSERT,UPDATE | SELECT,INSERT,UPDATE,DELETE
+ goods_receipt_invoice   | SELECT,INSERT,DELETE | SELECT,INSERT,UPDATE,DELETE
+ goods_receipt_line      | SELECT,INSERT        | SELECT,INSERT,UPDATE,DELETE
+ integration_connection  | SELECT,INSERT,UPDATE | SELECT,INSERT,UPDATE,DELETE
+ integration_setting     | SELECT,INSERT,UPDATE | SELECT,INSERT,UPDATE,DELETE
+ interco_dismissal       | SELECT,INSERT        | SELECT,INSERT,UPDATE,DELETE
+ job_role                | SELECT,INSERT,UPDATE | SELECT,INSERT,UPDATE,DELETE
+ leave_attachment        | SELECT,INSERT        | SELECT,INSERT,UPDATE,DELETE
+ leave_request           | SELECT,INSERT,UPDATE | SELECT,INSERT,UPDATE,DELETE
+ loan                    | SELECT,INSERT,UPDATE | SELECT,INSERT,UPDATE,DELETE
+ loan_installment        | SELECT,INSERT        | SELECT,INSERT,UPDATE,DELETE
+ login_event             | SELECT,INSERT        | SELECT,INSERT,UPDATE,DELETE
+ login_session           | SELECT,INSERT,UPDATE | SELECT,INSERT,UPDATE,DELETE
+ nfc_read                | SELECT,INSERT        | SELECT,INSERT,UPDATE,DELETE
+ notification            | SELECT,INSERT,UPDATE | SELECT,INSERT,UPDATE,DELETE
+ notification_delivery   | SELECT,INSERT,UPDATE | SELECT,INSERT,UPDATE,DELETE
+ notification_preference | SELECT,INSERT,UPDATE | SELECT,INSERT,UPDATE,DELETE
+ notification_run        | SELECT,INSERT,UPDATE | SELECT,INSERT,UPDATE,DELETE
+ ocr_control             | SELECT,UPDATE        | SELECT,INSERT,UPDATE,DELETE
+ ocr_job                 | SELECT,INSERT,UPDATE | SELECT,INSERT,UPDATE,DELETE
+ ocr_test_run            | SELECT,INSERT,DELETE | SELECT,INSERT,UPDATE,DELETE
+ partner                 | SELECT,INSERT,UPDATE | SELECT,INSERT,UPDATE,DELETE
+ pass_card               | SELECT,INSERT,UPDATE | SELECT,INSERT,UPDATE,DELETE
+ passkey_credential      | SELECT,INSERT,UPDATE | SELECT,INSERT,UPDATE,DELETE
+ payroll_cash_review     | SELECT,INSERT,UPDATE | SELECT,INSERT,UPDATE,DELETE
+ personal_device         | SELECT,INSERT,UPDATE | SELECT,INSERT,UPDATE,DELETE
+ physical_count          | SELECT,INSERT        | SELECT,INSERT,UPDATE,DELETE
+ plan_scenario           | SELECT,INSERT,UPDATE | SELECT,INSERT,UPDATE,DELETE
+ pos_terminal            | SELECT,INSERT,UPDATE | SELECT,INSERT,UPDATE,DELETE
+ push_subscription       | SELECT,INSERT,DELETE | SELECT,INSERT,UPDATE,DELETE
+ quick_login_request     | SELECT,INSERT,UPDATE | SELECT,INSERT,UPDATE,DELETE
+ responsibility_template | SELECT,INSERT,UPDATE | SELECT,INSERT,UPDATE,DELETE
+ schedule_week           | SELECT,INSERT,UPDATE | SELECT,INSERT,UPDATE,DELETE
+ shift                   | SELECT,INSERT,UPDATE | SELECT,INSERT,UPDATE,DELETE
+ shift_template          | SELECT,INSERT,UPDATE | SELECT,INSERT,UPDATE,DELETE
+ staff_alert_ack         | SELECT,INSERT        | SELECT,INSERT,UPDATE,DELETE
+ staff_login_card        | SELECT,INSERT,UPDATE | SELECT,INSERT,UPDATE,DELETE
+ staff_task              | SELECT,INSERT,UPDATE | SELECT,INSERT,UPDATE,DELETE
+ staff_task_rule         | SELECT,INSERT,UPDATE | SELECT,INSERT,UPDATE,DELETE
+ staffing_need           | SELECT,INSERT,UPDATE | SELECT,INSERT,UPDATE,DELETE
+ staffing_report         | SELECT,INSERT,UPDATE | SELECT,INSERT,UPDATE,DELETE
+ tenant_plan             | SELECT               | 
+ uat_run                 | SELECT,INSERT,UPDATE | SELECT,INSERT,UPDATE,DELETE
+ uat_step_result         | SELECT,INSERT,UPDATE | SELECT,INSERT,UPDATE,DELETE
+ user_invite             | SELECT,INSERT,UPDATE | SELECT,INSERT,UPDATE,DELETE
+ work_break              | SELECT,INSERT,UPDATE | SELECT,INSERT,UPDATE,DELETE
+ work_correction         | SELECT,INSERT,UPDATE | SELECT,INSERT,UPDATE,DELETE
+ work_record             | SELECT,INSERT,UPDATE | SELECT,INSERT,UPDATE,DELETE
+ HAK DENETİMİ: 81 FARK   |                      | 
+(82 rows)
+
