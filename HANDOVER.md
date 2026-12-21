@@ -1,6 +1,11 @@
 # Devir notu (HANDOVER)
 
-## Güncel canlı durum (21.12.2026)
+## Güncel canlı durum (22.12.2026)
+- Canlı: 0c74317a1b22b669de07fa2e72b3b2d17be288c4 (44250b1 + oturum düşünce giriş ekranına dönüş), 55 migration,
+  2026-12-22 00:02 TSİ. Yedek finans_finans_prod_20261221T205806Z (R2 doğrulandı). Geri dönüş release.sh 44250b1 (yalnız kod).
+- 21.12 gece ayarları: OCR_ENABLED=on (okuma yöntemi "Sunucuda oku"), NOTIFY_TRANSPORT=live, SMTP bildirim@dijitai.tr
+  (dijitai.tr:465), dışarı gönderim açık, VAPID üretildi. finans@dijitai.tr, Plesk'te info@dijitai.tr takma adı.
+- Önceki:
 - Canlı: 44250b1c591866ff9055bf71abe61dc724eb2238 (dal `claude/parola-sayaci`: Paket 10.2 + kalıcı parola sayacı + kritik
   izinleri yalnız merkez yöneticisi verir), 55 migration, 2026-12-21 17:44 TSİ. Ön kontrol 20261221T144001Z, yedek
   finans_finans_prod_20261221T144002Z (R2 doğrulandı). Saatlik yedek açık. Geri dönüş release.sh 9b1d961 (yalnız kod).
