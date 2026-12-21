@@ -163,3 +163,14 @@ Ekranlar: Kontrol › Şube operasyonu (Masraf onayları, Şube belgeleri, Şube
 - Yayından sonra ek: şubelerin görev × saat personel ihtiyacı (şube yöneticisi, Haftalık vardiya › Personel ihtiyacı), mevcut carilere Kurum türü (kamu, banka, diğer), OCR Test Merkezi için `docs/paket-09/OCR-TEST-MERKEZI-CANLI-KONTROL.md`.
 - Açık: gerçek belgeyle OCR doğruluğu (Test Merkezi açıldıktan sonra en az 20 "Gerçek" belge), şube yöneticisi + personel + merkez ile gerçek kullanıcı testi, pilot şubelerin personel ihtiyacı tanımı, yasal fazla mesai kuralları (doğrulanmadı, hesaplanmıyor), davet bağlantısı e-postayla gönderilmez (yönetici iletir).
 - 09.23 kişisel QR kart ve hızlı giriş (PROGRESS "Paket 09.23" ve 2026-12-18 düzenlemesi; kullanıcı dosyası docs/paket-09/09.23-QR-GIRIS-ISTEK.md): +1 ekleyici migration `20261226010000_quick_login` (Paket 09 toplam 7; canlı 47 → 48). YAYINDA DEĞİL. Hızlı giriş her şubede varsayılan kapalı. Yayından sonra pilot: Personel › Hızlı giriş › Şube ayarları'ndan bir şubeyi aç, Yetkili cihazlar'dan bir tableti eşleştir (https gerekir; cihaz kendi anahtarını üretir), 2 personel + 1 yöneticiye kart bas. Bellekteki hız sınırı ve sınamalar tek API süreci varsayar.
+
+## Canlı kayıt — Paket 10.2 (21.12.2026)
+
+- 16:51 TSİ yayında: 9b1d9614a4f6c6655f0d4d76d6a2538df2d1aaa6 (önceki 3770696), 55 migration. Ön kontrol
+  /root/dijitai-finans-preflight/20261221T131742Z GEÇTİ; yedek finans_finans_prod_20261221T131743Z, R2 doğrulandı.
+  Hak denetimi önce/sonra GEÇTİ, compare-snapshot GEÇTİ, tenant_plan 0, OCR off, branch_setting 0, document_gap 0.
+- Saatlik yedek açık (16:52, ilk elle çalışma 4 sn, R2 saatlik/ doğrulandı); zamanlayıcı her saat :15, günlük 03:30 sürüyor.
+  Kapatma: `systemctl disable --now dijitai-finans-backup-hourly.timer` (DEPLOYMENT.md §7.1).
+- Geri dönüş: release.sh 37706969618ed4e726b9cbb88782eb808ef6ee30 (yalnız kod).
+- Ayrı dal claude/parola-sayaci (236f54b): kalıcı parola sayacı, YAYINDA DEĞİL; rapor docs/guvenlik/PAROLA-SAYACI-TEST-RAPORU.md.
+- Pilot kurulum listesi docs/pilot/PILOT-KURULUM-LISTESI.md; pilot şube kullanıcı kararı. Paket 11 için kullanıcının planı beklenir.
