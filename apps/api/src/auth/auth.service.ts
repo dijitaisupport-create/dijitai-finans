@@ -101,6 +101,10 @@ export const linkHash = (token: string) => createHash('sha256').update(token).di
 
 export const COOKIE_NAME = 'dfk_oturum';
 
+/** Çok fazla hatalı parola: bilinen ve bilinmeyen hesaplarda aynı metin ve kod */
+const rateLimited = (minutes: number) =>
+  new HttpException({ message: `Çok fazla başarısız deneme. ${minutes} dakika sonra tekrar deneyin.`, code: 'RATE_LIMIT', retryAfterMin: minutes }, HttpStatus.TOO_MANY_REQUESTS);
+
 /** Oturum kaydının son görülme zamanı en çok bu aralıkla güncellenir */
 const SEEN_EVERY_MS = 30_000;
 
@@ -113,18 +117,62 @@ export class AuthService {
     @Inject(CONFIG) private readonly config: AppConfig,
   ) {}
 
+  /**
+   * Hızlı ilk katman (bellek): aynı e-posta + IP için 5 hata / 5 dakika. API yeniden başlarsa sıfırlanır; asıl sınır
+   * aşağıdaki kalıcı hesap sayacıdır. Bilinmeyen e-postalar için de aynı yanıtı üretir (hesap varlığı açığa çıkmaz).
+   */
   private throttle(key: string) {
     const a = this.attempts.get(key);
-    if (a && a.count >= 5 && a.until > Date.now()) {
-      throw new HttpException({ message: 'Çok fazla başarısız deneme. 5 dakika sonra tekrar deneyin.', code: 'RATE_LIMIT' }, HttpStatus.TOO_MANY_REQUESTS);
-    }
+    if (a && a.count >= 5 && a.until > Date.now()) throw rateLimited(5);
   }
 
-  private fail(key: string): never {
+  private bump(key: string) {
     const a = this.attempts.get(key);
     const count = a && a.until > Date.now() ? a.count + 1 : 1;
     this.attempts.set(key, { count, until: Date.now() + 5 * 60_000 });
+    if (this.attempts.size > 10_000) this.attempts.clear(); // bellek koruması (asıl sınır kalıcı sayaçtadır)
+  }
+
+  private fail(key: string): never {
+    this.bump(key);
     throw new UnauthorizedException({ message: 'E-posta veya parola hatalı', code: 'INVALID_CREDENTIALS' });
+  }
+
+  /**
+   * Kalıcı parola deneme sayacı (login_event üzerinden, hesap bazında). Pencere: son PASSWORD_FAIL_WINDOW_MIN dakika,
+   * ama hesabın son başarılı girişinden (her yöntem) sonrası. Hesap başına danışma kilidiyle sayım, parola doğrulama ve
+   * hata kaydı tek işlemde sıralanır; eşzamanlı denemeler sınırı aşamaz. Kilit pencere dolunca kendiliğinden kalkar.
+   */
+  private async passwordAttempt(u: { id: string; tenantId: string; passwordHash: string | null }, password: string): Promise<'ok' | 'wrong' | { locked: number }> {
+    const limit = this.config.PASSWORD_FAIL_LIMIT;
+    const windowMs = this.config.PASSWORD_FAIL_WINDOW_MIN * 60_000;
+    return this.db.tx({ tenantId: u.tenantId, userId: u.id }, async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('pwfail:' || ${u.id}), 0)`;
+      const since = new Date(Date.now() - windowMs);
+      const lastOk = await tx.loginEvent.findFirst({ where: { userId: u.id, kind: 'LOGIN_OK', at: { gt: since } }, orderBy: { at: 'desc' }, select: { at: true } });
+      const from = lastOk && lastOk.at > since ? lastOk.at : since;
+      const fails = await tx.loginEvent.findMany({ where: { userId: u.id, kind: 'LOGIN_FAIL', reason: 'PASSWORD_WRONG', at: { gt: from } }, orderBy: { at: 'asc' }, select: { at: true } });
+      if (fails.length >= limit) {
+        // En eski hata pencereden çıkınca bir deneme hakkı açılır
+        const unlock = fails[fails.length - limit].at.getTime() + windowMs;
+        await tx.loginEvent.create({ data: loginEventData({ tenantId: u.tenantId, kind: 'LOGIN_FAIL', userId: u.id, method: 'PASSWORD', reason: 'PASSWORD_LOCKED' }) });
+        return { locked: Math.max(1, Math.ceil((unlock - Date.now()) / 60_000)) };
+      }
+      const ok = await verifyPassword(password, u.passwordHash ?? DUMMY_HASH);
+      if (ok && u.passwordHash) return 'ok';
+      await tx.loginEvent.create({ data: loginEventData({ tenantId: u.tenantId, kind: 'LOGIN_FAIL', userId: u.id, method: 'PASSWORD', reason: 'PASSWORD_WRONG' }) });
+      return 'wrong';
+    });
+  }
+
+  /** Bilinmeyen e-postalar için bellek sayacı (yalnız yanıtın bilinen hesaplarla aynı görünmesi için) */
+  private unknownAttempt(email: string): number | null {
+    const key = `?|${email}`;
+    const a = this.attempts.get(key);
+    const windowMs = this.config.PASSWORD_FAIL_WINDOW_MIN * 60_000;
+    if (a && a.until > Date.now() && a.count >= this.config.PASSWORD_FAIL_LIMIT) return Math.max(1, Math.ceil((a.until - Date.now()) / 60_000));
+    this.attempts.set(key, { count: a && a.until > Date.now() ? a.count + 1 : 1, until: a && a.until > Date.now() ? a.until : Date.now() + windowMs });
+    return null;
   }
 
   /** QR bağlantısını doğrular (müşteri bağlamı olmadan, yalnız şube adı ve geçerlilik) */
@@ -201,9 +249,18 @@ export class AuthService {
     const key = `${email.toLowerCase()}|${ip}`;
     this.throttle(key);
     const u = await this.db.findUserForLogin(email);
-    const ok = await verifyPassword(password, u?.passwordHash ?? DUMMY_HASH);
-    if (u && !ok) await this.recordEvent({ tenantId: u.tenantId, kind: 'LOGIN_FAIL', userId: u.id, method: 'PASSWORD', reason: 'PASSWORD_WRONG' });
-    if (!u || !ok) this.fail(key);
+    if (!u) {
+      const locked = this.unknownAttempt(email.toLowerCase());
+      if (locked) throw rateLimited(locked);
+      await verifyPassword(password, DUMMY_HASH); // bilinen hesapla aynı süre
+      this.fail(key);
+    }
+    const r = await this.passwordAttempt(u, password);
+    if (r !== 'ok') {
+      if (r === 'wrong') this.fail(key);
+      this.bump(key);
+      throw rateLimited(r.locked);
+    }
     if (u.status !== 'ACTIVE') {
       await this.recordEvent({ tenantId: u.tenantId, kind: 'LOGIN_FAIL', userId: u.id, method: 'PASSWORD', reason: 'ACCOUNT_DISABLED' });
       throw new UnauthorizedException({ message: 'Hesap kapalı. Merkez yöneticisine başvurun.', code: 'ACCOUNT_DISABLED' });

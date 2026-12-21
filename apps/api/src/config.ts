@@ -9,6 +9,9 @@ const schema = z.object({
   DB_POOL_MAX: z.coerce.number().int().min(1).max(50).default(10),
   JWT_SECRET: z.string().min(32, 'JWT_SECRET en az 32 karakter olmalı'),
   SESSION_HOURS: z.coerce.number().min(1).max(72).default(10),
+  /** Kalıcı parola deneme sınırı (hesap bazında, login_event): pencere içinde bu kadar hatadan sonra geçici kilit */
+  PASSWORD_FAIL_LIMIT: z.coerce.number().int().min(3).max(50).default(10),
+  PASSWORD_FAIL_WINDOW_MIN: z.coerce.number().int().min(1).max(240).default(15),
   COOKIE_SECURE: z.enum(['true', 'false']).default('false'),
   /** Yalnız geliştirme/test: sentetik müşteri ve test girişi. Üretimde reddedilir. */
   ALLOW_TEST_LOGIN: z.enum(['true', 'false']).default('false'),

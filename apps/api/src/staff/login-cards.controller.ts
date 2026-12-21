@@ -44,6 +44,7 @@ const PAIR_MINUTES = 15;
 
 export const REASON_LABEL: Record<string, string> = {
   PASSWORD_WRONG: 'Parola hatalı',
+  PASSWORD_LOCKED: 'Çok fazla hatalı parola (geçici kilit)',
   PIN_WRONG: 'PIN hatalı',
   RESUME_PIN_WRONG: 'Kilit açmada PIN hatalı',
   PIN_CHANGE_WRONG: 'PIN değiştirmede mevcut PIN hatalı',
