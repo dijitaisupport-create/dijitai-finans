@@ -49,8 +49,11 @@ const schema = z.object({
   /** Sistem uyarılarının gideceği müşteriler (virgülle kimlik). Boşsa ve tek müşteri varsa o müşterinin yöneticileri. */
   OPS_ALERT_TENANT_IDS: z.string().optional(),
   BACKUP_MAX_AGE_HOURS: z.coerce.number().min(1).max(240).default(26),
-  /** Paket 10.2: saatlik yedek etkinse son DOĞRULANMIŞ sunucu dışı yedeğin en çok yaşı (saat). 1 saatlik RPO + bir saatlik pay. */
-  HOURLY_BACKUP_MAX_AGE_HOURS: z.coerce.number().min(1).max(48).default(2),
+  /** Paket 10.2: saatlik yedek etkinse kurtarma noktası hedefi (dk; aşılınca uyarı) ve kritik sınır (dk). Veri anına göre ölçülür. */
+  RPO_TARGET_MINUTES: z.coerce.number().int().min(15).max(1440).default(60),
+  RPO_CRITICAL_MINUTES: z.coerce.number().int().min(30).max(2880).default(120),
+  /** Hedef aşımı bildirimi için pay (dk): zamanında çalışan saatlik yedeğin yükleme süresi her saat bildirim üretmesin. Ekranda pay uygulanmaz. */
+  RPO_NOTIFY_GRACE_MINUTES: z.coerce.number().int().min(0).max(60).default(5),
   RESTORE_TEST_MAX_AGE_HOURS: z.coerce.number().min(1).max(720).default(50),
   DISK_WARN_PCT: z.coerce.number().min(50).max(99).default(85),
   MEM_WARN_AVAIL_MB: z.coerce.number().min(0).max(65536).default(500),

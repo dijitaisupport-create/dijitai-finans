@@ -18,7 +18,8 @@ const H = 3600_000;
 const iso = (msAgo: number) => new Date(Date.now() - msAgo).toISOString().replace(/\.\d+Z$/, 'Z');
 const write = (name: string, v: unknown) => writeFileSync(join(dir, name), typeof v === 'string' ? v : `${JSON.stringify(v)}\n`);
 const lines = (xs: object[]) => xs.map((x) => JSON.stringify(x)).join('\n') + '\n';
-const b = (schedule: 'daily' | 'hourly', msAgo: number, over: object = {}) => ({ kind: 'backup', schedule, status: 'ok', startedAt: iso(msAgo + 60_000), finishedAt: iso(msAgo), file: `finans_finans_prod_${schedule}_${msAgo}.dump.age`, size: 250000, sha256: 'a'.repeat(64), offsite: 'verified', offsiteAttempts: 1, durationSec: 4, step: 'yerel saklama süresi', error: '', ...over });
+// msAgo = verinin anı (döküm başlangıcı); doğrulama 3 dk sonra biter
+const b = (schedule: 'daily' | 'hourly', msAgo: number, over: object = {}) => ({ kind: 'backup', schedule, status: 'ok', dataAt: iso(msAgo), startedAt: iso(msAgo + 10_000), finishedAt: iso(msAgo - 3 * 60_000), file: `finans_finans_prod_${schedule}_${msAgo}.dump.age`, size: 250000, sha256: 'a'.repeat(64), offsite: 'verified', offsiteAttempts: 1, durationSec: 4, step: 'yerel saklama süresi', error: '', ...over });
 const restore = { kind: 'restore-test', status: 'ok', startedAt: iso(H), finishedAt: iso(H - 5000), source: 'offsite', file: 'x', durationSec: 3, journals: '0', prodJournals: '0', unbalanced: '0', overlaps: '0', error: '' };
 
 beforeAll(async () => {
@@ -37,7 +38,7 @@ describe('Paket 10.2 — saatlik yedek ve kurtarma noktası', () => {
     write('backup.json', { ...b('daily', 5 * H), schedule: undefined });
     const s = (await y.get('/api/sistem-durumu')).body;
     expect(s.alerts).toEqual([]);
-    expect(s.recovery).toMatchObject({ hourlyEnabled: false, lastVerifiedSchedule: 'daily', limitHours: 26, late: false, hourly24h: null });
+    expect(s.recovery).toMatchObject({ hourlyEnabled: false, lastVerifiedSchedule: 'daily', limitHours: 26, late: false, state: 'ok', hourly24h: null });
     expect(s.recovery.ageMinutes).toBeGreaterThanOrEqual(299);
   });
 
@@ -50,7 +51,9 @@ describe('Paket 10.2 — saatlik yedek ve kurtarma noktası', () => {
     write('backup-hourly-history.jsonl', lines(hist));
     let s = (await y.get('/api/sistem-durumu')).body;
     expect(s.recovery.hourlyEnabled).toBe(true);
-    expect(s.recovery.lastVerifiedAt).toBe(hist[2].finishedAt);
+    // Veri anı (dataAt) esas alınır, doğrulama bitişi değil
+    expect(Date.parse(s.recovery.lastVerifiedAt)).toBe(Date.parse(hist[2].dataAt));
+    expect(s.recovery.state).toBe('critical');
     expect(s.recovery.late).toBe(true);
     expect(s.recovery.hourly24h).toEqual({ runs: 3, verified: 1, failed: 1 });
     const keys = s.alerts.map((a: { key: string }) => a.key.split(':').slice(0, 2).join(':')).sort();
@@ -68,10 +71,37 @@ describe('Paket 10.2 — saatlik yedek ve kurtarma noktası', () => {
     write('backup-hourly-history.jsonl', lines([ok, ...hist]));
     s = (await y.get('/api/sistem-durumu')).body;
     expect(s.alerts).toEqual([]);
-    expect(s.recovery).toMatchObject({ late: false, lastVerifiedSchedule: 'hourly' });
+    expect(s.recovery).toMatchObject({ late: false, state: 'ok', lastVerifiedSchedule: 'hourly', targetMinutes: 60, criticalMinutes: 120 });
     expect(s.recovery.ageMinutes).toBeLessThanOrEqual(6);
     await svc.runTenant(t.tenantId);
     expect(await t.db.notification.count({ where: { tenantId: t.tenantId, kind: 'SYSTEM', resolvedAt: null } })).toBe(0);
+  });
+
+  it('60 dakika sonra hedef aşıldı (uyarı), 120 dakika sonra kritik; doğrulama bitişi pencereyi kısaltmaz', async () => {
+    const y = await login(app, `yonetici@${t.slug}.test`);
+    write('backup.json', b('daily', 10 * H));
+    // Veri 70 dk önce alındı, doğrulama 55 dk önce bitti → pencere 70 dk (bitişe göre olsaydı 55 dk görünürdü)
+    const late70 = b('hourly', 70 * 60_000, { finishedAt: iso(55 * 60_000) });
+    write('backup-hourly.json', late70);
+    write('backup-hourly-history.jsonl', lines([late70]));
+    let s = (await y.get('/api/sistem-durumu')).body;
+    expect(s.recovery.state).toBe('target');
+    expect(s.recovery.ageMinutes).toBeGreaterThanOrEqual(70);
+    expect(s.alerts.map((a: { key: string; severity: string }) => `${a.key.split(':').slice(0, 2).join(':')}:${a.severity}`)).toEqual(['rpo:target:warning']);
+    // 62 dk: ekranda hedef aşıldı, bildirim payı (5 dk) içinde → uyarı yok
+    const x62 = b('hourly', 62 * 60_000);
+    write('backup-hourly.json', x62);
+    write('backup-hourly-history.jsonl', lines([x62]));
+    s = (await y.get('/api/sistem-durumu')).body;
+    expect(s.recovery.state).toBe('target');
+    expect(s.alerts).toEqual([]);
+    // 125 dk: kritik
+    const x125 = b('hourly', 125 * 60_000);
+    write('backup-hourly.json', x125);
+    write('backup-hourly-history.jsonl', lines([x125]));
+    s = (await y.get('/api/sistem-durumu')).body;
+    expect(s.recovery.state).toBe('critical');
+    expect(s.alerts.map((a: { key: string; severity: string }) => `${a.key.split(':').slice(0, 2).join(':')}:${a.severity}`)).toEqual(['rpo:late:critical']);
   });
 
   it('günlük yedek en yeniyse o sayılır; hiç doğrulanmış yedek yoksa gecikme olarak görünür', async () => {

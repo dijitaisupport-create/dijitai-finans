@@ -77,7 +77,10 @@ lisans ekranını göremez (403).
 - **Sistem durumu › Kurtarma noktası** kartı: son başarılı ve sunucu dışında doğrulanmış yedeğin zamanı (saatlik/günlük),
   gecikme ve sınır, son 24 saatte saatlik yedeklerden kaçının doğrulandığı, son saatlik yedeğin süresi ve boyutu.
   **1 saatlik RPO yalnız başarılı ve sunucu dışında doğrulanmış yedeklerle ölçülür;** yerelde kalan veya doğrulanamayan
-  yedek sayılmaz. Saatlik yedek etkinken sınır 2 saat (`HOURLY_BACKUP_MAX_AGE_HOURS`), değilken eski 26 saat.
+  yedek sayılmaz. Yayın onayından sonra (2026-12-21) güncellendi: kurtarma noktası yedeğin **veri anına** (`dataAt`,
+  pg_dump başlangıcı) göre hesaplanır; yükleme veya doğrulama bitişi kullanılmaz. 60 dakika sonra "Hedef aşıldı"
+  (uyarı), 120 dakika sonra "Kritik" gösterilir (`RPO_TARGET_MINUTES`, `RPO_CRITICAL_MINUTES`). Saatlik yedek kapalıyken
+  eski 26 saat sınırı geçerlidir. Zamanlayıcı rastgele gecikmesiz (her saat :15). Güvenli kapatma: DEPLOYMENT.md §7.1.
 - **Kaynak sınırı:** `Nice=15`, `IOSchedulingClass=idle`, `CPUQuota=50%` (5 çekirdekte en çok yarım çekirdek).
 - **WAL arşivleme yok, PostgreSQL ayarı değişmedi, veritabanı yeniden başlatılmaz.**
 - **Etkinleştirme ayrı adım:** yayın betiği birimleri kopyalar ama saatlik zamanlayıcıyı açmaz. Açmak için

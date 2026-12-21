@@ -8,6 +8,8 @@ export interface BackupStatus {
   kind: 'backup';
   /** Paket 10.2: daily | hourly (eski dosyalarda yok → günlük) */
   schedule?: 'daily' | 'hourly';
+  /** Paket 10.2: verinin gerçek anı (döküm anlık görüntüsü). Eski dosyalarda yok → startedAt. */
+  dataAt?: string;
   durationSec?: number;
   status: 'ok' | 'fail';
   startedAt: string;
@@ -120,11 +122,15 @@ export class OpsStatusService {
    */
   async recoveryPoint(now = new Date()) {
     const [d, dh, h, hh] = await Promise.all([this.backup(), this.backupHistory(), this.hourlyBackup(), this.hourlyHistory()]);
-    const all = [d, ...dh, h, ...hh].filter((x): x is BackupStatus => !!x && x.status === 'ok' && x.offsite === 'verified');
-    const last = all.reduce<BackupStatus | null>((a, b) => (!a || Date.parse(b.finishedAt) > Date.parse(a.finishedAt) ? b : a), null);
+    // Veri anı: dökümün anlık görüntüsü (dataAt), yoksa başlangıç. Bitiş zamanı kullanılmaz (pencereyi kısa gösterir).
+    const at = (x: BackupStatus) => Date.parse(x.dataAt || x.startedAt);
+    const all = [d, ...dh, h, ...hh].filter((x): x is BackupStatus => !!x && x.status === 'ok' && x.offsite === 'verified' && !Number.isNaN(at(x)));
+    const last = all.reduce<BackupStatus | null>((a, b) => (!a || at(b) > at(a) ? b : a), null);
     const hourlyEnabled = !!h;
-    const limitH = hourlyEnabled ? this.config.HOURLY_BACKUP_MAX_AGE_HOURS : this.config.BACKUP_MAX_AGE_HOURS;
-    const ageMin = last ? Math.max(0, Math.round((now.getTime() - Date.parse(last.finishedAt)) / 60_000)) : null;
+    const targetMin = hourlyEnabled ? this.config.RPO_TARGET_MINUTES : this.config.BACKUP_MAX_AGE_HOURS * 60;
+    const criticalMin = hourlyEnabled ? this.config.RPO_CRITICAL_MINUTES : this.config.BACKUP_MAX_AGE_HOURS * 60;
+    const ageMin = last ? Math.max(0, Math.floor((now.getTime() - at(last)) / 60_000)) : null;
+    const state: 'ok' | 'target' | 'critical' = ageMin == null || ageMin > criticalMin ? 'critical' : ageMin > targetMin ? 'target' : 'ok';
     // Son 24 saatte saatlik çalışmaların sonucu (ölçülebilir payda: yalnız gerçekten çalışan işler)
     const since = now.getTime() - 24 * HOUR;
     const runs = [h, ...hh].filter((x): x is BackupStatus => !!x && Date.parse(x.finishedAt) >= since);
@@ -132,13 +138,18 @@ export class OpsStatusService {
     const r24 = [...uniq.values()];
     return {
       hourlyEnabled,
-      lastVerifiedAt: last?.finishedAt ?? null,
+      /** Son doğrulanmış yedekteki verinin anı */
+      lastVerifiedAt: last ? new Date(at(last)).toISOString() : null,
+      lastVerifiedFinishedAt: last?.finishedAt ?? null,
       lastVerifiedSchedule: last ? (last.schedule ?? 'daily') : null,
       ageMinutes: ageMin,
-      limitHours: limitH,
-      late: ageMin == null || ageMin > limitH * 60,
+      targetMinutes: targetMin,
+      criticalMinutes: criticalMin,
+      limitHours: criticalMin / 60,
+      state,
+      late: state === 'critical',
       hourly24h: hourlyEnabled ? { runs: r24.length, verified: r24.filter((x) => x.status === 'ok' && x.offsite === 'verified').length, failed: r24.filter((x) => x.status === 'fail').length } : null,
-      lastHourly: h ? { status: h.status, finishedAt: h.finishedAt, offsite: h.offsite, size: h.size, durationSec: h.durationSec ?? null, step: h.step, error: h.error } : null,
+      lastHourly: h ? { status: h.status, finishedAt: h.finishedAt, dataAt: h.dataAt || h.startedAt, offsite: h.offsite, size: h.size, durationSec: h.durationSec ?? null, step: h.step, error: h.error } : null,
     };
   }
 
@@ -176,7 +187,9 @@ export class OpsStatusService {
     if (h) {
       if (h.status === 'fail') out.push({ key: `backup-hourly:fail:${h.file}`, severity: 'critical', title: 'Saatlik yedek başarısız oldu', body: `Adım: ${h.step}. ${h.error || 'Ayrıntı sunucu günlüğünde.'} Bir sonraki saatlik yedek kendiliğinden denenecek.` });
       const rp = await this.recoveryPoint(now);
-      if (rp.late) out.push({ key: `rpo:late:${rp.lastVerifiedAt ?? 'yok'}`, severity: 'critical', title: 'Kurtarma noktası gecikti', body: rp.ageMinutes == null ? 'Sunucu dışında doğrulanmış yedek bulunamadı.' : `Sunucu dışında doğrulanmış son yedek ${Math.floor(rp.ageMinutes / 60)} saat ${rp.ageMinutes % 60} dakika önce (sınır ${rp.limitHours} saat).` });
+      const age = rp.ageMinutes == null ? 'Sunucu dışında doğrulanmış yedek bulunamadı.' : `Sunucu dışında doğrulanmış son yedekteki veri ${Math.floor(rp.ageMinutes / 60)} saat ${rp.ageMinutes % 60} dakika önceye ait.`;
+      if (rp.state === 'critical') out.push({ key: `rpo:late:${rp.lastVerifiedAt ?? 'yok'}`, severity: 'critical', title: 'Kurtarma noktası kritik sınırı aştı', body: `${age} Kritik sınır ${rp.criticalMinutes} dakika. Günlük yedek ayrıca çalışmaya devam eder.` });
+      else if (rp.state === 'target' && (rp.ageMinutes ?? 0) > rp.targetMinutes + this.config.RPO_NOTIFY_GRACE_MINUTES) out.push({ key: `rpo:target:${rp.lastVerifiedAt}`, severity: 'warning', title: 'Kurtarma noktası hedefi aşıldı', body: `${age} Hedef ${rp.targetMinutes} dakika.` });
     }
     const r = await this.restoreTest();
     if (!r) out.push({ key: 'restore:missing', severity: 'warning', title: 'Geri yükleme doğrulaması henüz yapılmadı', body: 'Yedeğin açılabildiği henüz sınanmadı.' });

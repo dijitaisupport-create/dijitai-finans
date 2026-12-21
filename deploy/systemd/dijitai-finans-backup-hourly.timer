@@ -4,7 +4,8 @@ Description=Dijitai Finans saatlik yedek zamanlayıcısı
 [Timer]
 # Her saatin 15. dakikası (günlük yedek 03:30'da; 03:15 saatlik işi bitmeden başlarsa günlük iş kilidi bekler)
 OnCalendar=*-*-* *:15:00 Europe/Istanbul
-RandomizedDelaySec=2m
+# Rastgele gecikme yok: veri anı her saat aynı dakikada alınır (60 dk hedefini gereksiz aşmasın)
+AccuracySec=1s
 # Kaçırılan saatler sonradan toplu çalıştırılmaz (bir sonraki saat yeterli)
 Persistent=false
 

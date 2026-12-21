@@ -39,6 +39,7 @@ RCLONE_FLAGS=(--config "${RCLONE_CONFIG:-/dev/null}" --retries 1 --low-level-ret
 ts="$(date -u +%Y%m%dT%H%M%SZ)"
 started="$(date -u +%FT%TZ)"
 started_s="$(date +%s)"
+data_at=""
 name="finans_${PGDATABASE}_${ts}.dump.age"
 out="${BACKUP_DIR}/${name}"
 mkdir -p "$BACKUP_DIR"
@@ -50,8 +51,8 @@ write_status() {
   [ -n "$OPS_STATUS_DIR" ] || return 0
   mkdir -p "$OPS_STATUS_DIR" 2>/dev/null || return 0
   local tmp="$OPS_STATUS_DIR/.${STATUS_NAME}.json.$$"
-  printf '{"kind":"backup","schedule":"%s","status":"%s","startedAt":"%s","finishedAt":"%s","file":"%s","size":%s,"sha256":"%s","offsite":"%s","offsiteAttempts":%s,"durationSec":%s,"step":"%s","error":"%s"}\n' \
-    "$BACKUP_KIND" "$1" "$started" "$(date -u +%FT%TZ)" "$name" "$size" "$sha" "$offsite" "$attempts" "$(( $(date +%s) - started_s ))" "$(json_str "$step")" "$(json_str "${2:-}")" > "$tmp" || return 0
+  printf '{"kind":"backup","schedule":"%s","status":"%s","dataAt":"%s","startedAt":"%s","finishedAt":"%s","file":"%s","size":%s,"sha256":"%s","offsite":"%s","offsiteAttempts":%s,"durationSec":%s,"step":"%s","error":"%s"}\n' \
+    "$BACKUP_KIND" "$1" "$data_at" "$started" "$(date -u +%FT%TZ)" "$name" "$size" "$sha" "$offsite" "$attempts" "$(( $(date +%s) - started_s ))" "$(json_str "$step")" "$(json_str "${2:-}")" > "$tmp" || return 0
   chmod 0640 "$tmp" 2>/dev/null || true
   mv -f "$tmp" "$OPS_STATUS_DIR/${STATUS_NAME}.json" || true
   # Geçmiş: günlükte son 90, saatlikte son 72 satır
@@ -84,6 +85,9 @@ log "başladı ($PGDATABASE)"
 step="döküm ve şifreleme"
 # Paket 10.1: sahiplik ve tablo hakları yedekte tutulur (felaket kurtarmada uygulama rolü hemen çalışsın).
 # Haftalık geri yükleme testi hakları yine yüklemez (restore.sh varsayılan kipi --no-owner --no-privileges kullanır).
+# Paket 10.2: verinin gerçek anı = döküm anlık görüntüsünün alındığı an (pg_dump başlangıcı). Kurtarma noktası bu zamana
+# göre ölçülür; yükleme veya doğrulama bitişi veri kaybı penceresini olduğundan kısa göstermesin.
+data_at="$(date -u +%FT%TZ)"
 pg_dump --format=custom --compress=6 --serializable-deferrable "$PGDATABASE" \
   | age --encrypt --recipients-file "$AGE_RECIPIENTS_FILE" --output "$out.partial"
 mv "$out.partial" "$out"

@@ -8,9 +8,10 @@ interface Backup { status: 'ok' | 'fail'; startedAt: string; finishedAt: string;
 interface Restore { status: 'ok' | 'fail'; finishedAt: string; source: 'offsite' | 'local'; file: string; durationSec: number; journals: string; unbalanced: string; overlaps: string; error: string }
 interface Sample { at: string; cpus: number; cpuPct: number; load: [number, number, number]; memTotalMb: number; memAvailMb: number; swapTotalMb: number; swapUsedMb: number; disks: { path: string; sizeMb: number; usedMb: number; availMb: number }[]; services: { name: string; state: string; memMb: number | null; restarts: number | null }[] }
 interface Recovery {
-  hourlyEnabled: boolean; lastVerifiedAt: string | null; lastVerifiedSchedule: 'daily' | 'hourly' | null; ageMinutes: number | null; limitHours: number; late: boolean;
+  hourlyEnabled: boolean; lastVerifiedAt: string | null; lastVerifiedFinishedAt: string | null; lastVerifiedSchedule: 'daily' | 'hourly' | null; ageMinutes: number | null;
+  targetMinutes: number; criticalMinutes: number; state: 'ok' | 'target' | 'critical'; limitHours: number; late: boolean;
   hourly24h: { runs: number; verified: number; failed: number } | null;
-  lastHourly: { status: 'ok' | 'fail'; finishedAt: string; offsite: Backup['offsite']; size: number; durationSec: number | null; step: string; error: string } | null;
+  lastHourly: { status: 'ok' | 'fail'; finishedAt: string; dataAt: string; offsite: Backup['offsite']; size: number; durationSec: number | null; step: string; error: string } | null;
 }
 interface View { configured: boolean; hours: number; backup: Backup | null; history: Backup[]; restore: Restore | null; resources: Sample[]; latest: Sample | null; alerts: { key: string; severity: 'warning' | 'critical'; title: string; body: string }[]; recovery?: Recovery }
 
@@ -183,10 +184,10 @@ function RecoveryCard({ r }: { r: Recovery }) {
   return (
     <Card title="Kurtarma noktası" subtitle={r.hourlyEnabled ? 'Saatlik ve günlük yedekler · yalnız sunucu dışında doğrulanmış yedekler sayılır' : 'Günlük yedek · saatlik yedek etkin değil'}>
       <dl className="dj-int-stats">
-        <div><dt>Son doğrulanmış sunucu dışı yedek</dt><dd>{r.lastVerifiedAt ? <>{dateTime(r.lastVerifiedAt)}<br /><span className="dj-small">{r.lastVerifiedSchedule === 'hourly' ? 'Saatlik yedek' : 'Günlük yedek'}</span></> : <StatusBadge tone="critical">Yok</StatusBadge>}</dd></div>
-        <div><dt>Gecikme</dt><dd>{r.ageMinutes == null ? '—' : <><StatusBadge tone={r.late ? 'critical' : 'good'}>{r.late ? 'Gecikti' : 'Sınır içinde'}</StatusBadge><br /><span className="dj-small">{mins(r.ageMinutes)} önce · sınır {r.limitHours} saat</span></>}</dd></div>
+        <div><dt>Son doğrulanmış yedekteki veri anı</dt><dd>{r.lastVerifiedAt ? <>{dateTime(r.lastVerifiedAt)}<br /><span className="dj-small">{r.lastVerifiedSchedule === 'hourly' ? 'Saatlik yedek' : 'Günlük yedek'}{r.lastVerifiedFinishedAt ? ` · doğrulama ${dateTime(r.lastVerifiedFinishedAt)}` : ''}</span></> : <StatusBadge tone="critical">Yok</StatusBadge>}</dd></div>
+        <div><dt>Olası veri kaybı penceresi</dt><dd>{r.ageMinutes == null ? <StatusBadge tone="critical">Ölçülemiyor</StatusBadge> : <><StatusBadge tone={r.state === 'critical' ? 'critical' : r.state === 'target' ? 'warning' : 'good'}>{r.state === 'critical' ? 'Kritik' : r.state === 'target' ? 'Hedef aşıldı' : 'Hedef içinde'}</StatusBadge><br /><span className="dj-small">{mins(r.ageMinutes)} · hedef {r.targetMinutes} dk, kritik {r.criticalMinutes} dk</span></>}</dd></div>
         {r.hourly24h ? <div><dt>Son 24 saat (saatlik)</dt><dd className="num">{r.hourly24h.verified.toLocaleString('tr-TR')} / {r.hourly24h.runs.toLocaleString('tr-TR')} doğrulandı{r.hourly24h.failed ? <><br /><StatusBadge tone="critical">{r.hourly24h.failed} başarısız</StatusBadge></> : null}</dd></div> : null}
-        {r.lastHourly ? <div><dt>Son saatlik yedek</dt><dd><StatusBadge tone={r.lastHourly.status === 'ok' && r.lastHourly.offsite === 'verified' ? 'good' : 'critical'}>{r.lastHourly.status === 'ok' ? OFFSITE[r.lastHourly.offsite].label : 'Başarısız'}</StatusBadge><br /><span className="dj-small">{dateTime(r.lastHourly.finishedAt)}{r.lastHourly.durationSec != null ? ` · ${r.lastHourly.durationSec} sn` : ''} · {size(r.lastHourly.size)}</span></dd></div> : null}
+        {r.lastHourly ? <div><dt>Son saatlik yedek</dt><dd><StatusBadge tone={r.lastHourly.status === 'ok' && r.lastHourly.offsite === 'verified' ? 'good' : 'critical'}>{r.lastHourly.status === 'ok' ? OFFSITE[r.lastHourly.offsite].label : 'Başarısız'}</StatusBadge><br /><span className="dj-small">veri {dateTime(r.lastHourly.dataAt)}{r.lastHourly.durationSec != null ? ` · ${r.lastHourly.durationSec} sn` : ''} · {size(r.lastHourly.size)}</span></dd></div> : null}
         {r.lastHourly?.status === 'fail' ? <div className="dj-int-wide"><dt>Saatlik yedek hatası</dt><dd>Adım: {r.lastHourly.step}. {r.lastHourly.error}</dd></div> : null}
       </dl>
     </Card>

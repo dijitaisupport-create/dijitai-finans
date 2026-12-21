@@ -129,6 +129,33 @@ Ayrı PostgreSQL 16 kümesinde (port 5433) ve gerçek servis kullanıcılarıyla
 - Her yayından önce ek yedek alınır (`release.sh`).
 - Sunucu dışı hedef ve sağlayıcı seçimi **beklemede** (satın alma/dış hizmet kararı kullanıcıya aittir).
 
+### 7.1 Saatlik yedek (Paket 10.2)
+
+- Aynı `backup.sh`, `BACKUP_KIND=hourly`. Dosyalar `/var/backups/dijitai-finans/saatlik/` ve R2'de `…/prod/saatlik/`;
+  saklama 48 saat (`HOURLY_KEEP_HOURS`). Günlük yedek (03:30, R2 35 gün, yerel 7 gün) aynen sürer. Günlük temizlik yalnız
+  kök klasöre (`--max-depth 1`), saatlik temizlik yalnız `saatlik/` klasörüne bakar; birbirinin dosyasını silmez.
+- Günlük ve saatlik iş aynı kilidi (`/var/backups/dijitai-finans/.yedek.lock`, `flock`) kullanır. Saatlik iş başarısız
+  olsa da günlük zamanlayıcı ve servis bağımsızdır; günlük yedek çalışmaya devam eder.
+- Kurtarma noktası veri anına (`dataAt`, pg_dump başlangıcı) göre ölçülür; hedef 60 dk (uyarı), kritik 120 dk.
+- WAL arşivleme yok; PostgreSQL ayarı ve servisi değişmez.
+
+**Açma** (yayından sonra, yazılı onayla): `sudo /opt/dijitai-finans/current/deploy/scripts/install-app.sh saatlik-yedek`
+— birimleri kurar, bir saatlik yedeği elle çalıştırır, `backup-hourly.json` "ok" ise zamanlayıcıyı açar.
+
+**Güvenli kapatma (geri dönüş):**
+```bash
+sudo systemctl disable --now dijitai-finans-backup-hourly.timer   # yeni çalışma başlamaz
+sudo systemctl status dijitai-finans-backup-hourly.service --no-pager   # çalışan iş varsa bitmesini bekleyin (öldürmeyin)
+systemctl list-timers 'dijitai-finans-backup*' --no-pager          # günlük zamanlayıcı listede kalmalı
+```
+- Var olan saatlik dosyalar silinmez; R2'de 48 saat sonra kendiliğinden temizlenmez (temizliği saatlik iş yapar). Elle
+  silmek gerekmez; istenirse yalnız `saatlik/` klasörü `rclone delete --min-age 48h` ile temizlenir.
+- Uygulama, saatlik iş kapatıldığında `backup-hourly.json` dosyası durdukça kurtarma noktasını 60/120 dk eşiğiyle izlemeye
+  devam eder ve uyarı üretir. Saatlik yedeği kalıcı bırakmak için dosyayı arşive taşıyın:
+  `sudo mv /var/lib/dijitai-finans/ops/backup-hourly.json /var/lib/dijitai-finans/ops/backup-hourly.json.kapali` —
+  uygulama günlük yedek eşiğine (26 saat) döner.
+- Kapatma uygulamayı, veritabanını veya günlük yedeği yeniden başlatmayı gerektirmez.
+
 ## 8. Geri yükleme testi
 
 - Haftalık otomatik: `restore-test.sh` en son yedeği geçici veritabanına açar; yevmiye sayısı, dengesiz kayıt (0 olmalı), çakışan şube bağı (0 olmalı) kontrol eder ve geçici veritabanını siler. Süre (RTO göstergesi) günlüğe yazılır.
