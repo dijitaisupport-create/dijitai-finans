@@ -34,6 +34,15 @@ export interface RestoreStatus {
   prodJournals: string;
   unbalanced: string;
   overlaps: string;
+  /** 2026-12-22 sonrası: canlıyla karşılaştırma (eski dosyalarda yok) */
+  migrations?: string;
+  prodMigrations?: string;
+  migrationsBehind?: string;
+  tables?: string;
+  prodTables?: string;
+  rows?: string;
+  prodRows?: string;
+  tablesDiffering?: string;
   error: string;
 }
 export interface ResourceSample {
