@@ -1,6 +1,10 @@
 # Devir notu (HANDOVER)
 
 ## Güncel canlı durum (22.12.2026)
+- Canlı: e3d57d2a2a8f32bf718ffe85ce48008c7b5c6d6f (0c74317 + geri yükleme testi canlıyla migration/tablo/satır karşılaştırır),
+  55 migration, 2026-12-22 18:13 TSİ. Yedek finans_finans_prod_20261222T151019Z. Elle restore-test geçti (55/55, 123/123,
+  282/282 satır, 9 sn). Geri dönüş release.sh 0c74317. Saatlik yedek ilk 24 saat 26/26 başarılı; 48 saat silmesi 23.12'de bakılacak.
+- Önceki:
 - Canlı: 0c74317a1b22b669de07fa2e72b3b2d17be288c4 (44250b1 + oturum düşünce giriş ekranına dönüş), 55 migration,
   2026-12-22 00:02 TSİ. Yedek finans_finans_prod_20261221T205806Z (R2 doğrulandı). Geri dönüş release.sh 44250b1 (yalnız kod).
 - 21.12 gece ayarları: OCR_ENABLED=on (okuma yöntemi "Sunucuda oku"), NOTIFY_TRANSPORT=live, SMTP bildirim@dijitai.tr
