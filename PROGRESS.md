@@ -19,6 +19,7 @@ Son güncelleme: 2026-12-11 (UTC). Çalışma dalı: `claude/ilk-surum`.
 | 11 | Aylık karşılaştırmalar | Tamam | 12 aylık seri, eksik ay sıfırlanmaz |
 | 12 | Finansal kontrol ve mutabakat altyapısı | Temel hazır | İnceleme kuyruğu, sorumlu atama, kasa sayım farkı, dönem kilidi |
 | — | Yayın hazırlığı | Hazırlandı, yayın yok | DEPLOYMENT.md, `deploy/` |
+| Z | Sistem zinciri F3, F10, F4, F9 (2026-12-24) | Kod tamam, yayında değil | Dal `claude/zincir-finans-f3-f10-f4-f9`, migration 56–59; rapor `docs/zincir/F3-F10-F4-F9-TESLIM-RAPORU.md`; core 259, API 358, e2e 174 |
 
 ## Test sonuçları (2026-12-11)
 

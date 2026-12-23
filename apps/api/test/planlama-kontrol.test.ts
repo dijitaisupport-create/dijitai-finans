@@ -93,7 +93,8 @@ describe('Paket 07 son kontroller', () => {
 
     // Masraf kartı: kaydedilince tahmin olarak tekrar sayılmaz (aynı ödeme iki kaynaktan gelmez)
     const catId = (await y.get('/api/gider-kalemleri')).body.items.find((c: { name: string }) => c.name === 'Elektrik').id as string;
-    const dueDay = Number(inMonth(5).slice(8, 10));
+    // Masraf kartı günü 1–28 olmalı: ayın 24'ünden sonra inMonth(5) 29+ olabilir (takvime bağlı test hatası)
+    const dueDay = Math.min(28, Number(inMonth(5).slice(8, 10)));
     const card = ok(await y.post('/api/masraf-kartlari').send({ name: 'Kontrol elektrik', businessId: A, categoryId: catId, dueDay, counterpartyId: cp, amountMode: 'ESTIMATED', amount: '6000', startMonth: m })).body.id as string;
     const cardDue = `${m}-${String(dueDay).padStart(2, '0')}`;
     const c2 = await cal();
