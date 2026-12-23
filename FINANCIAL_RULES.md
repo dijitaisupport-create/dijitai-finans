@@ -341,3 +341,12 @@ Tüm tutarlar mevcut hesap uçlarından gelir; denetçi yeni formül tanımlamaz
 - **Kurallar:** 2–60 taksit; vadeler kayıt tarihinden önce olamaz, artan sırada ve farklı günlerde; tutarlar > 0 ve toplamı borç tutarına kuruşu kuruşuna eşit. Ters kaydı yapılmış kayda ve satış/tahsilat kaydına plan kurulmaz. Kurma, değiştirme ve kaldırma "Onay" izni ister; denetim kaydı önce/sonra taksitleri tutar. Patron göremez.
 - **Etkisi:** ödenecekler (her taksit ayrı satır, "Taksit i/n"), cari ve grup yaşlandırması, 7/30/90 gün nakit tahmini ve vade hatırlatmaları taksit vadelerini kullanır. Ödemeler aynı caride en eski açık kalemden (FIFO) düşer; kısmi ödeme ilk taksiti kısmen kapatabilir. Plan kaldırılınca kayıt tek vadesine döner.
 - **Testler:** `apps/api/test/f4-odeme-plani.test.ts` (12.000 → 3 × 4.000; 5.000 ödeme → 2. taksitte 3.000 kalır; tahmin 7.000; doğrulama, yetki, kaldırma), `apps/web/e2e/f4-odeme-plani.spec.ts`.
+
+## 4zf9. Aylık mali müşavir mutabakatı (sistem zinciri F9 iskeleti; `accountant_recon_line`, `/api/musavir-mutabakati`, ekran Ay sonu › Müşavir mutabakatı)
+
+- **Ölçüler (işletme ve ay):** net satış, satılan ürün/hizmet maliyeti, faaliyet giderleri (ay toplamı, kayıt tarihine göre); ay sonu kasa+banka, ticari alacak, ticari borç (ay sonu bakiyesi); ay sonu stok değeri (kaynak HolyCup Master bağlanana kadar "Kaynak yok", sıfır gösterilmez).
+- **Sistem değeri (faturalı taban):** defterden her açılışta hesaplanır, saklanmaz. Faturasız kayıtlar ve belgesiz kasalar resmî kayıtta yer almadığı için tabana girmez, ayrıca toplam olarak gösterilir. Net satış = −gelir − iade/indirim (bir kez). Para birimi TRY.
+- **Resmî değer:** Luca mizanından elle girilir (müşavirin istediği biçim netleşince otomatik aktarım). Fark = sistem − resmî. Durum: Mutabık (fark 0,00), Fark açıklandı (açıklama var), Fark açıklanmadı, Resmî değer girilmedi, Kaynak yok.
+- **Yetki:** işletmenin tamamını gören merkez kullanıcısı görür; giriş "Onay" izni ister; patron göremez. Her kayıt denetim kaydına yazılır. CSV dışa aktarım (tr-TR sayı, `;` ayırıcı) yalnız bu ölçüleri içerir; satır detayı, kişi veya hesap numarası yoktur.
+- **Sınır:** yönetimsel karşılaştırmadır; resmî beyan veya yasal konsolidasyon iddiası değildir.
+- **Testler:** `apps/api/test/f9-musavir-mutabakati.test.ts`, `apps/web/e2e/f9-musavir-mutabakati.spec.ts`.

@@ -85,6 +85,7 @@ const NAV: { group: string; collapsible?: boolean; items: NavItem[] }[] = [
       { href: '/grup-ici', label: 'Grup içi işlemler' },
       { href: '/belgeler', label: 'Eksik belgeler' },
       { href: '/kapanis', label: 'Ay kapanışı' },
+      { href: '/musavir-mutabakati', label: 'Müşavir mutabakatı' },
     ] },
     { href: '/sube-onaylari', label: 'Şube operasyonu', tabs: [
       { href: '/sube-onaylari', label: 'Masraf onayları' },
