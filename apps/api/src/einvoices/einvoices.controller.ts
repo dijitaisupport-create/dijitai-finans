@@ -2,6 +2,7 @@ import { findDocumentsForInvoice } from '../documents/doc-store';
 import { Body, Controller, Get, NotFoundException, Param, Post, Query, UploadedFiles, UseInterceptors } from '@nestjs/common';
 import { FilesInterceptor } from '@nestjs/platform-express';
 import { z } from 'zod';
+import { assertApprovalLimit } from '../common/approval-limit';
 import JSZip from 'jszip';
 import * as core from '@dijitai-finans/core';
 import { analyzeInvoice, InvoiceAnalysis, InvoiceForAnalysis, parseUblInvoice, PriceChange, PriceSettings, UblError, UblInvoice, UblLine } from '@dijitai-finans/core/ubl';
@@ -397,6 +398,7 @@ export class EInvoicesController {
       const gross = core.money(r.payable.toString());
       if (gross.lt(net)) throw new DomainError('Ödenecek tutar KDV hariç tutardan küçük; faturayı muhasebe ile kontrol edin', 'AMOUNT_MISMATCH');
       if (net.lte(0)) throw new DomainError('Faturada KDV hariç tutar yok', 'AMOUNT_MISMATCH');
+      if (r.direction === 'IN') await assertApprovalLimit(tx, ctx, gross, 'Bu fatura');
       if (r.direction === 'OUT' && !dto.confirmNoOtherSale) throw new DomainError('Bu satışın başka kaynaktan gelir olarak kaydedilmediğini onaylayın', 'CONFIRM_REQUIRED');
 
       // Cari: seçilen, yeni açılan ya da yüklemede eşleşen

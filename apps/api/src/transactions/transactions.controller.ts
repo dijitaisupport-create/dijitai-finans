@@ -1,5 +1,6 @@
 import { Body, Controller, ForbiddenException, Get, NotFoundException, Param, Post, Query } from '@nestjs/common';
 import { z } from 'zod';
+import { assertApprovalLimit } from '../common/approval-limit';
 import * as core from '@dijitai-finans/core';
 import { Prisma } from '../generated/prisma/client';
 import { PrismaService, Tx } from '../common/prisma.service';
@@ -29,6 +30,7 @@ export const ENTRY_TYPES = [
 
 /** Alacak/borç satırı oluşturan türler: cari bağlanabilir */
 const CP_TYPES: string[] = ['CASH_SALE', 'CARD_SALE', 'RETURN', 'CREDIT_SALE', 'EXPENSE_ACCRUED', 'COST_ACCRUED', 'EXPENSE_PAID', 'COST_PAID', 'PAYABLE_PAYMENT', 'RENT_ACCRUAL', 'COLLECTION'];
+const LIMIT_TYPES: string[] = ['EXPENSE_PAID', 'EXPENSE_ACCRUED', 'COST_PAID', 'COST_ACCRUED', 'PAYABLE_PAYMENT', 'OWNER_DRAW'];
 const DUE_TYPES: string[] = ['CREDIT_SALE', 'EXPENSE_ACCRUED', 'COST_ACCRUED', 'RENT_ACCRUAL'];
 
 const EntryDto = z
@@ -194,7 +196,11 @@ export class TransactionsController {
   @Post()
   create(@Auth() ctx: AuthContext, @Body() body: unknown) {
     const dto = EntryDto.parse(body);
-    return this.db.tx(ctx, (tx) => this.createEntry(tx, ctx, dto));
+    return this.db.tx(ctx, async (tx) => {
+      // F10: gider, maliyet, borç ödemesi ve elden çıkış onay limitine tabidir (limit yoksa sınırsız)
+      if (LIMIT_TYPES.includes(dto.type)) await assertApprovalLimit(tx, ctx, dto.amount, 'Bu kayıt');
+      return this.createEntry(tx, ctx, dto);
+    });
   }
 
   async createEntry(tx: Tx, ctx: AuthContext, dto: z.infer<typeof EntryDto>) {

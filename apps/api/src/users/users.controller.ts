@@ -47,6 +47,7 @@ export function assertCanGrant(ctx: Pick<AuthContext, 'role'>, next: readonly st
 export function assertRoleAllows(role: string, permissions: readonly string[]) {
   if (role === 'FINANCE_STAFF' && permissions.includes('manage_users')) throw new DomainError('Finans çalışanına kullanıcı yönetimi izni verilemez', 'FINANCE_NO_MANAGE_USERS');
 }
+const LimitDto = z.object({ limit: z.union([z.null(), z.string().trim().regex(/^\d{1,15}(\.\d{1,2})?$/, 'Limit tutarını sayı olarak girin (ör. 25000)')]) });
 const PasswordDto = z.object({ password: z.string().min(10, 'Parola en az 10 karakter').max(200) });
 
 /** Kullanıcı ve yetki yönetimi. Kapsam/izin değişince scopeVersion artar ve eski oturumlar düşer. */
@@ -66,6 +67,7 @@ export class UsersController {
         role: u.role,
         status: u.status,
         permissions: u.permissions,
+        approvalLimit: u.approvalLimit == null ? null : u.approvalLimit.toFixed(2),
         scopes: u.scopes.map((s) => ({ businessId: s.businessId, branchId: s.branchId })),
       })),
     );
@@ -148,6 +150,25 @@ export class UsersController {
       await endSessionsTx(tx, { tenantId: ctx.tenantId, userId: id }, 'PASSWORD_RESET', ctx.userId);
       await tx.auditLog.create({ data: { tenantId: ctx.tenantId, userId: ctx.userId, action: 'user.password_reset', entity: 'user', entityId: id } });
       return { ok: true };
+    });
+  }
+
+  /** F10: tutar bazlı onay limiti. null = sınırsız. Limit her işlemde kullanıcı kaydından okunur; oturum düşürmeye gerek yok. */
+  @Roles('CENTER_ADMIN')
+  @RequirePermission('manage_users')
+  @Put(':id/onay-limiti')
+  setApprovalLimit(@Auth() ctx: AuthContext, @Param('id') id: string, @Body() body: unknown) {
+    uuid.parse(id);
+    const { limit } = LimitDto.parse(body);
+    return this.db.tx(ctx, async (tx) => {
+      const u = await tx.user.findUnique({ where: { id } });
+      if (!u) throw new NotFoundException({ message: 'Kullanıcı bulunamadı', code: 'NOT_FOUND' });
+      if (u.role === 'OWNER') throw new DomainError('Patron hesabı işlem onaylamaz; onay limiti verilmez', 'OWNER_NO_PERMISSIONS');
+      const before = u.approvalLimit == null ? null : u.approvalLimit.toFixed(2);
+      const after = limit == null ? null : Number(limit).toFixed(2);
+      await tx.user.update({ where: { id }, data: { approvalLimit: after } });
+      await tx.auditLog.create({ data: { tenantId: ctx.tenantId, userId: ctx.userId, action: 'user.approval_limit', entity: 'user', entityId: id, data: { before, after } } });
+      return { id, approvalLimit: after };
     });
   }
 

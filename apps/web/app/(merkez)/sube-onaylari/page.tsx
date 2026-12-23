@@ -25,7 +25,7 @@ interface Item {
   card?: { id: string; name: string | null; period: string | null } | null;
 }
 interface Cp { id: string; name: string; taxId: string | null }
-interface View { items: Item[]; pending: number; reimbursements: Item[]; categories: { id: string; name: string }[]; counterparties: Cp[]; canDecide: boolean }
+interface View { items: Item[]; pending: number; reimbursements: Item[]; categories: { id: string; name: string }[]; counterparties: Cp[]; canDecide: boolean; approvalLimit?: string | null }
 type St = 'PENDING' | 'APPROVED' | 'REJECTED' | 'ALL';
 const TONE: Record<Item['status'], Tone> = { PENDING: 'warning', APPROVED: 'good', REJECTED: 'critical', CANCELLED: 'neutral' };
 const OCR_LABEL: Record<string, string> = { QUEUED: 'Okuma sırada', RUNNING: 'Okunuyor', DONE: 'Okundu', FAILED: 'Okunamadı', SKIPPED: 'Okunmadı' };
@@ -99,7 +99,9 @@ export default function BranchApprovalsPage() {
                     <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
                       {i.status === 'PENDING' && data.canDecide ? (
                         <>
-                          <Button size="sm" variant="primary" onClick={() => setDeciding({ item: i, kind: 'approve' })}>Masrafı onayla</Button>
+                          {data.approvalLimit && Number(i.amount) > Number(data.approvalLimit)
+                            ? <StatusBadge tone="warning">Onay limitinizin ({Number(data.approvalLimit).toLocaleString('tr-TR', { minimumFractionDigits: 2 })} ₺) üzerinde: daha yüksek limitli onaylayıcı bekleniyor</StatusBadge>
+                            : <Button size="sm" variant="primary" onClick={() => setDeciding({ item: i, kind: 'approve' })}>Masrafı onayla</Button>}
                           <Button size="sm" onClick={() => setDeciding({ item: i, kind: 'reject' })}>Reddet</Button>
                         </>
                       ) : null}

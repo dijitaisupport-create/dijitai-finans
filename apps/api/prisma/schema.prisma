@@ -129,6 +129,8 @@ model User {
   status       UserStatus  @default(ACTIVE)
   /// Ek izinler: approve, payroll, import, period_close
   permissions  String[]    @default([])
+  /// F10: tutar bazlı onay limiti (TRY). null = sınırsız
+  approvalLimit Decimal?   @db.Decimal(18, 2)
   /// Yetki/kapsam değiştiğinde artar; eski oturumlar geçersizleşir
   scopeVersion Int         @default(1)
   createdAt    DateTime    @default(now())

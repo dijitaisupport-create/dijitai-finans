@@ -11,6 +11,7 @@ import { linkHash } from '../auth/auth.service';
 import { AppConfig, CONFIG } from '../config';
 import { branchHours, branchSetting, businessOfBranch, timeOf } from './common';
 import { BranchExpenseService } from './branch-expense.service';
+import { approvalLimitOf } from '../common/approval-limit';
 import { BranchCashService } from './branch-cash.service';
 
 const money = z
@@ -192,7 +193,8 @@ export class BranchCenterController {
       const pending = f.durum === 'PENDING' ? items.length : (await this.expenses.listForCenter(tx, ctx, { status: 'PENDING' })).length;
       const categories = await tx.expenseCategory.findMany({ where: { active: true, kind: 'OPEX' }, select: { id: true, name: true }, orderBy: { name: 'asc' } });
       const counterparties = await tx.counterparty.findMany({ where: { active: true, kind: { in: ['SUPPLIER', 'BOTH'] } }, select: { id: true, name: true, taxId: true }, orderBy: { name: 'asc' } });
-      return { items, pending, reimbursements: reimburse, categories, counterparties, canDecide: ctx.permissions.includes('approve') };
+      const limit = await approvalLimitOf(tx, ctx);
+      return { items, pending, reimbursements: reimburse, categories, counterparties, canDecide: ctx.permissions.includes('approve'), approvalLimit: limit == null ? null : limit.toFixed(2) };
     });
   }
 

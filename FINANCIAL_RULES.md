@@ -325,3 +325,12 @@ Tüm tutarlar mevcut hesap uçlarından gelir; denetçi yeni formül tanımlamaz
 - **Gecikme:** kart için mevcut kural (2 gün, cihaz süresi varsa süre+1). Yemek kartı/online için `settlementDays + 3` gün (süre yoksa 30+3). Aşan alacak Kontrol ve mutabakat kuyruğunda "ödeme süresi aşıldı" olarak görünür; ay sonu POS kapanış kontrolü yalnız kart hesaplarına uygulanır.
 - **Nakit tahmini:** açık her satış günü `tarih + settlementDays` gününde beklenen giriş (geçmişte kalan yarın) olarak ESTIMATED eklenir; süre bilinmiyorsa 30 gün varsayılır ve eksik bilgi notu gösterilir. Kullanılabilir nakde eklenmez.
 - **Testler:** `packages/core/test/pos.test.ts` (F3 bölümü), `apps/api/test/f3-tahsilat-kanali.test.ts` (tanım/doğrulama, 30 günlük yemek kartı ödemesi 27.600 net → brüt 30.000, komisyon 2.400, mükerrer dosya; online gecikme ve tahmin; gün sonu kanal kaydı).
+
+## 4zf10. Tutar bazlı onay limiti (sistem zinciri F10; `app_user.approvalLimit`, `PUT /api/kullanicilar/:id/onay-limiti`)
+
+- **Varsayılan sınırsız:** limit boşsa (NULL) bugünkü davranış aynen sürer. Limit tutarlarını kullanıcı belirler; sistemde hazır tutar yoktur.
+- **Kim ayarlar:** yalnız merkez yöneticisi (Kullanıcılar › Onay limiti). Patron ve şube personeline verilmez. Her değişiklik denetim kaydına önce/sonra değeriyle yazılır. Limit her işlemde kullanıcı kaydından okunur: değişiklik açık oturumda hemen geçerlidir.
+- **Neye uygulanır (işlem başına, mutlak tutar):** şube masrafı onayı, personel masraf iadesi ödemesi, gelen e-Fatura onayı; doğrudan girilen peşin/vadeli gider ve maliyet, borç ödemesi ve elden nakit çıkışı (`/api/hareketler`); kasa defteri günlük girişindeki her gider satırı ve elden çıkış.
+- **Neye uygulanmaz:** satış, tahsilat, açılış, hesaplar arası transfer, gün sonu satış kararı, banka ekstresi eşleştirmesi, kredi taksiti (ayrı karar beklenir).
+- **Limit üstü:** sunucu 403 `APPROVAL_LIMIT` döner (tutar ve limit), kayıt oluşmaz; şube masrafı "Onay bekliyor" durumunda kalır ve listede "Onay limitinizin üzerinde" görünür. Daha yüksek limitli (veya sınırsız) onaylayıcı kesinleştirir. Kesinleşen kayıt değişmez.
+- **Testler:** `apps/api/test/f10-onay-limiti.test.ts`, `apps/web/e2e/f10-onay-limiti.spec.ts`.

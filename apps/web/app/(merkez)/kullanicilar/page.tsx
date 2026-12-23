@@ -8,7 +8,7 @@ import { bizName, branchName, useMeta } from '@/components/shell/meta';
 import { type Perm, PERMS, PERM_LABEL } from '@/lib/permissions';
 
 type Role = 'CENTER_ADMIN' | 'FINANCE_STAFF' | 'OWNER' | 'BRANCH_STAFF';
-interface User { id: string; name: string; email: string; role: Role; status: 'ACTIVE' | 'DISABLED'; permissions: Perm[]; scopes: { businessId: string | null; branchId: string | null }[] }
+interface User { id: string; name: string; email: string; role: Role; status: 'ACTIVE' | 'DISABLED'; permissions: Perm[]; approvalLimit?: string | null; scopes: { businessId: string | null; branchId: string | null }[] }
 
 export default function UsersPage() {
   const meta = useMeta();
@@ -17,6 +17,7 @@ export default function UsersPage() {
   const users = useApi<User[]>(canManage ? '/kullanicilar' : null);
   const [editing, setEditing] = useState<User | 'new' | null>(null);
   const [resetting, setResetting] = useState<User | null>(null);
+  const [limiting, setLimiting] = useState<User | null>(null);
   const [confirmEl, confirm] = useConfirm();
   const toggle = useSubmit(async (u: User) => {
     await api(`/kullanicilar/${u.id}`, { method: 'PUT', json: { status: u.status === 'ACTIVE' ? 'DISABLED' : 'ACTIVE' } });
@@ -52,7 +53,7 @@ export default function UsersPage() {
         {users.data?.length ? (
           <div className="dj-table-wrap">
             <table className="dj-table">
-              <thead><tr><th>Kişi</th><th>Rol</th><th>Kapsam</th><th>Ek izinler</th><th><span className="sr-only">İşlem</span></th></tr></thead>
+              <thead><tr><th>Kişi</th><th>Rol</th><th>Kapsam</th><th>Ek izinler</th><th className="num">Onay limiti</th><th><span className="sr-only">İşlem</span></th></tr></thead>
               <tbody>
                 {users.data.map((u) => {
                   const self = u.id === me.data?.user.id;
@@ -62,8 +63,10 @@ export default function UsersPage() {
                       <td>{ROLE_LABEL[u.role]}</td>
                       <td style={{ maxWidth: 260 }}>{!u.scopes.length && u.role !== 'CENTER_ADMIN' ? <StatusBadge tone="warning">Kapsam yok, hesap kapalı</StatusBadge> : scopeText(u)}</td>
                       <td>{u.role === 'OWNER' ? <span className="muted">Yalnız özet</span> : u.role === 'BRANCH_STAFF' ? <span className="muted">{[u.permissions.includes('branch_manager') ? 'Şube paneli · Şube yöneticisi' : 'Yalnız şube paneli', u.permissions.includes('branch_cash') ? 'Kasa işlemleri' : null].filter(Boolean).join(' · ')}</span> : u.role === 'CENTER_ADMIN' ? 'Tüm izinler' : ['İçe aktarma', ...u.permissions.filter((p) => p !== 'import' && PERM_LABEL[p]).map((p) => PERM_LABEL[p])].join(', ')}</td>
+                      <td className="num">{u.role === 'OWNER' || u.role === 'BRANCH_STAFF' ? <span className="muted">Onaylamaz</span> : u.approvalLimit ? `${Number(u.approvalLimit).toLocaleString('tr-TR', { minimumFractionDigits: 2 })} ₺` : <span className="muted">Sınırsız</span>}</td>
                       <td><div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
                         <Button size="sm" onClick={() => setEditing(u)}>Düzenle</Button>
+                        {u.role === 'CENTER_ADMIN' || u.role === 'FINANCE_STAFF' ? <Button size="sm" variant="ghost" onClick={() => setLimiting(u)}>Onay limiti</Button> : null}
                         <Button size="sm" variant="ghost" onClick={() => setResetting(u)}>Parola belirle</Button>
                         {!self ? <Button size="sm" variant="ghost" busy={toggle.busy} onClick={async () => {
                           if (u.status === 'DISABLED' || await confirm({ title: 'Hesabı kapat', confirmLabel: 'Hesabı kapat', message: <p style={{ margin: 0 }}><strong>{u.name}</strong> artık giriş yapamaz, açık oturumu kapanır. Geçmiş kayıtları değişmez.</p>, undo: 'Aynı satırdan “Hesabı aç” ile geri alabilirsiniz.' })) void toggle.run(u);
@@ -82,6 +85,9 @@ export default function UsersPage() {
       </Dialog>
       <Dialog open={!!resetting} onClose={() => setResetting(null)} title={resetting ? `Parola belirle · ${resetting.name}` : ''}>
         {resetting ? <PasswordForm user={resetting} onDone={() => setResetting(null)} /> : null}
+      </Dialog>
+      <Dialog open={!!limiting} onClose={() => setLimiting(null)} title={limiting ? `Onay limiti · ${limiting.name}` : ''}>
+        {limiting ? <LimitForm user={limiting} onDone={async () => { setLimiting(null); await users.reload(); }} /> : null}
       </Dialog>
       {confirmEl}
     </>
@@ -181,6 +187,26 @@ function PasswordForm({ user, onDone }: { user: User; onDone: () => void }) {
       <Field label="Yeni geçici parola" hint="En az 10 karakter">{(id) => <input id={id} type="password" value={password} onChange={(e) => setPassword(e.target.value)} required minLength={10} autoComplete="new-password" />}</Field>
       {save.error ? <div style={{ gridColumn: '1 / -1' }}><Alert tone="critical" title="Değiştirilemedi">{save.error.message}</Alert></div> : null}
       <div className="dj-form-actions"><Button variant="primary" type="submit" busy={save.busy} disabled={password.length < 10}>Parolayı kaydet</Button></div>
+    </form>
+  );
+}
+
+function LimitForm({ user, onDone }: { user: User; onDone: () => void }) {
+  const [unlimited, setUnlimited] = useState(!user.approvalLimit);
+  const [limit, setLimit] = useState(user.approvalLimit ? Number(user.approvalLimit).toLocaleString('tr-TR', { maximumFractionDigits: 2 }) : '');
+  const norm = limit.trim().replace(/\./g, '').replace(',', '.');
+  const valid = unlimited || /^\d{1,15}(\.\d{1,2})?$/.test(norm);
+  const save = useSubmit(async () => {
+    await api(`/kullanicilar/${user.id}/onay-limiti`, { method: 'PUT', json: { limit: unlimited ? null : norm } });
+    onDone();
+  });
+  return (
+    <form className="dj-form" onSubmit={(e: FormEvent) => { e.preventDefault(); void save.run(); }}>
+      <p style={{ gridColumn: '1 / -1', margin: 0 }}>Kişi bu tutara kadar olan şube masraflarını, masraf iadelerini ve gelen faturaları onaylar; bu tutara kadar gider, ödeme ve elden çıkış kaydı girer. Üstündeki işlem beklemede kalır ve daha yüksek limitli bir onaylayıcı kesinleştirir. Satış ve tahsilat limite tabi değildir.</p>
+      <label style={{ gridColumn: '1 / -1' }} className="row"><input type="checkbox" checked={unlimited} onChange={(e) => setUnlimited(e.target.checked)} /> Sınırsız (limit yok)</label>
+      {!unlimited ? <Field label="Onay limiti (TL)" hint="İşlem başına üst tutar, ör. 25.000">{(id) => <input id={id} inputMode="decimal" value={limit} onChange={(e) => setLimit(e.target.value)} required />}</Field> : null}
+      {save.error ? <div style={{ gridColumn: '1 / -1' }}><Alert tone="critical" title="Kaydedilemedi">{save.error.message}</Alert></div> : null}
+      <div className="dj-form-actions"><Button variant="primary" type="submit" busy={save.busy} disabled={!valid}>Limiti kaydet</Button></div>
     </form>
   );
 }

@@ -1,5 +1,6 @@
 import { Body, Controller, ForbiddenException, Get, Post, Query } from '@nestjs/common';
 import { z } from 'zod';
+import { assertApprovalLimit } from '../common/approval-limit';
 import * as core from '@dijitai-finans/core';
 import { Prisma } from '../generated/prisma/client';
 import { PrismaService, Tx } from '../common/prisma.service';
@@ -359,6 +360,7 @@ export class CashBookController {
         posted.push({ kind: 'income', ...r });
       }
       for (const [i, e] of dto.expenses.entries()) {
+        await assertApprovalLimit(tx, ctx, e.amount, 'Bu gider satırı');
         if (e.recurringExpenseId) {
           const r = await this.cards.recordCard(tx, ctx, e.recurringExpenseId, { period: core.monthOf(dto.date), date: dto.date, amount: e.amount, mode: 'PAID', accountId: acc.id, idempotencyKey: `${dto.idempotencyKey}:card:${i}`, memo: e.memo, invoiceless: e.invoiceless });
           posted.push({ kind: 'card', ...r });
@@ -371,6 +373,7 @@ export class CashBookController {
         posted.push({ kind: 'expense', ...r });
       }
       if (dto.ownerContribution) posted.push({ kind: 'ownerIn', ...(await this.entries.createEntry(tx, ctx, { ...base, type: 'OWNER_CONTRIBUTION', idempotencyKey: `${dto.idempotencyKey}:owner-in`, amount: dto.ownerContribution.amount, memo: dto.ownerContribution.memo })) });
+      if (dto.ownerDraw) await assertApprovalLimit(tx, ctx, dto.ownerDraw.amount, 'Elden nakit çıkışı');
       if (dto.ownerDraw) posted.push({ kind: 'ownerOut', ...(await this.entries.createEntry(tx, ctx, { ...base, type: 'OWNER_DRAW', idempotencyKey: `${dto.idempotencyKey}:owner-out`, amount: dto.ownerDraw.amount, memo: dto.ownerDraw.memo })) });
       let count: Awaited<ReturnType<typeof recordCashCount>> | null = null;
       if (dto.counted !== undefined) {

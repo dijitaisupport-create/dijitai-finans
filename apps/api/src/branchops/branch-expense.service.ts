@@ -10,6 +10,7 @@ import { BranchCashService } from './branch-cash.service';
 import { TransactionsController } from '../transactions/transactions.controller';
 import { criticalSpaceFull, DocumentGapInfo, recordDocumentGap, storeBranchDocument } from '../documents/doc-store';
 import { AppConfig, CONFIG } from '../config';
+import { assertApprovalLimit } from '../common/approval-limit';
 import { BranchCtx, branchCash, branchPostingCtx, branchSetting } from './common';
 
 export const EXPENSE_STATUS_LABEL: Record<string, string> = { PENDING: 'Onay bekliyor', APPROVED: 'Onaylandı', REJECTED: 'Reddedildi', CANCELLED: 'İptal edildi' };
@@ -343,6 +344,7 @@ export class BranchExpenseService {
     return this.db.tx(ctx, async (tx) => {
       const e = await this.lockOwn(tx, ctx, id);
       if (e.status !== 'PENDING') throw new DomainError(`Bu masraf zaten sonuçlandı (${EXPENSE_STATUS_LABEL[e.status]})`, 'EXPENSE_NOT_PENDING', 409);
+      await assertApprovalLimit(tx, ctx, e.amount.toString(), 'Bu masraf');
       const catId = d.categoryId ?? e.categoryId;
       const cat = await tx.expenseCategory.findUnique({ where: { id: catId } });
       if (!cat || !cat.active || cat.kind !== 'OPEX') throw new DomainError('Gider başlığını listeden seçin', 'UNKNOWN_CATEGORY');
@@ -392,6 +394,7 @@ export class BranchExpenseService {
       const e = await this.lockOwn(tx, ctx, id);
       if (e.paidFrom !== 'EMPLOYEE' || e.status !== 'APPROVED') throw new DomainError('Yalnız onaylanmış, personelin cebinden ödenen masraf iade edilir', 'NOT_REIMBURSABLE');
       const remaining = e.amount.minus(e.reimbursedAmount);
+      await assertApprovalLimit(tx, ctx, d.amount, 'Bu iade ödemesi');
       const amt = core.money(d.amount);
       if (amt.gt(remaining.toString())) throw new DomainError(`İade kalan tutarı (${remaining.toFixed(2)}) aşamaz`, 'OVERPAY');
       if (d.date < fmtDate(e.date)!) throw new DomainError('İade tarihi masraf tarihinden önce olamaz', 'DATE_ORDER');
