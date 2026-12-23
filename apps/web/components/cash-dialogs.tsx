@@ -7,7 +7,7 @@ import { Alert, Button, Dialog, Field, MoneyInput, normalizeAmount, SelectOption
 import { useMeta } from '@/components/shell/meta';
 
 /** Kasa sayımı ve POS banka geçişi diyaloglarının ihtiyaç duyduğu hesap bilgisi. balance: bekleyen/anlık bakiye. */
-export interface DialogAcc { id: string; name: string; businessId: string; balance: string; posCommissionRate?: string | null }
+export interface DialogAcc { id: string; name: string; businessId: string; balance: string; posCommissionRate?: string | null; collectionChannel?: string; settlementDays?: number | null }
 
 /** Europe/Istanbul takvim günü (YYYY-AA-GG) */
 export const todayTr = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Istanbul', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
@@ -81,19 +81,56 @@ export function CountDialog({ acc, onClose, onDone, defaultDate }: { acc: Dialog
 }
 
 /** Bekleyen POS hesabının sözleşmedeki komisyon oranı. Boş bırakılırsa oran bilinmiyor sayılır ve fark uyarısı üretilmez. */
+export const CHANNEL_LABEL: Record<string, string> = { CARD: 'Kart (POS)', MEAL_CARD: 'Yemek kartı', ONLINE: 'Online platform' };
+const CHANNEL_MAX: Record<string, number> = { CARD: 20, MEAL_CARD: 30, ONLINE: 50 };
+
 export function PosRateDialog({ acc, onClose, onDone }: { acc: DialogAcc; onClose: () => void; onDone: () => void }) {
+  const ch = acc.collectionChannel ?? 'CARD';
   const [rate, setRate] = useState(acc.posCommissionRate ? Number(acc.posCommissionRate).toLocaleString('tr-TR', { maximumFractionDigits: 3 }) : '');
+  const [days, setDays] = useState(acc.settlementDays != null ? String(acc.settlementDays) : '');
   const s = useSubmit(async () => {
-    await api(`/hesaplar/${acc.id}/pos-komisyon`, { method: 'PUT', json: { rate: rate.trim() ? rate.trim().replace(',', '.') : null } });
+    const json: Record<string, unknown> = { rate: rate.trim() ? rate.trim().replace(',', '.') : null };
+    if (ch !== 'CARD') json.settlementDays = days.trim() ? Number(days.trim()) : null;
+    await api(`/hesaplar/${acc.id}/pos-komisyon`, { method: 'PUT', json });
     onDone();
   });
   return (
-    <Dialog open onClose={onClose} title={`POS komisyon oranı · ${acc.name}`}>
+    <Dialog open onClose={onClose} title={`${ch === 'CARD' ? 'POS komisyon oranı' : `${CHANNEL_LABEL[ch]} oranı ve ödeme süresi`} · ${acc.name}`}>
       <form className="stack" onSubmit={(e: FormEvent) => { e.preventDefault(); void s.run(); }}>
-        <p style={{ margin: 0 }}>Bankayla yapılan üye işyeri sözleşmesindeki oranı girin. Banka ekstresi aktarılırken her POS geçişinde beklenen net hesaplanır; fark varsa Ay sonu › Kontrol ve mutabakat ekranında gösterilir.</p>
-        <Field label="Komisyon oranı (%)" optional hint="Örnek: 1,79. Bilmiyorsanız boş bırakın.">{(id) => <input id={id} inputMode="decimal" value={rate} onChange={(e) => setRate(e.target.value)} />}</Field>
+        <p style={{ margin: 0 }}>{ch === 'CARD'
+          ? 'Bankayla yapılan üye işyeri sözleşmesindeki oranı girin. Banka ekstresi aktarılırken her POS geçişinde beklenen net hesaplanır; fark varsa Ay sonu › Kontrol ve mutabakat ekranında gösterilir.'
+          : 'Sözleşmedeki komisyon oranını ve satıştan sonra ödemenin kaç günde geldiğini girin. Banka ekstresindeki toplu ödeme eski günlerden başlayarak eşleştirilir; ödeme süresi aşılan alacak Kontrol ve mutabakat ekranında gösterilir.'}</p>
+        <Field label="Komisyon oranı (%)" optional hint={`Örnek: ${ch === 'CARD' ? '1,79' : '8'}. En çok %${CHANNEL_MAX[ch]}. Bilmiyorsanız boş bırakın.`}>{(id) => <input id={id} inputMode="decimal" value={rate} onChange={(e) => setRate(e.target.value)} />}</Field>
+        {ch !== 'CARD' ? <Field label="Ödeme süresi (gün)" optional hint="Satış gününden bankaya geçişe kadar geçen gün. Bilmiyorsanız boş bırakın; tahminde 30 gün varsayılır ve bu açıkça belirtilir.">{(id) => <input id={id} inputMode="numeric" value={days} onChange={(e) => setDays(e.target.value.replace(/[^0-9]/g, ''))} />}</Field> : null}
         {s.error ? <Alert tone="critical" title="Kaydedilemedi">{s.error.message}</Alert> : null}
-        <div className="row"><Button variant="primary" type="submit" busy={s.busy}>Oranı kaydet</Button><Button type="button" onClick={onClose}>Vazgeç</Button></div>
+        <div className="row"><Button variant="primary" type="submit" busy={s.busy}>{ch === 'CARD' ? 'Oranı kaydet' : 'Oranı ve süreyi kaydet'}</Button><Button type="button" onClick={onClose}>Vazgeç</Button></div>
+      </form>
+    </Dialog>
+  );
+}
+
+export function ChannelAccountDialog({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
+  const meta = useMeta();
+  const [v, setV] = useState({ businessId: '', branchId: '', channel: 'MEAL_CARD', name: '', rate: '', days: '' });
+  const set = (k: keyof typeof v) => (e: { target: { value: string } }) => setV({ ...v, [k]: e.target.value });
+  const branches = meta.branches.filter((b) => !v.businessId || b.businessId === v.businessId);
+  const s = useSubmit(async () => {
+    const acc = await api<{ id: string }>('/hesaplar', { method: 'POST', json: { businessId: v.businessId, branchId: v.branchId || undefined, kind: 'POS_PENDING', collectionChannel: v.channel, name: v.name.trim(), settlementDays: v.days.trim() ? Number(v.days) : undefined } });
+    if (v.rate.trim()) await api(`/hesaplar/${acc.id}/pos-komisyon`, { method: 'PUT', json: { rate: v.rate.trim().replace(',', '.') } });
+    onDone();
+  });
+  return (
+    <Dialog open onClose={onClose} title="Tahsilat kanalı ekle">
+      <form className="stack" onSubmit={(e: FormEvent) => { e.preventDefault(); void s.run(); }}>
+        <p style={{ margin: 0 }}>Yemek kartı veya online platform satışları gün sonunda bu hesaba alacak olarak yazılır; satış günü gelir oluşur. Ödeme bankaya geldiğinde ekstrede eşleştirilir, komisyon bir kez gider yazılır.</p>
+        <Field label="Kanal">{(id) => <select id={id} value={v.channel} onChange={set('channel')}><option value="MEAL_CARD">Yemek kartı</option><option value="ONLINE">Online platform</option></select>}</Field>
+        <Field label="İşletme">{(id) => <select id={id} required value={v.businessId} onChange={(e) => setV({ ...v, businessId: e.target.value, branchId: '' })}><SelectOptions items={meta.businesses.map((b) => ({ id: b.id, name: b.shortName }))} placeholder="İşletme seçin" /></select>}</Field>
+        <Field label="Şube" optional hint="Boş bırakılırsa işletmenin tüm şubeleri için kullanılır.">{(id) => <select id={id} value={v.branchId} onChange={set('branchId')}><SelectOptions items={branches.map((b) => ({ id: b.id, name: b.name }))} placeholder="Tüm şubeler" /></select>}</Field>
+        <Field label="Hesap adı" hint="Kartın veya platformun adını yazın.">{(id) => <input id={id} required value={v.name} onChange={set('name')} />}</Field>
+        <Field label="Komisyon oranı (%)" optional hint={`En çok %${CHANNEL_MAX[v.channel]}. Bilmiyorsanız boş bırakın.`}>{(id) => <input id={id} inputMode="decimal" value={v.rate} onChange={set('rate')} />}</Field>
+        <Field label="Ödeme süresi (gün)" optional hint="Satıştan bankaya geçişe kadar geçen gün. Bilmiyorsanız boş bırakın.">{(id) => <input id={id} inputMode="numeric" value={v.days} onChange={(e) => setV({ ...v, days: e.target.value.replace(/[^0-9]/g, '') })} />}</Field>
+        {s.error ? <Alert tone="critical" title="Kaydedilemedi">{s.error.message}</Alert> : null}
+        <div className="row"><Button variant="primary" type="submit" busy={s.busy}>Kanalı kaydet</Button><Button type="button" onClick={onClose}>Vazgeç</Button></div>
       </form>
     </Dialog>
   );

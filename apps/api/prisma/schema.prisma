@@ -294,6 +294,10 @@ model MoneyAccount {
   informal    Boolean          @default(false)
   /// Bekleyen POS hesabının sözleşmedeki komisyon oranı (yüzde)
   posCommissionRate Decimal?   @db.Decimal(6, 3)
+  /// F3: bekleyen tahsilat kanalı. CARD (kart POS), MEAL_CARD (yemek kartı), ONLINE (online platform); yalnız POS_PENDING'de CARD dışı
+  collectionChannel String     @default("CARD")
+  /// F3: sözleşmedeki ödeme süresi (gün). Boş = bilinmiyor
+  settlementDays    Int?
   active      Boolean          @default(true)
   createdAt   DateTime         @default(now())
 

@@ -291,13 +291,14 @@ export class ImportsController {
                 man.used = true;
                 sg = { postAs: 'SKIP', category: null, reason: `${man.date.split('-').reverse().join('.')} tarihinde bu hesaba ${tl(amt)} POS geçişi elle kaydedilmiş. Aynı girişse aktarmayın; ikinci kez yazılırsa POS bakiyesi eksiye düşer.` };
               } else {
-                const m = core.matchPosSettlement({ net: amt, date: p.date!, accounts: posAccs.map((a) => ({ id: a.id, name: a.name, rate: a.posCommissionRate?.toString() ?? null })), open: posOpen, tolerance: settings!.posTolerance, unknownMaxPct: settings!.posUnknownMaxPct });
+                const m = core.matchPosSettlement({ net: amt, date: p.date!, accounts: posAccs.map((a) => ({ id: a.id, name: a.name, rate: a.posCommissionRate?.toString() ?? null, channel: a.collectionChannel as core.CollectionChannel, settlementDays: a.settlementDays })), open: posOpen, tolerance: settings!.posTolerance, unknownMaxPct: settings!.posUnknownMaxPct });
                 if (m) {
                   consume(m.accountId, m.days, m.gross);
                   posAccountId = m.accountId;
                   postGross = m.gross;
                   const days = m.days.map((d) => d.split('-').reverse().slice(0, 2).join('.')).join(', ');
-                  const head = `${posName.get(m.accountId)}: ${days} kart satışı brüt ${tl(m.gross)}, banka girişi ${tl(m.net)}, komisyon ${tl(m.commission)} (%${Number(m.actualRate).toLocaleString('tr-TR')}).`;
+                  const chLabel = posAccs.find((a) => a.id === m.accountId)?.collectionChannel === 'CARD' ? 'kart' : core.COLLECTION_CHANNEL_LABEL[posAccs.find((a) => a.id === m.accountId)!.collectionChannel as core.CollectionChannel].toLocaleLowerCase('tr-TR');
+                  const head = `${posName.get(m.accountId)}: ${days} ${chLabel} satışı brüt ${tl(m.gross)}, banka girişi ${tl(m.net)}, komisyon ${tl(m.commission)} (%${Number(m.actualRate).toLocaleString('tr-TR')}).`;
                   const tail = m.status === 'MATCH' ? ` Sözleşme oranıyla (%${Number(m.expectedRate).toLocaleString('tr-TR')}) uyumlu.`
                     : m.status === 'COMMISSION_DIFF' ? ` Beklenen net ${tl(m.expectedNet!)}; fark ${tl(m.difference!)}. Bankayla kontrol edin.`
                     : ' Komisyon oranı tanımlı değil; Banka ve kasa ekranından oran girilirse fark kontrol edilir.';

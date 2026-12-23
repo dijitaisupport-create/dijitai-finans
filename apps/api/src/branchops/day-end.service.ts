@@ -58,6 +58,12 @@ const last4 = (t: string | null) => (t ? t.slice(-4) : null);
  * eksikleri ve kör kasa sayımını yollar. Satış merkez kararına kadar deftere yazılmaz; kasa sayımı satış kararı ve
  * sayımdan önceki teslimler sonuçlanınca, SAYIM ANINDAKİ beklenen bakiyeye göre kaydedilir.
  */
+/** F3: şubenin (yoksa işletmenin) bu kanaldaki etkin bekleyen tahsilat hesabı; birden çoksa ada göre ilki */
+async function channelAccount(tx: Tx, businessId: string, branchId: string, channel: 'MEAL_CARD' | 'ONLINE') {
+  const list = await tx.moneyAccount.findMany({ where: { kind: 'POS_PENDING', active: true, businessId, collectionChannel: channel, OR: [{ branchId }, { branchId: null }] }, orderBy: { name: 'asc' } });
+  return list.find((a) => a.branchId === branchId) ?? list[0] ?? null;
+}
+
 @Injectable()
 export class DayEndService {
   private readonly entries: TransactionsController;
@@ -407,7 +413,7 @@ export class DayEndService {
       const date = fmtDate(r.businessDate)!;
       const v = await this.salesView(tx, id);
       const recorded = await this.otherSales(tx, r.branchId, date, id);
-      const journals: { cash: string | null; pos: { terminalId: string; journalId: string }[] } = { cash: null, pos: [] };
+      const journals: { cash: string | null; pos: { terminalId: string; journalId: string }[]; channels: { channel: string; accountId: string; journalId: string }[] } = { cash: null, pos: [], channels: [] };
       let verify: ReturnType<typeof core.compareSales> | null = null;
       const branch = await tx.branch.findUnique({ where: { id: r.branchId }, select: { name: true } });
       if (d.action === 'post') {
@@ -423,8 +429,19 @@ export class DayEndService {
           const j = await this.entries.createEntry(tx, ctx, { ...base, type: 'CARD_SALE', idempotencyKey: `day-end:${id}:pos:${t.terminalId}`, amount: t.amount, accountId: term.posAccountId, memo: `Şube gün sonu: ${term.name}${term.terminalNo ? ` (…${last4(term.terminalNo)})` : ''}` } as Entry);
           journals.pos.push({ terminalId: t.terminalId, journalId: j.id });
         }
-        if (core.money(v.totals.other).gt(0)) {
-          await tx.reviewItem.create({ data: { tenantId: ctx.tenantId, businessId: r.businessId, branchId: r.branchId, kind: 'DAY_END_OTHER_CHANNELS', title: `${branch?.name ?? 'Şube'} ${date}: diğer kanallar (${v.other.filter((o) => !(o.channel === 'ONLINE' && o.includedInPos)).map((o) => core.OTHER_CHANNEL_LABEL[o.channel]).join(', ')}) ayrıca işlenmeli`, amount: v.totals.other, refType: 'day_end_report', refId: id } });
+        // F3: yemek kartı ve online satış, tanımlı bekleyen tahsilat hesabı varsa satış günü gelir + alacak olarak yazılır
+        // (banka girişiyle kapanır, komisyon bir kez gider olur). Hesap yoksa veya havale/veresiye ise incelemeye düşer.
+        const rest: { channel: core.OtherChannel; amount: string }[] = [];
+        for (const ch of ['MEAL_CARD', 'ONLINE', 'TRANSFER', 'CREDIT'] as const) {
+          const amt = core.sum(v.other.filter((o) => o.channel === ch && !(ch === 'ONLINE' && o.includedInPos)).map((o) => o.amount));
+          if (!amt.gt(0)) continue;
+          const acc = ch === 'MEAL_CARD' || ch === 'ONLINE' ? await channelAccount(tx, r.businessId, r.branchId, ch) : null;
+          if (!acc) { rest.push({ channel: ch, amount: amt.toFixed(2) }); continue; }
+          const j = await this.entries.createEntry(tx, ctx, { ...base, type: 'CARD_SALE', idempotencyKey: `day-end:${id}:channel:${ch}`, amount: amt.toFixed(2), accountId: acc.id, memo: `Şube gün sonu: ${core.OTHER_CHANNEL_LABEL[ch]} (${acc.name})` } as Entry);
+          journals.channels.push({ channel: ch, accountId: acc.id, journalId: j.id });
+        }
+        if (rest.length) {
+          await tx.reviewItem.create({ data: { tenantId: ctx.tenantId, businessId: r.businessId, branchId: r.branchId, kind: 'DAY_END_OTHER_CHANNELS', title: `${branch?.name ?? 'Şube'} ${date}: diğer kanallar (${rest.map((o) => core.OTHER_CHANNEL_LABEL[o.channel]).join(', ')}) ayrıca işlenmeli`, amount: core.sum(rest.map((o) => o.amount)).toFixed(2), refType: 'day_end_report', refId: id } });
         }
       } else if (d.action === 'verify') {
         if (!recorded) throw new DomainError('Bu şube ve gün için defterde başka kaynaktan satış yok. Satışı yazın veya gerekçeyle kapatın.', 'NO_RECORDED_SALES', 409);

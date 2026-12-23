@@ -10,7 +10,14 @@ import { AuthContext, canSeeBusiness, canSeeInformal, inScope, scopeFilter } fro
 import { LedgerService } from '../ledger/ledger.service';
 import { controlSettings } from '../settings/control-settings.controller';
 
-const AccountDto = z.object({ businessId: uuid, branchId: uuid.nullable().optional(), name: z.string().trim().min(2).max(80), kind: z.enum(['CASH', 'BANK', 'POS_PENDING', 'BLOCKED']), ibanLast4: z.string().regex(/^\d{4}$/).optional() });
+const AccountDto = z
+  .object({
+    businessId: uuid, branchId: uuid.nullable().optional(), name: z.string().trim().min(2).max(80), kind: z.enum(['CASH', 'BANK', 'POS_PENDING', 'BLOCKED']), ibanLast4: z.string().regex(/^\d{4}$/).optional(),
+    /** F3: bekleyen tahsilat kanalı ve sözleşmedeki ödeme süresi; yalnız POS_PENDING */
+    collectionChannel: z.enum(['CARD', 'MEAL_CARD', 'ONLINE']).optional(),
+    settlementDays: z.number().int().min(0).max(120).nullable().optional(),
+  })
+  .refine((d) => d.kind === 'POS_PENDING' || ((!d.collectionChannel || d.collectionChannel === 'CARD') && d.settlementDays == null), { message: 'Tahsilat kanalı ve ödeme süresi yalnız bekleyen tahsilat hesabına girilir', path: ['collectionChannel'] });
 const PosDto = z.object({ posAccountId: uuid, bankAccountId: uuid, gross: amount, net: amount, date: isoDate, idempotencyKey: z.string().min(8).max(100) });
 
 export async function accountBalance(tx: Tx, accountId: string, asOf: string): Promise<string> {
@@ -43,8 +50,8 @@ export class AccountsController {
   list(@Auth() ctx: AuthContext, @Query('asOf') asOfRaw?: string) {
     const asOf = asOfRaw ? isoDate.parse(asOfRaw) : core.todayInTz();
     return this.db.tx(ctx, async (tx) => {
-      const rows = await tx.$queryRaw<{ id: string; name: string; kind: string; businessId: string; branchId: string | null; isAvailable: boolean; informal: boolean; currency: string; ibanLast4: string | null; posCommissionRate: string | null; balance: string; lastDate: Date | null; inflow: string; outflow: string }[]>`
-        SELECT a.id, a.name, a.kind::text, a."businessId", a."branchId", a."isAvailable", a.informal, a.currency, a."ibanLast4", a."posCommissionRate"::text AS "posCommissionRate",
+      const rows = await tx.$queryRaw<{ id: string; name: string; kind: string; businessId: string; branchId: string | null; isAvailable: boolean; informal: boolean; currency: string; ibanLast4: string | null; posCommissionRate: string | null; collectionChannel: string; settlementDays: number | null; balance: string; lastDate: Date | null; inflow: string; outflow: string }[]>`
+        SELECT a.id, a.name, a.kind::text, a."businessId", a."branchId", a."isAvailable", a.informal, a.currency, a."ibanLast4", a."posCommissionRate"::text AS "posCommissionRate", a."collectionChannel", a."settlementDays",
           COALESCE(SUM(l.amount) FILTER (WHERE l.date <= ${asOf}::date), 0)::text AS balance,
           MAX(l.date) FILTER (WHERE l.date <= ${asOf}::date) AS "lastDate",
           COALESCE(SUM(l.amount) FILTER (WHERE l.amount > 0 AND date_trunc('month', l.date) = date_trunc('month', ${asOf}::date) AND l.date <= ${asOf}::date), 0)::text AS inflow,
@@ -105,20 +112,33 @@ export class AccountsController {
     });
   }
 
-  /** Bekleyen POS hesabının sözleşmedeki komisyon oranı; null = bilinmiyor (fark uyarısı üretilmez) */
+  /**
+   * Bekleyen tahsilat hesabının (kart POS, yemek kartı, online platform) sözleşmedeki komisyon oranı ve ödeme süresi.
+   * null = bilinmiyor (fark uyarısı üretilmez, süre için kanalın varsayılanı kullanılır). Alan gönderilmezse değişmez.
+   */
   @CenterStaff()
   @RequirePermission('approve')
   @Put('hesaplar/:id/pos-komisyon')
   setPosRate(@Auth() ctx: AuthContext, @Param('id') id: string, @Body() body: unknown) {
     uuid.parse(id);
-    const dto = z.object({ rate: z.union([z.string(), z.number()]).transform((v) => String(v).trim().replace(',', '.')).refine((v) => /^\d{1,2}(\.\d{1,3})?$/.test(v) && Number(v) <= 20, 'Oran 0 ile 20 arasında, en çok 3 ondalık olmalı').nullable() }).strict().parse(body);
+    const dto = z
+      .object({
+        rate: z.union([z.string(), z.number()]).transform((v) => String(v).trim().replace(',', '.')).refine((v) => /^\d{1,2}(\.\d{1,3})?$/.test(v), 'Oran en çok 2 tam ve 3 ondalık haneli olmalı').nullable().optional(),
+        settlementDays: z.number().int().min(0).max(120).nullable().optional(),
+      })
+      .strict()
+      .refine((d) => d.rate !== undefined || d.settlementDays !== undefined, 'Oran veya ödeme süresi girin')
+      .parse(body);
     return this.db.tx(ctx, async (tx) => {
       const a = await tx.moneyAccount.findUnique({ where: { id } });
       if (!a || !inScope(ctx.scope, a.businessId, a.branchId)) throw new DomainError('Hesap bulunamadı', 'NOT_FOUND', 404);
       if (a.kind !== 'POS_PENDING') throw new DomainError('Komisyon oranı yalnız bekleyen POS hesabına girilir', 'ACCOUNT_KIND');
-      await tx.moneyAccount.update({ where: { id }, data: { posCommissionRate: dto.rate } });
-      await tx.auditLog.create({ data: { tenantId: ctx.tenantId, userId: ctx.userId, action: 'money_account.pos_rate', entity: 'money_account', entityId: id, data: { before: a.posCommissionRate?.toString() ?? null, after: dto.rate } } });
-      return { id, rate: dto.rate };
+      const ch = a.collectionChannel as core.CollectionChannel;
+      const max = core.CHANNEL_MAX_RATE[ch];
+      if (dto.rate != null && Number(dto.rate) > max) throw new DomainError(`${core.COLLECTION_CHANNEL_LABEL[ch]} için oran 0 ile ${max} arasında olmalı`, 'VALIDATION', 400);
+      await tx.moneyAccount.update({ where: { id }, data: { ...(dto.rate !== undefined ? { posCommissionRate: dto.rate } : {}), ...(dto.settlementDays !== undefined ? { settlementDays: dto.settlementDays } : {}) } });
+      await tx.auditLog.create({ data: { tenantId: ctx.tenantId, userId: ctx.userId, action: 'money_account.pos_rate', entity: 'money_account', entityId: id, data: { before: { rate: a.posCommissionRate?.toString() ?? null, settlementDays: a.settlementDays }, after: dto } } });
+      return { id, rate: dto.rate === undefined ? (a.posCommissionRate?.toString() ?? null) : dto.rate, settlementDays: dto.settlementDays === undefined ? a.settlementDays : dto.settlementDays };
     });
   }
 
@@ -154,11 +174,13 @@ export class AccountsController {
       const lateDays = 2;
       const accounts = accs.map((a) => {
         const rate = a.posCommissionRate?.toString() ?? null;
+        const channel = a.collectionChannel as core.CollectionChannel;
+        const accLate = core.channelLateDays(channel, a.settlementDays, lateDays);
         const settlements = st
           .filter((x) => x.a === a.id && !x.reversed && !x.reversal)
           .map((x) => ({ journalId: x.journalId, date: fmtDate(x.date)!, bank: x.bank ? names.get(x.bank) ?? '—' : '—', fromImport: !!x.importRowId, ...core.checkPosSettlement({ gross: x.gross, net: x.net ?? '0', rate, tolerance: settings.posTolerance }) }));
         const days = open.get(a.id) ?? [];
-        const late = days.filter((d) => core.daysBetween(d.date, today) > lateDays);
+        const late = days.filter((d) => core.daysBetween(d.date, today) > accLate);
         const sum = (xs: string[]) => core.sum(xs).toFixed(2);
         const diffs = settlements.filter((x) => x.status === 'COMMISSION_DIFF');
         return {
@@ -167,6 +189,9 @@ export class AccountsController {
           businessId: a.businessId,
           branchId: a.branchId,
           rate,
+          channel,
+          settlementDays: a.settlementDays,
+          lateDays: accLate,
           cardSales: core.money(sales.find((x) => x.a === a.id)?.gross ?? '0').toFixed(2),
           settledGross: sum(settlements.map((x) => x.gross)),
           settledNet: sum(settlements.map((x) => x.net)),
@@ -177,7 +202,7 @@ export class AccountsController {
           settlements,
           pending: sum(days.map((d) => d.open)),
           openDays: days,
-          /** Eksik tahsilat: satış günü üzerinden 2 günden fazla geçmiş, bankaya geçmemiş brüt */
+          /** Eksik tahsilat: satış günü üzerinden kanalın gecikme eşiğinden (kart 2 gün) fazla geçmiş, bankaya geçmemiş brüt */
           missing: sum(late.map((d) => d.open)),
           missingDays: late.map((d) => d.date),
         };

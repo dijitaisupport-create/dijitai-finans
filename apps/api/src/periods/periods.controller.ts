@@ -64,7 +64,7 @@ export class PeriodsController {
       // Ay sonunda bankaya geçmemiş POS
       const pos = await tx.$queryRaw<{ businessId: string; balance: core.Decimal }[]>`
         SELECT a."businessId", SUM(l.amount) AS balance FROM money_account a JOIN journal_line l ON l."moneyAccountId" = a.id AND l."tenantId" = a."tenantId"
-        WHERE a.kind = 'POS_PENDING' AND a."businessId" = ANY(${ids}::uuid[]) AND l.date <= ${lastDay}::date
+        WHERE a.kind = 'POS_PENDING' AND a."collectionChannel" = 'CARD' AND a."businessId" = ANY(${ids}::uuid[]) AND l.date <= ${lastDay}::date
         GROUP BY a."businessId" HAVING SUM(l.amount) <> 0`;
       // Kira: dönemde vadesi gelen ama tahakkuk edilmemiş
       const leases = (await tx.leaseContract.findMany({ where: { active: true, businessId: { in: ids } } }));

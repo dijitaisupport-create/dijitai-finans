@@ -1,4 +1,5 @@
 'use client';
+import { CHANNEL_LABEL } from '@/components/cash-dialogs';
 import Link from 'next/link';
 import { useState } from 'react';
 import { useApi } from '@/lib/hooks';
@@ -6,7 +7,7 @@ import { date } from '@/lib/format';
 import { Card, EmptyState, ErrorState, Field, Loading, Money, StatusBadge } from '@/components/ui';
 
 interface Settlement { journalId: string; date: string; bank: string; fromImport: boolean; gross: string; net: string; commission: string; actualRate: string | null; expectedRate: string | null; expectedNet: string | null; difference: string | null; status: 'MATCH' | 'COMMISSION_DIFF' | 'RATE_UNKNOWN' }
-interface PosAcc { id: string; name: string; rate: string | null; cardSales: string; settledGross: string; settledNet: string; commission: string; expectedCommission: string | null; commissionDifference: string | null; unexpected: number; settlements: Settlement[]; pending: string; missing: string; missingDays: string[] }
+interface PosAcc { id: string; name: string; channel?: string; settlementDays?: number | null; lateDays?: number; rate: string | null; cardSales: string; settledGross: string; settledNet: string; commission: string; expectedCommission: string | null; commissionDifference: string | null; unexpected: number; settlements: Settlement[]; pending: string; missing: string; missingDays: string[] }
 interface PosRec { range: { from: string; to: string }; today: string; tolerance: string; lateDays: number; accounts: PosAcc[]; totals: { cardSales: string; settledGross: string; settledNet: string; commission: string; pending: string; missing: string; unexpected: number; rateMissing: number } }
 
 const pctTr = (v: string | null) => (v === null ? '—' : `%${Number(v).toLocaleString('tr-TR', { maximumFractionDigits: 2 })}`);
@@ -29,7 +30,7 @@ export function PosReconciliation() {
         <div className="stack">
           <p style={{ margin: 0 }}>
             {date(r.data.range.from)} – {date(r.data.range.to)}: kart satışı <strong><Money value={r.data.totals.cardSales} /></strong>, bankaya geçen brüt <strong><Money value={r.data.totals.settledGross} /></strong>, komisyon <strong><Money value={r.data.totals.commission} /></strong>.
-            {' '}{Number(r.data.totals.missing) > 0 ? <StatusBadge tone="critical">{r.data.lateDays} günden eski, bankaya geçmemiş <Money value={r.data.totals.missing} /></StatusBadge> : <StatusBadge tone="good">Eksik tahsilat yok</StatusBadge>}
+            {' '}{Number(r.data.totals.missing) > 0 ? <StatusBadge tone="critical">Ödeme süresi aşılmış, bankaya geçmemiş <Money value={r.data.totals.missing} /></StatusBadge> : <StatusBadge tone="good">Eksik tahsilat yok</StatusBadge>}
             {' '}{r.data.totals.unexpected ? <StatusBadge tone="warning">{r.data.totals.unexpected} geçişte beklenmeyen komisyon</StatusBadge> : null}
             {' '}{r.data.totals.rateMissing ? <StatusBadge tone="neutral">{r.data.totals.rateMissing} POS hesabında oran girilmedi</StatusBadge> : null}
           </p>
@@ -40,7 +41,7 @@ export function PosReconciliation() {
                 {r.data.accounts.map((a) => (
                   <tr key={a.id}>
                     <td>
-                      <button type="button" className="dj-linklike" aria-expanded={open === a.id} onClick={() => setOpen(open === a.id ? null : a.id)}>{a.name}</button>
+                      <button type="button" className="dj-linklike" aria-expanded={open === a.id} onClick={() => setOpen(open === a.id ? null : a.id)}>{a.name}</button>{a.channel && a.channel !== 'CARD' ? <div className="muted" style={{ fontSize: 'var(--dj-text-xs)' }}>{CHANNEL_LABEL[a.channel]} · {a.lateDays} günden eski alacak gecikmiş sayılır</div> : null}
                       <div className="muted" style={{ fontSize: 'var(--dj-text-xs)' }}>Oran {a.rate ? pctTr(a.rate) : 'girilmedi'} · {a.settlements.length} geçiş</div>
                     </td>
                     <td className="num"><Money value={a.cardSales} /></td>

@@ -6,15 +6,15 @@ import { date, KIND_LABEL } from '@/lib/format';
 import { Alert, Button, Card, EmptyState, ErrorState, Field, Loading, Money, PageHeader, SelectOptions, StatusBadge, ProcedureNote, useConfirm } from '@/components/ui';
 import { api } from '@/lib/api';
 import { useSubmit } from '@/lib/hooks';
-import { CountDialog, PosDialog, PosRateDialog } from '@/components/cash-dialogs';
+import { ChannelAccountDialog, CHANNEL_LABEL, CountDialog, PosDialog, PosRateDialog } from '@/components/cash-dialogs';
 import { bizName, branchName, useMeta } from '@/components/shell/meta';
 
-interface Acc { id: string; name: string; kind: string; businessId: string; branchId: string | null; isAvailable: boolean; informal: boolean; ibanLast4: string | null; posCommissionRate?: string | null; balance: string; lastDate: string | null; inflow: string; outflow: string; source: { name: string; coveredThrough: string | null } | null }
+interface Acc { id: string; name: string; kind: string; businessId: string; branchId: string | null; isAvailable: boolean; informal: boolean; ibanLast4: string | null; posCommissionRate?: string | null; collectionChannel?: string; settlementDays?: number | null; balance: string; lastDate: string | null; inflow: string; outflow: string; source: { name: string; coveredThrough: string | null } | null }
 
 export default function AccountsPage() {
   const meta = useMeta();
   const { data, error, loading, reload } = useApi<{ asOf: string; accounts: Acc[] }>('/hesaplar');
-  const [dialog, setDialog] = useState<null | { kind: 'pos'; acc: Acc } | { kind: 'count'; acc: Acc } | { kind: 'rate'; acc: Acc }>(null);
+  const [dialog, setDialog] = useState<null | { kind: 'pos'; acc: Acc } | { kind: 'count'; acc: Acc } | { kind: 'rate'; acc: Acc } | { kind: 'channel' }>(null);
   const canApprove = meta.permissions.includes('approve');
   const [filterBiz, setFilterBiz] = useState('');
   const canInformal = meta.permissions.includes('informal_cash');
@@ -60,7 +60,7 @@ export default function AccountsPage() {
           {groups.map((g) => {
             const rows = list.filter((a) => a.kind === g);
             return (
-              <Card key={g} title={g === 'BANK' ? 'Banka hesapları' : g === 'CASH' ? 'Kasalar' : 'Bekleyen POS (bankaya geçmemiş kart satışları)'}>
+              <Card key={g} title={g === 'BANK' ? 'Banka hesapları' : g === 'CASH' ? 'Kasalar' : 'Bekleyen tahsilat (bankaya geçmemiş kart, yemek kartı ve online platform satışları)'} actions={g === 'POS_PENDING' && meta.role === 'CENTER_ADMIN' ? <Button size="sm" onClick={() => setDialog({ kind: 'channel' })}>Tahsilat kanalı ekle</Button> : undefined}>
                 {rows.length ? (
                   <div className="dj-table-wrap">
                     <table className="dj-table">
@@ -68,7 +68,7 @@ export default function AccountsPage() {
                       <tbody>
                         {rows.map((a) => (
                           <tr key={a.id}>
-                            <td><Link href={`/kaynak?metric=${g === 'POS_PENDING' ? 'posPending' : 'availableCash'}&from=${data.asOf.slice(0, 8)}01&to=${data.asOf}&businessId=${a.businessId}${a.branchId ? `&branchId=${a.branchId}` : ''}`}>{a.name}</Link>{a.ibanLast4 ? <span className="muted"> ···{a.ibanLast4}</span> : null}{a.informal ? <> <StatusBadge tone="info">Belgesiz</StatusBadge></> : null}{g === 'POS_PENDING' ? <div className="muted" style={{ fontSize: 'var(--dj-text-xs)' }}>{a.posCommissionRate ? `Komisyon oranı %${Number(a.posCommissionRate).toLocaleString('tr-TR')}` : 'Komisyon oranı girilmedi'}</div> : null}</td>
+                            <td><Link href={`/kaynak?metric=${g === 'POS_PENDING' ? 'posPending' : 'availableCash'}&from=${data.asOf.slice(0, 8)}01&to=${data.asOf}&businessId=${a.businessId}${a.branchId ? `&branchId=${a.branchId}` : ''}`}>{a.name}</Link>{a.ibanLast4 ? <span className="muted"> ···{a.ibanLast4}</span> : null}{a.informal ? <> <StatusBadge tone="info">Belgesiz</StatusBadge></> : null}{g === 'POS_PENDING' ? <div className="muted" style={{ fontSize: 'var(--dj-text-xs)' }}><StatusBadge tone="neutral">{CHANNEL_LABEL[a.collectionChannel ?? 'CARD'] ?? 'Kart (POS)'}</StatusBadge> {a.posCommissionRate ? `Komisyon oranı %${Number(a.posCommissionRate).toLocaleString('tr-TR')}` : 'Komisyon oranı girilmedi'}{a.collectionChannel && a.collectionChannel !== 'CARD' ? ` · ${a.settlementDays != null ? `Ödeme süresi ${a.settlementDays} gün` : 'Ödeme süresi girilmedi'}` : null}</div> : null}</td>
                             <td>{bizName(meta, a.businessId)} · {branchName(meta, a.branchId)}</td>
                             <td className="num"><Money value={a.inflow} /></td>
                             <td className="num"><Money value={a.outflow} /></td>
@@ -79,7 +79,7 @@ export default function AccountsPage() {
                               {g === 'POS_PENDING' ? (
                                 <div className="row" style={{ gap: 6 }}>
                                   {Number(a.balance) > 0 ? <Button size="sm" onClick={() => setDialog({ kind: 'pos', acc: a })}>Banka geçişini kaydet</Button> : null}
-                                  {canApprove ? <Button size="sm" variant="ghost" onClick={() => setDialog({ kind: 'rate', acc: a })}>{a.posCommissionRate ? 'Oranı değiştir' : 'Komisyon oranı gir'}</Button> : null}
+                                  {canApprove ? <Button size="sm" variant="ghost" onClick={() => setDialog({ kind: 'rate', acc: a })}>{a.collectionChannel && a.collectionChannel !== 'CARD' ? 'Oran ve süreyi değiştir' : a.posCommissionRate ? 'Oranı değiştir' : 'Komisyon oranı gir'}</Button> : null}
                                 </div>
                               ) : null}
                               {g === 'CASH' && (!a.informal || canInformal) ? (
@@ -103,6 +103,7 @@ export default function AccountsPage() {
       ) : null}
       {dialog?.kind === 'pos' ? <PosDialog acc={dialog.acc} onClose={() => setDialog(null)} onDone={() => { setDialog(null); void reload(); }} /> : null}
       {dialog?.kind === 'rate' ? <PosRateDialog acc={dialog.acc} onClose={() => setDialog(null)} onDone={() => { setDialog(null); void reload(); }} /> : null}
+      {dialog?.kind === 'channel' ? <ChannelAccountDialog onClose={() => setDialog(null)} onDone={() => { setDialog(null); void reload(); }} /> : null}
       {dialog?.kind === 'count' ? <CountDialog acc={dialog.acc} onClose={() => setDialog(null)} onDone={() => void reload()} /> : null}
     </>
   );

@@ -2,6 +2,7 @@ import { Controller, Get, Query } from '@nestjs/common';
 import { z } from 'zod';
 import * as core from '@dijitai-finans/core';
 import { PrismaService } from '../common/prisma.service';
+import { posOpenDays } from '../accounts/accounts.controller';
 import { fmtDate, uuid } from '../common/validate';
 import { Auth, CenterStaff } from '../auth/decorators';
 import { AuthContext, canSeeBusiness, hasPermission, inScope, scopeFilter } from '../auth/context';
@@ -14,11 +15,14 @@ const SOURCE_LABEL: Record<string, string> = {
   RECEIVABLE: 'Vadeli alacak (kayıtlı)',
   PAYABLE: 'Vadeli borç (kayıtlı)',
   POS: 'Bankaya geçecek POS (komisyon öncesi)',
+  CHANNEL: 'Yemek kartı / online platform tahsilatı (komisyon öncesi)',
   RENT: 'Kira (tahakkuk edilmemiş ay, KDV hariç)',
   EXPENSE_CARD: 'Masraf kartı (kaydedilmemiş)',
   SALARY: 'Maaşlar (ödenmemiş ay)',
   LOAN: 'Kredi taksiti (anapara + faiz)',
 };
+
+const CHANNEL_GAP = 'Ödeme süresi tanımlı olmayan yemek kartı / platform hesabında tahsilat 30 gün sonra varsayıldı';
 
 interface Item extends core.ForecastItem { businessId: string; label: string; type?: core.CalendarType; branchId?: string | null }
 
@@ -59,8 +63,25 @@ export class ForecastController {
       if (foreign.length) gaps.push(`${foreign.length} döviz hesabı doğrulanmış kur olmadan tahmine katılmadı`);
       const tryAcc = mine.filter((a) => a.currency === 'TRY');
       const opening = tryAcc.filter((a) => a.isAvailable && (a.kind === 'CASH' || a.kind === 'BANK')).reduce((s, a) => s.plus(a.balance), new core.Decimal(0));
-      for (const a of tryAcc.filter((x) => x.kind === 'POS_PENDING' && new core.Decimal(x.balance).gt(0)))
-        items.push({ date: core.addDays(today, 1), amount: a.balance.toString(), certainty: 'ESTIMATED', source: 'POS', businessId: a.businessId, branchId: a.branchId, label: SOURCE_LABEL.POS, type: 'POS' });
+      const posAccs = tryAcc.filter((x) => x.kind === 'POS_PENDING' && new core.Decimal(x.balance).gt(0));
+      const chans = await tx.moneyAccount.findMany({ where: { id: { in: posAccs.map((a) => a.id) } }, select: { id: true, collectionChannel: true, settlementDays: true } });
+      const chOpen = await posOpenDays(tx, chans.filter((c) => c.collectionChannel !== 'CARD').map((c) => c.id), today);
+      for (const a of posAccs) {
+        const c = chans.find((x) => x.id === a.id);
+        if (!c || c.collectionChannel === 'CARD') {
+          items.push({ date: core.addDays(today, 1), amount: a.balance.toString(), certainty: 'ESTIMATED', source: 'POS', businessId: a.businessId, branchId: a.branchId, label: SOURCE_LABEL.POS, type: 'POS' });
+          continue;
+        }
+        // F3: her açık satış günü ödeme süresi sonunda (süre bilinmiyorsa 30 gün) beklenir; geçmişte kalanlar yarın
+        const sd = c.settlementDays ?? 30;
+        if (c.settlementDays == null && !gaps.includes(CHANNEL_GAP)) gaps.push(CHANNEL_GAP);
+        const byDate = new Map<string, core.Decimal>();
+        for (const d of chOpen.get(a.id) ?? []) {
+          const due = core.addDays(d.date, sd) > today ? core.addDays(d.date, sd) : core.addDays(today, 1);
+          byDate.set(due, (byDate.get(due) ?? new core.Decimal(0)).plus(d.open));
+        }
+        for (const [date, amt] of byDate) items.push({ date, amount: amt.toFixed(2), certainty: 'ESTIMATED', source: 'CHANNEL', businessId: a.businessId, branchId: a.branchId, label: SOURCE_LABEL.CHANNEL, type: 'POS' });
+      }
 
       // Kayıtlı vadeli alacak ve borçlar: cari + işletme bazında FIFO açık kalemler
       const lines = (await openLines(tx, ctx, today, { businessId: f.businessId })).filter((l) => bizOk(l.businessId));

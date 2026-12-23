@@ -9,7 +9,7 @@ import { AuthContext, canSeeBusiness, canSeeInformal, inScope, scopeFilter } fro
 import { loanPlans } from '../loans/loans.controller';
 import { leaseAccruals } from '../leases/leases.controller';
 import { LedgerService } from '../ledger/ledger.service';
-import { accountBalance } from '../accounts/accounts.controller';
+import { accountBalance, posOpenDays } from '../accounts/accounts.controller';
 
 const CountDto = z.object({
   accountId: uuid,
@@ -159,11 +159,15 @@ export class ReconciliationController {
       const items = await tx.reviewItem.findMany({ where: { status: 'OPEN' }, orderBy: { createdAt: 'desc' }, take: 200 });
       const users = await tx.user.findMany({ where: { role: { in: ['CENTER_ADMIN', 'FINANCE_STAFF'] }, status: 'ACTIVE' }, select: { id: true, name: true } });
       const today = core.todayInTz();
-      const posOld = await tx.$queryRaw<{ id: string; name: string; businessId: string; balance: string; oldest: Date }[]>`
-        SELECT a.id, a.name, a."businessId", SUM(l.amount)::text balance, MIN(l.date) oldest
-        FROM money_account a JOIN journal_line l ON l."moneyAccountId" = a.id
-        WHERE a.kind = 'POS_PENDING' AND ${scopeFilter(ctx.scope, 'a')}
-        GROUP BY a.id HAVING SUM(l.amount) > 0 AND MIN(l.date) FILTER (WHERE l.amount > 0) < (${today}::date - 3)`;
+      // Bekleyen tahsilat (kart POS, yemek kartı, online platform): kanalın gecikme eşiğini aşan açık gün varsa (kart 3 gün)
+      const posAccs = (await tx.moneyAccount.findMany({ where: { kind: 'POS_PENDING', active: true } })).filter((a) => inScope(ctx.scope, a.businessId, a.branchId));
+      const posOpen = await posOpenDays(tx, posAccs.map((a) => a.id), today);
+      const posOld = posAccs.flatMap((a) => {
+        const ch = a.collectionChannel as core.CollectionChannel;
+        const late = (posOpen.get(a.id) ?? []).filter((d) => core.daysBetween(d.date, today) > core.channelLateDays(ch, a.settlementDays, 3));
+        if (!late.length) return [];
+        return [{ id: a.id, name: a.name, businessId: a.businessId, channel: ch, balance: core.sum(late.map((d) => d.open)).toFixed(2), oldest: late[0].date }];
+      });
       const interco = await tx.$queryRaw<{ businessId: string; counterpartyBusinessId: string; balance: string }[]>`
         SELECT l."businessId", l."counterpartyBusinessId", SUM(l.amount)::text balance FROM journal_line l
         WHERE l.kind = 'INTERCO' AND ${scopeFilter(ctx.scope, 'l')} GROUP BY 1, 2`;
@@ -212,7 +216,7 @@ export class ReconciliationController {
           .filter((i) => !i.businessId || inScope(ctx.scope, i.businessId, i.branchId))
           .map((i) => ({ id: i.id, kind: i.kind, title: i.title, amount: i.amount?.toFixed(2) ?? null, businessId: i.businessId, branchId: i.branchId, refType: i.refType, refId: i.refId, createdAt: i.createdAt, assignedTo: users.find((u) => u.id === i.assignedToId)?.name ?? null, assignedToId: i.assignedToId })),
         checks: [
-          ...posOld.map((p) => ({ kind: 'POS_UNSETTLED', title: `${p.name}: ${fmtDate(p.oldest)} tarihinden beri bankaya geçmemiş POS`, amount: core.money(p.balance).toFixed(2), businessId: p.businessId })),
+          ...posOld.map((p) => ({ kind: 'POS_UNSETTLED', title: p.channel === 'CARD' ? `${p.name}: ${p.oldest} tarihinden beri bankaya geçmemiş POS` : `${p.name}: ${p.oldest} tarihinden beri tahsil edilmemiş ${core.COLLECTION_CHANNEL_LABEL[p.channel].toLocaleLowerCase('tr-TR')} alacağı (ödeme süresi aşıldı)`, amount: p.balance, businessId: p.businessId, href: '/hesaplar' })),
           ...[...pairs.entries()].filter(([, v]) => !v.isZero()).map(([k, v]) => ({ kind: 'INTERCO_MISMATCH', title: 'Grup içi cari bakiyeler eşleşmiyor', amount: v.toFixed(2), businessId: k.split('|')[0] })),
           ...stale.map((s) => ({ kind: 'SOURCE_STALE', title: `${s.name}: ${s.coveredThrough ? `${fmtDate(s.coveredThrough)} sonrası veri yok` : 'hiç veri alınmadı'}`, amount: null, businessId: s.businessId })),
           ...rentChecks,

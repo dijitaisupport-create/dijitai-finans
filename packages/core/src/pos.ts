@@ -16,6 +16,36 @@ export interface PosAccountInfo {
   name: string;
   /** Sözleşmedeki komisyon oranı (yüzde, ör. 1.8); bilinmiyorsa null */
   rate: string | null;
+  /** F3: tahsilat kanalı (varsayılan CARD) ve sözleşmedeki ödeme süresi (gün, bilinmiyorsa null) */
+  channel?: CollectionChannel;
+  settlementDays?: number | null;
+}
+
+/**
+ * F3 — tahsilat kanalları. Kart POS'u ertesi gün tek tek günleri yatırır; yemek kartı şirketi ve online platform
+ * genellikle bir dönemin (ör. 15 veya 30 gün) toplamını, komisyonu düşerek tek seferde öder. Pencere bu yüzden kanala göre.
+ */
+export type CollectionChannel = 'CARD' | 'MEAL_CARD' | 'ONLINE';
+export const COLLECTION_CHANNELS: CollectionChannel[] = ['CARD', 'MEAL_CARD', 'ONLINE'];
+export const COLLECTION_CHANNEL_LABEL: Record<CollectionChannel, string> = { CARD: 'Kart (POS)', MEAL_CARD: 'Yemek kartı', ONLINE: 'Online platform' };
+/** Oran bilinmezken kabul edilen en yüksek kesinti (yüzde); kart için kontrol ayarındaki değer kullanılır */
+const UNKNOWN_MAX_PCT: Record<Exclude<CollectionChannel, 'CARD'>, number> = { MEAL_CARD: 15, ONLINE: 40 };
+/** Komisyon oranı üst sınırı (giriş doğrulaması) */
+export const CHANNEL_MAX_RATE: Record<CollectionChannel, number> = { CARD: 20, MEAL_CARD: 30, ONLINE: 50 };
+
+/** Eşleştirme penceresi: kart 7 gün geriye ve en çok 4 gün birlikte; diğer kanallar ödeme süresi + 35 gün (aylık dönem), 45 güne kadar birlikte */
+export function channelMatchWindow(channel: CollectionChannel = 'CARD', settlementDays?: number | null): { maxLagDays: number; maxRun: number } {
+  if (channel === 'CARD') return { maxLagDays: Math.max(7, (settlementDays ?? 0) + 3), maxRun: 4 };
+  return { maxLagDays: (settlementDays ?? 35) + 35, maxRun: 45 };
+}
+
+/**
+ * Gecikme eşiği (gün): satış gününden bu kadar gün geçmiş ve tahsil edilmemiş tutar "gecikmiş" sayılır.
+ * Kart: ödeme süresi tanımlı değilse `cardDefault` (mevcut davranış); diğer kanallar ödeme süresi + 3 (bilinmiyorsa 33).
+ */
+export function channelLateDays(channel: CollectionChannel = 'CARD', settlementDays: number | null | undefined, cardDefault: number): number {
+  if (channel === 'CARD') return settlementDays == null ? cardDefault : Math.max(cardDefault, settlementDays + 1);
+  return (settlementDays ?? 30) + 3;
 }
 export type PosCheckStatus = 'MATCH' | 'COMMISSION_DIFF' | 'RATE_UNKNOWN';
 export interface PosCheck {
@@ -106,14 +136,23 @@ export function matchPosSettlement(p: {
   const dayNo = (d: string) => Date.UTC(Number(d.slice(0, 4)), Number(d.slice(5, 7)) - 1, Number(d.slice(8, 10))) / 86400000;
   const cands: (PosMatch & { score: number; start: string })[] = [];
   for (const acc of p.accounts) {
-    const days = (p.open.get(acc.id) ?? []).filter((d) => d.date < p.date && dayNo(p.date) - dayNo(d.date) <= maxLag);
-    for (let i = 0; i < days.length; i++) {
+    const ch = acc.channel ?? 'CARD';
+    const win = ch === 'CARD' && acc.settlementDays == null ? { maxLagDays: maxLag, maxRun } : channelMatchWindow(ch, acc.settlementDays);
+    // Kart dışı kanalda kesinti daha yüksek olabilir: oran tanımlıysa oran + 5 puan, değilse kanalın üst sınırı
+    const accLimit = ch === 'CARD' ? limit : Decimal.max(limit, acc.rate ? money(acc.rate).plus(5) : UNKNOWN_MAX_PCT[ch]);
+    let days = (p.open.get(acc.id) ?? []).filter((d) => d.date < p.date && dayNo(p.date) - dayNo(d.date) <= win.maxLagDays);
+    // Kart dışı kanal: ödeme en eski açık günden başlar (FIFO) ve ödeme süresi dolmamış günleri kapsamaz.
+    // Oran bilinmiyorsa yalnız süresi dolmuş günlerin tamamı aday olur (keyfi bir alt küme önerilmez).
+    const fifoOnly = ch !== 'CARD';
+    if (fifoOnly) days = days.filter((d) => dayNo(p.date) - dayNo(d.date) >= (acc.settlementDays ?? 0)).slice(0, win.maxRun);
+    for (let i = 0; i < (fifoOnly ? Math.min(1, days.length) : days.length); i++) {
       let g = new Decimal(0);
-      for (let k = i; k < Math.min(days.length, i + maxRun); k++) {
+      for (let k = fifoOnly && !acc.rate ? days.length - 1 : i; k < Math.min(days.length, i + win.maxRun); k++) {
+        if (fifoOnly && !acc.rate) g = days.slice(0, k).reduce((s, d) => s.plus(d.open), new Decimal(0));
         g = g.plus(days[k].open);
         if (n.gt(g)) continue;
         const c = checkPosSettlement({ gross: g, net: n, rate: acc.rate, tolerance: p.tolerance });
-        if (c.actualRate === null || money(c.actualRate).gt(limit)) continue;
+        if (c.actualRate === null || money(c.actualRate).gt(accLimit)) continue;
         const score = c.status === 'MATCH' ? 0 : c.status === 'COMMISSION_DIFF' ? 1 + Math.abs(Number(c.difference)) / 1e9 : 2;
         cands.push({ ...c, accountId: acc.id, accountName: acc.name, days: days.slice(i, k + 1).map((d) => d.date), score, start: days[i].date });
       }
