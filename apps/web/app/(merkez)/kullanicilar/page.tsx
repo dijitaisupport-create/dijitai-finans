@@ -3,7 +3,7 @@ import { FormEvent, useState } from 'react';
 import { api } from '@/lib/api';
 import { useApi, useSubmit, type Me } from '@/lib/hooks';
 import { ROLE_LABEL } from '@/lib/format';
-import { Alert, Button, Card, Dialog, EmptyState, ErrorState, Field, Loading, PageHeader, ProcedureNote, StatusBadge, useConfirm } from '@/components/ui';
+import { Alert, Button, Card, Dialog, EmptyState, ErrorState, Field, Loading, normalizeAmount, PageHeader, ProcedureNote, StatusBadge, useConfirm } from '@/components/ui';
 import { bizName, branchName, useMeta } from '@/components/shell/meta';
 import { type Perm, PERMS, PERM_LABEL } from '@/lib/permissions';
 
@@ -194,7 +194,7 @@ function PasswordForm({ user, onDone }: { user: User; onDone: () => void }) {
 function LimitForm({ user, onDone }: { user: User; onDone: () => void }) {
   const [unlimited, setUnlimited] = useState(!user.approvalLimit);
   const [limit, setLimit] = useState(user.approvalLimit ? Number(user.approvalLimit).toLocaleString('tr-TR', { maximumFractionDigits: 2 }) : '');
-  const norm = limit.trim().replace(/\./g, '').replace(',', '.');
+  const norm = normalizeAmount(limit);
   const valid = unlimited || /^\d{1,15}(\.\d{1,2})?$/.test(norm);
   const save = useSubmit(async () => {
     await api(`/kullanicilar/${user.id}/onay-limiti`, { method: 'PUT', json: { limit: unlimited ? null : norm } });

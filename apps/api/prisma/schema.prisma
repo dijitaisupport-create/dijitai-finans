@@ -2677,3 +2677,20 @@ model DocumentGap {
   @@unique([tenantId, id])
   @@map("document_gap")
 }
+
+/// F4: tedarikçi ödeme planı taksiti (borç kaydının vade dağılımı; defteri değiştirmez)
+model PaymentPlanInstallment {
+  id          String   @id @default(uuid()) @db.Uuid
+  tenantId    String   @db.Uuid
+  journalId   String   @db.Uuid
+  seq         Int
+  dueDate     DateTime @db.Date
+  amount      Decimal  @db.Decimal(18, 2)
+  createdById String   @db.Uuid
+  createdAt   DateTime @default(now())
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, journalId, seq])
+  @@index([tenantId, journalId])
+  @@map("payment_plan_installment")
+}

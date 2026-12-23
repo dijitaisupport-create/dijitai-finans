@@ -2,12 +2,13 @@
 import Link from 'next/link';
 import { useState } from 'react';
 import { useApi } from '@/lib/hooks';
+import { PaymentPlanDialog } from '@/components/payment-plan';
 import { date, monthName } from '@/lib/format';
 import { Alert, Card, EmptyState, ErrorState, Field, Loading, Money, PageHeader, ProcedureNote, Segmented, SelectOptions, StatusBadge, Tone } from '@/components/ui';
 import { bizName, branchName, useMeta } from '@/components/shell/meta';
 
 type DueStatus = 'OVERDUE' | 'DUE_SOON' | 'LATER';
-interface Payable { source: 'PAYABLE'; journalId: string; businessId: string; branchId: string | null; counterpartyId: string | null; counterparty: string | null; memo: string | null; date: string; dueDate: string; amount: string; open: string; daysOverdue: number; status: DueStatus }
+interface Payable { source: 'PAYABLE'; journalId: string; businessId: string; branchId: string | null; counterpartyId: string | null; counterparty: string | null; memo: string | null; date: string; dueDate: string; amount: string; open: string; daysOverdue: number; status: DueStatus; installment?: { seq: number; count: number } | null }
 interface CardDue { source: 'CARD'; cardId: string; name: string; businessId: string; branchId: string | null; category: string; counterparty: string | null; period: string; dueDate: string; expected: string | null; expectedBasis: string; daysOverdue: number; status: DueStatus }
 interface PriceChange { name: string; unit: string | null; previousPrice: string; currentPrice: string; changePct: string }
 interface InvoiceAlert { id: string; businessId: string; number: string; partyName: string; issueDate: string; status: string; taxExclusive: string; previous: { id: string; number: string; issueDate: string; taxExclusive: string } | null; totalChangePct: string | null; changes: PriceChange[]; effect: { price: string; quantity: string; driver: 'PRICE' | 'QUANTITY' | 'MIXED' | null; baseline: string | null } | null; reasons: string[] }
@@ -40,6 +41,8 @@ export default function DuePage() {
   const meta = useMeta();
   const [businessId, setBusiness] = useState('');
   const [show, setShow] = useState<'urgent' | 'all'>('urgent');
+  const [planFor, setPlanFor] = useState<string | null>(null);
+  const canPlan = meta.permissions.includes('approve');
   const d = useApi<Due>(`/odenecekler${businessId ? `?businessId=${businessId}` : ''}`);
   const where = (b: string, br: string | null) => `${bizName(meta, b)}${br ? ` · ${branchName(meta, br)}` : ''}`;
 
@@ -48,6 +51,9 @@ export default function DuePage() {
         .filter((r) => show === 'all' || r.status !== 'LATER')
         .sort((a, b) => a.dueDate.localeCompare(b.dueDate))
     : [];
+  // Ödeme planı düğmesi her borç kaydının ilk görünen satırında
+  const planRow = new Set<string>();
+  for (const r of rows) if (r.source === 'PAYABLE' && ![...planRow].some((k) => k.startsWith(`${r.journalId}|`))) planRow.add(`${r.journalId}|${r.dueDate}`);
 
   return (
     <>
@@ -120,13 +126,14 @@ export default function DuePage() {
                       r.source === 'PAYABLE' ? (
                         <tr key={`p-${r.journalId}-${r.dueDate}`}>
                           <td>{date(r.dueDate)}</td>
-                          <td><Link href={`/hareketler/${r.journalId}`}>{r.memo ?? 'Vadeli gider'}</Link><div className="muted" style={{ fontSize: 12 }}>Fatura veya borç · {date(r.date)}{r.open !== r.amount ? <> · toplam <Money value={r.amount} />, kalan aşağıda</> : null}</div></td>
+                          <td><Link href={`/hareketler/${r.journalId}`}>{r.memo ?? 'Vadeli gider'}</Link><div className="muted" style={{ fontSize: 12 }}>{r.installment ? <><StatusBadge tone="info">Taksit {r.installment.seq}/{r.installment.count}</StatusBadge> · </> : null}Fatura veya borç · {date(r.date)}{r.open !== r.amount ? <> · toplam <Money value={r.amount} />, kalan aşağıda</> : null}</div></td>
                           <td>{r.counterpartyId ? <Link href={`/cariler/${r.counterpartyId}`}>{r.counterparty}</Link> : <span className="muted">Cari yok</span>}</td>
                           <td>{where(r.businessId, r.branchId)}</td>
                           <td className="num"><strong><Money value={r.open} /></strong></td>
                           <td><StatusBadge tone={STATUS[r.status].tone}>{STATUS[r.status].label(r.daysOverdue)}</StatusBadge></td>
                           <td>
                             <Link className="dj-btn" data-size="sm" data-variant={r.status === 'OVERDUE' ? 'primary' : undefined} href={`/hareketler/yeni?${new URLSearchParams({ type: 'PAYABLE_PAYMENT', businessId: r.businessId, ...(r.counterpartyId ? { counterpartyId: r.counterpartyId } : {}), amount: r.open, memo: r.memo ?? '' })}`}>Ödemeyi gir</Link>
+                            {canPlan && planRow.has(`${r.journalId}|${r.dueDate}`) ? <button type="button" className="dj-btn" data-size="sm" data-variant="ghost" onClick={() => setPlanFor(r.journalId)}>{r.installment ? 'Ödeme planı' : 'Taksitlere böl'}</button> : null}
                           </td>
                         </tr>
                       ) : (
@@ -185,6 +192,7 @@ export default function DuePage() {
           </Card>
         </div>
       ) : null}
+      {planFor ? <PaymentPlanDialog journalId={planFor} onClose={() => setPlanFor(null)} onDone={() => { setPlanFor(null); void d.reload(); }} /> : null}
     </>
   );
 }

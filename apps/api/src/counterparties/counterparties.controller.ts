@@ -44,6 +44,8 @@ export interface OpenLine {
   date: Date;
   dueDate: Date | null;
   amount: Prisma.Decimal;
+  /** F4: ödeme planı taksiti (yoksa tek vade) */
+  installment?: { seq: number; count: number };
 }
 
 /** Bakiyeyi artıran yön +: alacakta borç kaydı, borçta alacak kaydı */
@@ -63,11 +65,30 @@ export async function openLines(tx: Tx, ctx: AuthContext, asOf: string, opts: { 
   const conds: Prisma.Sql[] = [scopeFilter(ctx.scope, 'l'), Prisma.sql`l.kind IN ('RECEIVABLE','PAYABLE')`, Prisma.sql`l.date <= ${asOf}::date`];
   if (opts.businessId) conds.push(Prisma.sql`l."businessId" = ${opts.businessId}::uuid`);
   if (opts.counterpartyId) conds.push(Prisma.sql`l."counterpartyId" = ${opts.counterpartyId}::uuid`);
-  return tx.$queryRaw<OpenLine[]>`
+  const rows = await tx.$queryRaw<OpenLine[]>`
     SELECT j.id AS "journalId", j.memo, l."branchId", l."counterpartyId", l."businessId", l.kind::text AS kind, l.date, j."dueDate", l.amount
     FROM journal_line l JOIN journal j ON j."tenantId" = l."tenantId" AND j.id = l."journalId"
     WHERE ${Prisma.join(conds, ' AND ')}
     ORDER BY l.date, j."createdAt"`;
+  return expandPaymentPlans(tx, rows);
+}
+
+/**
+ * F4: ödeme planı olan borç kaydının satırı, taksitlerine bölünür (aynı kayıt tarihi, taksit vadesi ve tutarı).
+ * Toplam değişmez; ödemeler en eski taksitten düşer (openQueue FIFO). Plan yalnız tek borç satırlı kayıtta kurulabilir.
+ */
+async function expandPaymentPlans(tx: Tx, rows: OpenLine[]): Promise<OpenLine[]> {
+  const ids = [...new Set(rows.filter((r) => r.kind === 'PAYABLE' && r.amount.lt(0)).map((r) => r.journalId))];
+  if (!ids.length) return rows;
+  const inst = await tx.paymentPlanInstallment.findMany({ where: { journalId: { in: ids } }, orderBy: [{ journalId: 'asc' }, { seq: 'asc' }] });
+  if (!inst.length) return rows;
+  const plan = new Map<string, typeof inst>();
+  for (const i of inst) plan.set(i.journalId, [...(plan.get(i.journalId) ?? []), i]);
+  return rows.flatMap((r) => {
+    const p = r.kind === 'PAYABLE' && r.amount.lt(0) ? plan.get(r.journalId) : undefined;
+    if (!p) return [r];
+    return p.map((i) => ({ ...r, memo: `${r.memo ?? ''} · Taksit ${i.seq}/${p.length}`.replace(/^ · /, ''), dueDate: i.dueDate, amount: i.amount.neg(), installment: { seq: i.seq, count: p.length } }));
+  });
 }
 
 /** Cari hesaplar (müşteri/tedarikçi) ve borç/alacak yaşlandırması. Patron rolüne kapalıdır. */

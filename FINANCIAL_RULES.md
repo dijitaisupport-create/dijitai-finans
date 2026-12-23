@@ -334,3 +334,10 @@ Tüm tutarlar mevcut hesap uçlarından gelir; denetçi yeni formül tanımlamaz
 - **Neye uygulanmaz:** satış, tahsilat, açılış, hesaplar arası transfer, gün sonu satış kararı, banka ekstresi eşleştirmesi, kredi taksiti (ayrı karar beklenir).
 - **Limit üstü:** sunucu 403 `APPROVAL_LIMIT` döner (tutar ve limit), kayıt oluşmaz; şube masrafı "Onay bekliyor" durumunda kalır ve listede "Onay limitinizin üzerinde" görünür. Daha yüksek limitli (veya sınırsız) onaylayıcı kesinleştirir. Kesinleşen kayıt değişmez.
 - **Testler:** `apps/api/test/f10-onay-limiti.test.ts`, `apps/web/e2e/f10-onay-limiti.spec.ts`.
+
+## 4zf4. Tedarikçi ödeme planı (sistem zinciri F4; `payment_plan_installment`, `GET/PUT/DELETE /api/odeme-plani/:journalId`)
+
+- **Ne yapar:** tek borç satırlı bir borç kaydının (vadeli gider/maliyet, onaylanmış gelen fatura) tutarını tarihli taksitlere böler. Yalnız vade dağılımıdır: defter, gider, cari bakiye ve KDV değişmez.
+- **Kurallar:** 2–60 taksit; vadeler kayıt tarihinden önce olamaz, artan sırada ve farklı günlerde; tutarlar > 0 ve toplamı borç tutarına kuruşu kuruşuna eşit. Ters kaydı yapılmış kayda ve satış/tahsilat kaydına plan kurulmaz. Kurma, değiştirme ve kaldırma "Onay" izni ister; denetim kaydı önce/sonra taksitleri tutar. Patron göremez.
+- **Etkisi:** ödenecekler (her taksit ayrı satır, "Taksit i/n"), cari ve grup yaşlandırması, 7/30/90 gün nakit tahmini ve vade hatırlatmaları taksit vadelerini kullanır. Ödemeler aynı caride en eski açık kalemden (FIFO) düşer; kısmi ödeme ilk taksiti kısmen kapatabilir. Plan kaldırılınca kayıt tek vadesine döner.
+- **Testler:** `apps/api/test/f4-odeme-plani.test.ts` (12.000 → 3 × 4.000; 5.000 ödeme → 2. taksitte 3.000 kalır; tahmin 7.000; doğrulama, yetki, kaldırma), `apps/web/e2e/f4-odeme-plani.spec.ts`.

@@ -153,13 +153,14 @@ export class BillsController {
       }
       const cps = new Map((await tx.counterparty.findMany({ select: { id: true, name: true } })).map((c) => [c.id, c.name]));
       const payables = [...groups.values()].flatMap((g) => {
-        const byJournal = new Map(g.map((l) => [l.journalId, l]));
-        const { items } = core.openQueue(g.map((l) => ({ date: fmtDate(l.date)!, dueDate: fmtDate(l.dueDate), amount: l.amount.neg().toString(), ref: l.journalId })), today);
+        // ref = satır sırası: ödeme planı taksitleri aynı kayda ait ayrı satırlardır
+        const { items } = core.openQueue(g.map((l, i) => ({ date: fmtDate(l.date)!, dueDate: fmtDate(l.dueDate), amount: l.amount.neg().toString(), ref: String(i) })), today);
         return items.map((it) => {
-          const src = byJournal.get(it.ref!)!;
+          const src = g[Number(it.ref)];
           return {
             source: 'PAYABLE' as const,
-            journalId: it.ref!,
+            journalId: src.journalId,
+            installment: src.installment ?? null,
             businessId: src.businessId,
             branchId: src.branchId,
             counterpartyId: src.counterpartyId,
