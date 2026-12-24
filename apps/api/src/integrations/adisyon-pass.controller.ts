@@ -20,7 +20,12 @@ const VerifyDto = z
     card: z.union([z.object({ qr: z.string().trim().min(10).max(300) }).strict(), z.object({ nfc: z.string().trim().min(4).max(300) }).strict()]),
     pin: z.string().regex(/^\d{6}$/, 'PIN 6 haneli olmalı'),
     terminalRef: z.string().trim().max(64).regex(/^[A-Za-z0-9._:-]*$/, 'Kasa kimliği yalnız harf, rakam ve . _ : - içerir').optional(),
+    /** LOGIN: kasaya giriş; ACTION: yetki isteyen işlemin onayı (iptal, indirim, ikram, kasa açma…) */
+    purpose: z.enum(['LOGIN', 'ACTION']).default('LOGIN'),
+    action: z.string().trim().min(2).max(60).optional(),
+    actionRef: z.string().trim().max(64).regex(/^[A-Za-z0-9._:-]*$/, 'İşlem kimliği yalnız harf, rakam ve . _ : - içerir').optional(),
   })
+  .refine((v) => v.purpose === 'LOGIN' || !!v.action, { message: 'İşlem onayında işlem adı gerekli', path: ['action'] })
   .strict();
 
 type ClientRow = { id: string; tenantId: string; kind: string; branchIds: string[]; valid: boolean };
@@ -112,13 +117,14 @@ export class AdisyonPassController {
       const br = await tx.branch.findUniqueOrThrow({ where: { id: d.branchId }, select: { id: true, name: true, code: true } });
       const at = new Date();
       await tx.integrationClient.update({ where: { id: c.id }, data: { lastUsedAt: at } });
-      await tx.auditLog.create({ data: { tenantId: c.tenantId, userId: h.userId, action: 'integration.pass_verify', entity: 'integration_client', entityId: c.id, data: { branchId: d.branchId, terminalRef: d.terminalRef ?? null, method: 'QR_PIN' } } });
+      await tx.auditLog.create({ data: { tenantId: c.tenantId, userId: h.userId, action: 'integration.pass_verify', entity: 'integration_client', entityId: c.id, data: { branchId: d.branchId, terminalRef: d.terminalRef ?? null, method: 'QR_PIN', purpose: d.purpose, action: d.action ?? null, actionRef: d.actionRef ?? null } } });
       return {
         subject: emp.id,
         name: emp.fullName,
         branch: { id: br.id, code: br.code, name: br.name },
         permissions: { cash: u.permissions.includes('branch_cash'), manager: u.permissions.includes('branch_manager') },
         method: 'QR_PIN',
+        purpose: d.purpose,
         verifiedAt: at.toISOString(),
       };
     });

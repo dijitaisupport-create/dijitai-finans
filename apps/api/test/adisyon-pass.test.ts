@@ -95,11 +95,16 @@ describe('Dijitai Pass ↔ Adisyon', () => {
     const v = ok(await verify({ branchId: br, card: { qr: a.qr }, pin: PIN, terminalRef: 'kasa-1' }));
     expect(v).toMatchObject({ subject: a.emp, name: 'Kasiyer Ayşe (sentetik)', branch: { id: br }, permissions: { cash: true, manager: false }, method: 'QR_PIN' });
     expect(JSON.stringify(v)).not.toMatch(SECRET_RE);
-    expect(Object.keys(v).sort()).toEqual(['branch', 'method', 'name', 'permissions', 'subject', 'verifiedAt']);
+    expect(Object.keys(v).sort()).toEqual(['branch', 'method', 'name', 'permissions', 'purpose', 'subject', 'verifiedAt']);
     expect(ok(await verify({ branchId: br, card: { qr: b.qr }, pin: PIN })).permissions).toEqual({ cash: false, manager: false });
+    // işlem onayı: aynı doğrulama, denetim kaydında işlem adıyla
+    expect(ok(await verify({ branchId: br, card: { qr: a.qr }, pin: PIN, purpose: 'ACTION', action: 'Adisyon iptali', actionRef: 'adisyon-1042' })).purpose).toBe('ACTION');
+    expect((await verify({ branchId: br, card: { qr: a.qr }, pin: PIN, purpose: 'ACTION' })).status).toBe(400);
+    const act = await t.db.auditLog.findFirstOrThrow({ where: { tenantId: t.tenantId, action: 'integration.pass_verify' }, orderBy: { createdAt: 'desc' } });
+    expect(act.data).toMatchObject({ purpose: 'ACTION', action: 'Adisyon iptali', actionRef: 'adisyon-1042' });
     expect(await t.db.journal.count({ where: { tenantId: t.tenantId } })).toBe(journals);
     expect(await t.db.loginSession.count({ where: { tenantId: t.tenantId } })).toBe(sessions);
-    expect(await t.db.auditLog.count({ where: { tenantId: t.tenantId, action: 'integration.pass_verify' } })).toBe(2);
+    expect(await t.db.auditLog.count({ where: { tenantId: t.tenantId, action: 'integration.pass_verify' } })).toBe(3);
     // anahtarsız, bozuk anahtar, izinsiz şube, NFC, bilinmeyen kart
     expect((await verify({ branchId: br, card: { qr: a.qr }, pin: PIN }, null)).status).toBe(401);
     expect((await verify({ branchId: br, card: { qr: a.qr }, pin: PIN }, `djf_ad_${'x'.repeat(43)}`)).status).toBe(401);

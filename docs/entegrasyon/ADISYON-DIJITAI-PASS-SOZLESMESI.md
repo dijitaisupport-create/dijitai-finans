@@ -19,6 +19,13 @@ Kasiyer veya garson Adisyon kasasında Dijitai Pass kartını okutup PIN'ini gir
 - Kişi doğrulandıysa personel kimliği, adı, şubesi ve kasa yetkisi.
 - Doğrulanmadıysa bir hata kodu.
 
+Aynı doğrulama iki yerde kullanılır:
+
+- **Giriş:** Kasaya oturum açarken (`purpose: LOGIN`).
+- **İşlem onayı:** İptal, indirim, ikram, iade, kasa açma veya gün sonu gibi yetki isteyen işlemlerde kart yeniden okutulur ve PIN girilir (`purpose: ACTION`). Böylece işlemi kimin onayladığı kesinleşir; başkasının açık oturumu kullanılamaz.
+
+Hangi işlemin hangi yetkiyi istediğini Adisyon belirler. Örneğin iptal ve indirim için `manager` veya `cash` aranabilir.
+
 Adisyon, dönen `subject` değerini kendi kasiyer kaydıyla eşleştirir. Adisyon'un kendi PIN girişi yedek olarak kalabilir; ikisini birlikte kullanmak Adisyon'un kararıdır.
 
 Bu bağlantının sınırları:
@@ -46,7 +53,8 @@ x-dijitai-entegrasyon: <anahtar>
   "branchId": "<Finans şube kimliği>",
   "card": { "qr": "<kartın QR içeriği>" },
   "pin": "123456",
-  "terminalRef": "kasa-1"
+  "terminalRef": "kasa-1",
+  "purpose": "LOGIN"
 }
 ```
 
@@ -55,6 +63,9 @@ Alanlar:
 - `branchId`: Finans şube kimliğidir. Adisyon'daki şube eşlemesinde bir kez tanımlanır ve anahtarın izinli şubelerinden biri olmalıdır.
 - `card`: Bugün yalnız `qr` kullanılabilir. `{ "nfc": ... }` gönderilirse `NFC_NOT_READY` döner.
 - `pin`: 6 rakamdır. Adisyon PIN'i saklamaz ve günlüğe yazmaz; isteği yalnız Finans'a iletir.
+- `purpose`: `LOGIN` kasaya giriştir (varsayılan). `ACTION` ise yetki isteyen bir işlemin onayıdır; o anda kartın yeniden okutulması ve PIN istenir.
+- `action`: `ACTION` için zorunludur, 2–60 karakterdir. Örnek: "Adisyon iptali", "İndirim", "İkram", "Kasa açma", "Gün sonu".
+- `actionRef`: İsteğe bağlıdır. İşlemin Adisyon'daki numarasıdır (ör. `adisyon-1042`) ve denetim kaydında görünür.
 - `terminalRef`: İsteğe bağlıdır, en fazla 64 karakterdir; yalnız harf, rakam ve . _ : - içerir. Hangi kasadan okutulduğunu denetim kaydında gösterir.
 
 Başarılı yanıt (200):
@@ -66,6 +77,7 @@ Başarılı yanıt (200):
   "branch": { "id": "…", "code": "on-halic", "name": "Onnumara Cafe" },
   "permissions": { "cash": true, "manager": false },
   "method": "QR_PIN",
+  "purpose": "LOGIN",
   "verifiedAt": "2026-12-24T09:30:00.000Z"
 }
 ```
@@ -99,7 +111,7 @@ Hata yanıtlarında kişinin adı veya kimliği yer almaz.
 - İstek yalnız Adisyon sunucusundan TLS ile gönderilir. Kasa cihazı Finans'ı doğrudan çağırmaz.
 - Hız sınırları: IP başına dakikada 240, anahtar başına dakikada 120 istek.
 - Denetim kaydı:
-  - Her başarılı doğrulama `integration.pass_verify` olarak kaydedilir: anahtar, şube, kasa referansı ve kişi.
+  - Her başarılı doğrulama `integration.pass_verify` olarak kaydedilir: anahtar, şube, kasa referansı, kişi, amaç, işlem adı ve işlem numarası.
   - Tanınmayan kart `integration.pass_rejected` olarak kaydedilir.
   - Hatalı PIN, kartın deneme sayacına işlenir.
 - Kapsam:
@@ -113,9 +125,10 @@ Hata yanıtlarında kişinin adı veya kimliği yer almaz.
 1. Ayarlara bir "Dijitai Pass" bölümü eklenir:
    - Anahtar sunucu gizli ayarında tutulur.
    - Finans şube kimliği, Adisyon şubesiyle eşlenir.
-2. Kasada "Dijitai Pass ile giriş" seçeneği olur: kamerayla QR okutulur, PIN girilir ve Adisyon sunucusu Finans'ı çağırır.
-3. Adisyon kasiyer kaydına bir kez `dijitaiPassSubject` alanı bağlanır. Eşleşme yoksa giriş reddedilir ve yöneticiye eşleme yapması söylenir.
-4. Finans'a ulaşılamazsa (zaman aşımı 5 saniye önerilir) kasa Adisyon PIN'ine düşer. Bu davranışı Adisyon belirler.
+2. Yetki isteyen işlemlerde (iptal, indirim, ikram, iade, kasa açma, gün sonu) onay penceresi kart + PIN ister ve `purpose: ACTION` ile çağırır. Dönen kişinin yetkisi yetmiyorsa işlem yapılmaz.
+3. Kasada "Dijitai Pass ile giriş" seçeneği olur: kamerayla QR okutulur, PIN girilir ve Adisyon sunucusu Finans'ı çağırır.
+4. Adisyon kasiyer kaydına bir kez `dijitaiPassSubject` alanı bağlanır. Eşleşme yoksa giriş reddedilir ve yöneticiye eşleme yapması söylenir.
+5. Finans'a ulaşılamazsa (zaman aşımı 5 saniye önerilir) kasa Adisyon PIN'ine düşer. Bu davranışı Adisyon belirler.
 
 ## 8. Durum
 
