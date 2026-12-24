@@ -44,6 +44,8 @@ const PUBLIC = new Set([
   'POST /api/terminal/teslimat/kimlik',
   'POST /api/terminal/teslimat/bul',
   'POST /api/terminal/teslimat/:id/kabul',
+  // Adisyon sunucusu: şube sınırlı entegrasyon anahtarı + kart + PIN (oturum açmaz)
+  'POST /api/entegrasyon/adisyon/pass/dogrula',
 ]);
 
 /** Patronun başarılı yanıt alabildiği uçlar: yalnız kendi hesabı ve özet */

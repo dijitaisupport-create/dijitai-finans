@@ -2711,3 +2711,22 @@ model AccountantReconLine {
   @@unique([tenantId, businessId, month, metric])
   @@map("accountant_recon_line")
 }
+
+/// Dijitai Pass ↔ Adisyon sunucudan sunucuya entegrasyon istemcisi (anahtar yalnız özetiyle)
+model IntegrationClient {
+  id          String    @id @default(uuid()) @db.Uuid
+  tenantId    String    @db.Uuid
+  kind        String
+  label       String
+  tokenHash   String    @unique(map: "integration_client_token_key")
+  tokenHint   String
+  branchIds   String[]  @default([]) @db.Uuid
+  createdById String    @db.Uuid
+  createdAt   DateTime  @default(now())
+  lastUsedAt  DateTime?
+  revokedAt   DateTime?
+  revokedById String?   @db.Uuid
+
+  @@unique([tenantId, id])
+  @@map("integration_client")
+}

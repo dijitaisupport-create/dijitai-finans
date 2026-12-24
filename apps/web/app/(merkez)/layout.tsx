@@ -109,6 +109,7 @@ const NAV: { group: string; collapsible?: boolean; items: NavItem[] }[] = [
     { href: '/entegrasyonlar', label: 'Entegrasyonlar', tabs: [
       { href: '/entegrasyonlar', label: 'Entegrasyon merkezi' },
       { href: '/aktarim', label: 'Veri aktarımı' },
+      { href: '/entegrasyonlar/adisyon', label: 'Adisyon bağlantısı', adminOnly: true },
     ] },
     { href: '/kullanicilar', label: 'Kullanıcılar', adminOnly: true },
     { href: '/sistem-durumu', label: 'Sistem ve kabul testi', adminOnly: true, tabs: [

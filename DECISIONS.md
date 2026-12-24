@@ -280,3 +280,9 @@ Kaynak: kullanıcının yüklediği `docs/DIJITAI-KURUMSAL-TASARIM-STANDARDI-V1.
 - Başarısız dosya yüklemeleri denetim kaydına neden koduyla yazılır; dosya adı yazılmaz.
 - Kota dolduğunda kritik belgeler için ek pay ve eksik belge kuyruğu yalnız öneri; ticari kural kullanıcı onayı bekliyor. Lisansta merkez kullanıcısı sayacı da onay bekliyor.
 - Gece yarısını geçen vardiya: dün başlayıp şu an süren vardiya ve açık mesai bugünün ekip merkezinde ve personel detayında görünür; ihtiyaç aralığı "şu an" karşılaştırması dakika bazında (22:45–01:45 desteklenir).
+
+## 2026-12-24 — Dijitai Pass ↔ Adisyon bağlantısı (v1, yayında değil)
+- Dijitai Pass, şube personelinin kimlik kartıdır (QR, ileride NFC + 6 haneli PIN). SSO veya müşteri sadakat uygulaması değildir.
+- Adisyon sunucusu, merkez yöneticisinin ürettiği şube sınırlı anahtarla `POST /api/entegrasyon/adisyon/pass/dogrula` çağırır. Finans kimlik, ad, şube ve kasa/yönetici bayraklarını döner; oturum ve kayıt açmaz.
+- Anahtar bir kez gösterilir ve yalnız özeti saklanır (integration_client). Arama SECURITY DEFINER `integration_client_lookup` ile yapılır, RLS korunur. Hatalı PIN, Finans'taki kart kilidine sayılır.
+- NFC NOT_READY durumundadır (NTAG 424 yok). Sözleşme: docs/entegrasyon/ADISYON-DIJITAI-PASS-SOZLESMESI.md.

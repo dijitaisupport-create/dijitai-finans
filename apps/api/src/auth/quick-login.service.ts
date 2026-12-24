@@ -244,7 +244,8 @@ export class QuickLoginService {
       }
       const now = new Date();
       if (c.lockedUntil && c.lockedUntil > now) return { fail: { status: 423, code: 'CARD_LOCKED', message: MSG.locked, extra: { lockedUntil: c.lockedUntil.toISOString() } } };
-      const dev = await tx.branchDevice.findUnique({ where: { id: device.id }, select: { lockedUntil: true } });
+      // Entegrasyon istemcisinde (ör. Adisyon kasası) Finans cihazı yoktur: yalnız kart kilidi uygulanır
+      const dev = device.id ? await tx.branchDevice.findUnique({ where: { id: device.id }, select: { lockedUntil: true } }) : null;
       if (dev?.lockedUntil && dev.lockedUntil > now) return { fail: { status: 423, code: 'DEVICE_LOCKED', message: `Bu cihazda çok fazla hatalı deneme yapıldı. ${core.LOCK_MIN} dakika sonra tekrar deneyin.` } };
       // Aynı cihazda aynı kartın bekleyen okutması yarım kalır (yeni okutma ayrı sayılır)
       const prev = await tx.quickLoginRequest.findMany({ where: { cardId: c.id, deviceId: device.id, status: 'PENDING' }, select: { id: true } });
@@ -430,7 +431,7 @@ export class QuickLoginService {
    * Kart sahibini PIN ile doğrular; oturum AÇMAZ, kayıt oluşturmaz (teslim alma gibi işlem onayı için). Hatalı PIN aynı
    * deneme sınırına sayılır (10 dk'da 5 hata → kart kilidi). Kimlik ancak doğru PIN'den sonra döner.
    */
-  async verifyHolder(device: { id: string; tenantId: string; branchId: string }, cardId: string, pin: string, method: 'CARD' = 'CARD') {
+  async verifyHolder(device: { id: string | null; tenantId: string; branchId: string }, cardId: string, pin: string, method: 'CARD' = 'CARD') {
     type Out = { fail: Fail } | { ok: { cardId: string; userId: string; employeeId: string } };
     const out = await this.db.tx({ tenantId: device.tenantId }, async (tx): Promise<Out> => {
       await tx.$queryRaw`SELECT id FROM staff_login_card WHERE id = ${cardId}::uuid FOR UPDATE`;
@@ -438,7 +439,8 @@ export class QuickLoginService {
       if (!c) return { fail: { status: 403, code: 'CARD_REJECTED', message: MSG.rejected } };
       const now = new Date();
       if (c.lockedUntil && c.lockedUntil > now) return { fail: { status: 423, code: 'CARD_LOCKED', message: MSG.locked } };
-      const dev = await tx.branchDevice.findUnique({ where: { id: device.id }, select: { lockedUntil: true } });
+      // Entegrasyon istemcisinde (ör. Adisyon kasası) Finans cihazı yoktur: yalnız kart kilidi uygulanır
+      const dev = device.id ? await tx.branchDevice.findUnique({ where: { id: device.id }, select: { lockedUntil: true } }) : null;
       if (dev?.lockedUntil && dev.lockedUntil > now) return { fail: { status: 423, code: 'DEVICE_LOCKED', message: `Bu cihazda çok fazla hatalı deneme yapıldı. ${core.LOCK_MIN} dakika sonra tekrar deneyin.` } };
       const problem = await this.cardProblem(tx, c, device.branchId);
       if (problem) {
