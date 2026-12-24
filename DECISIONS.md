@@ -280,3 +280,13 @@ Kaynak: kullanıcının yüklediği `docs/DIJITAI-KURUMSAL-TASARIM-STANDARDI-V1.
 - Başarısız dosya yüklemeleri denetim kaydına neden koduyla yazılır; dosya adı yazılmaz.
 - Kota dolduğunda kritik belgeler için ek pay ve eksik belge kuyruğu yalnız öneri; ticari kural kullanıcı onayı bekliyor. Lisansta merkez kullanıcısı sayacı da onay bekliyor.
 - Gece yarısını geçen vardiya: dün başlayıp şu an süren vardiya ve açık mesai bugünün ekip merkezinde ve personel detayında görünür; ihtiyaç aralığı "şu an" karşılaştırması dakika bazında (22:45–01:45 desteklenir).
+
+## 2026-12-25 — A7b Holy Cup Master gün cirosu kararları
+- Yol Adisyon → Master → Finans; Master günü aktarım onayından sonra bir kez gönderir (kullanıcı kararı).
+- Gelen ciro Z raporunun yerine geçer ve merkez onayına düşer; kendiliğinden deftere yazılmaz (kullanıcı kararı).
+- Şube ve ödeme tipi eşlemesi Finans'ta yapılır; eşlenmemiş tip günü bekletir (kullanıcı kararı).
+- Ayrı tablo (`external_day_revenue`): mevcut `DayEndReport` vardiya ve personel ister, dış kaynak için uygun değil.
+- Karar sonrası gelen düzeltme defteri değiştirmez; inceleme açılır, elle kapatılır.
+- Ciro brüt (KDV dahil) yazılır, mevcut gün sonu kuralıyla aynı; KDV hariç ve oran kırılımı bilgi olarak saklanır.
+- Yemek kartı hesap türü olmadığı için "yalnız inceleme" eşlemesiyle incelemeye düşer.
+

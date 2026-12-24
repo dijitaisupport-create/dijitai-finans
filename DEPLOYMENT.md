@@ -261,6 +261,13 @@ Migration içeren her sürümden önce sunucuda root ile çalıştırılır; can
 - Migration yok, yeni ortam değişkeni zorunlu değil (`PASSWORD_FAIL_LIMIT=10`, `PASSWORD_FAIL_WINDOW_MIN=15` varsayılan).
 - Nginx ve PostgreSQL ayarı değişmez. Geri dönüş: `release.sh 9b1d9614a4f6c6655f0d4d76d6a2538df2d1aaa6` (yalnız kod).
 
+### 9.17 A7b — Holy Cup Master gün cirosu alıcısı (yayın hazırlığı, 25.12.2026)
+- Taban: canlı e3d57d2 (22.12). Yalnız A7b eklenir; `claude/zincir-finans-f3-f10-f4-f9` dalı bu yayına dahil değildir.
+- 55→56 migration `20261231100000_external_day_revenue`: yalnız dört yeni tablo (external_source_key, external_branch_map, external_payment_map, external_day_revenue) ve bunların satır güvenliği. Var olan tabloya dokunmaz; e3d57d2 kodu yeni şemayla çalışır.
+- Yeni ortam değişkeni yok. Master tarafında gönderim kapalıdır (FINANS_SYNC=off); anahtar üretilip Master'a girilene kadar uca istek gelmez.
+- Sıra: `preflight.sh <sha>` → "ÖN KONTROL GEÇTİ" → `release.sh <sha>`.
+- Geri dönüş: `release.sh e3d57d2a2a8f32bf718ffe85ce48008c7b5c6d6f` (yalnız kod; yeni tablolar kalır, eski kod kullanmaz).
+
 ## 10. Yayın kapısı (her sürüm)
 
 - Birim, gerçek PostgreSQL entegrasyon, Playwright (masaüstü + mobil), tip kontrolü, lint ve derleme geçti.

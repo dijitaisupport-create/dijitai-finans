@@ -510,3 +510,9 @@ Yayın adayı f843ff5 korunuyor; yeni commit'ler aynı dalda (`claude/project-th
 - C: saatlik şifreli yedek (`BACKUP_KIND=hourly`, ayrı klasör, 48 saat), ortak `flock`, kurtarma noktası kartı ve uyarısı; zamanlayıcı yalnız `install-app.sh saatlik-yedek` ile açılır.
 - D: `docs/HIZ-SINIRI-INCELEMESI.md` (öneri; kod değişmedi). E: anahtar kılavuzunda tam dosya doğrulaması.
 - Testler: core 255, API 334 (+3 atlanan performans), hak denetimi 55 migration GEÇTİ. Rapor `docs/PAKET-10.2-TESLIM-RAPORU.md`.
+
+## 2026-12-25 — A7b Holy Cup Master gün cirosu (YAYIN YOK, yalnız yerel)
+- Alıcı uç `POST /api/entegrasyon/holy-cup-master/gun-cirosu` (makine anahtarı, sha256), merkez ekranı `/holy-cup-master` (bekleyen gün cirosu, karar, düzeltme kapatma, anahtar, şube ve ödeme eşlemesi).
+- Tekrar koruması: eventId, revizyon, `ext-day:<id>:<kod>` yevmiye anahtarı, aynı güne başka kaynaktan satış varsa yazma yok.
+- Testler: holy-cup-gun-cirosu 1/1; API 244/250 (önceden var olan 6 hata, bkz. HANDOVER); web tsc ve eslint temiz.
+
