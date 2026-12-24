@@ -58,6 +58,13 @@
 - Bekleyen kararlar: pilot şube ve koordinatı; mobil panel açık şubede 09.23 geçiş anahtarı kutusunun gizlenmesi; sayım/fire modülü (Paket 10'a bağlı).
 - Geri dönüş (yayından sonra): `release.sh 41a8b657c442984fc2aff098f90a1a3d682b6ab0`; mobil kaynaklı açık mesai varsa önce kapatılmalı.
 
+## A7b Holy Cup Master gün cirosu (dal `claude/a7b-canli-2`, canlı 8d1b208 üstüne) — YAYIN HAZIRLIĞI, henüz yayında değil
+- Kullanıcı kararı (2026-12-25): önce yalnız yerel; aynı gün A7b yayını istendi. Canlı anahtar, eşleme ve Master gönderimi ayrı onay.
+- Yeni migration `20261231100000_external_day_revenue` (ekleyici, 4 tablo, RLS, `external_key_lookup`). Uç ve işleyiş: `docs/HOLY_CUP_MASTER_GUN_CIROSU_SOZLESME.md`.
+- Ekran: Şube operasyonu › Holy Cup gün cirosu (`/holy-cup-master`).
+- Testler (8d1b208 tabanında, 25.12): API 356 geçti, 5 geçmedi, 3 atlandı (80 dosya); geçmeyen 5 testin hepsi bu bilgisayardaki OCR ortamına bağlı (ocr-runner 3, ocr-bench 1, ocr-test-merkezi 1). API ve web tsc, eslint temiz.
+- Yerel uçtan uca: Master gönderici → yerel Finans 4 kayıt (bir revizyon güncellemesi), ekrandan şube ve ödeme eşlemesi, karşılaştır kararı (sentetik veride aynı güne satış vardı → inceleme).
+
 ## Paket 09.23 — YAYINDA (41a8b65, 2026-12-18 ~09:39 TSİ; kullanıcı yazılı isteği 08:59)
 - Önceki canlı ffba06f. Ön kontrol GEÇTİ: yedek finans_finans_prod_20261218T063306Z.dump.age (R2 kopyası doğrulandı), geçici veritabanına geri yükleme birebir aynı, yeni migration geçici kopyada uygulandı, bakiye/karma 6 satır aynı. Kayıtlar: /root/dijitai-finans-preflight/20261218T063305Z/.
 - Migration 48/48, hatalı 0, son 20261226010000_quick_login. Yayın sonrası snapshot karşılaştırması GEÇTİ (bakiye/karma aynı, ana tablolarda sayı aynı, dengesiz 0; yalnız 6 yeni tablo eklendi, hepsi boş).
