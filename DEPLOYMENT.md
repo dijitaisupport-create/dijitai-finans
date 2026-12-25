@@ -261,7 +261,7 @@ Migration içeren her sürümden önce sunucuda root ile çalıştırılır; can
 - Migration yok, yeni ortam değişkeni zorunlu değil (`PASSWORD_FAIL_LIMIT=10`, `PASSWORD_FAIL_WINDOW_MIN=15` varsayılan).
 - Nginx ve PostgreSQL ayarı değişmez. Geri dönüş: `release.sh 9b1d9614a4f6c6655f0d4d76d6a2538df2d1aaa6` (yalnız kod).
 
-### 9.17 A7b — Holy Cup Master gün cirosu alıcısı (yayın hazırlığı, 25.12.2026)
+### 9.17 A7b — Holy Cup Master gün cirosu alıcısı (yayında: 01c3910, 25.12.2026)
 - Taban: canlı 8d1b208 (24.12; F3/F10/F4/F9 ve Adisyon Pass dahil, canlı sürüm 25.12'de sunucuda `readlink` ile görüldü). Yalnız A7b eklenir. e3d57d2 tabanlı ilk hazırlık (32b5c0f, `claude/a7b-canli`) yayınlanmadı; yayınlanmamalı, 8d1b208 kodunu geri alır.
 - 60→61 migration `20261231100000_external_day_revenue`: yalnız dört yeni tablo (external_source_key, external_branch_map, external_payment_map, external_day_revenue) ve bunların satır güvenliği. Var olan tabloya dokunmaz; 8d1b208 kodu yeni şemayla çalışır.
 - Yeni ortam değişkeni yok. Master tarafında gönderim kapalıdır (FINANS_SYNC=off); anahtar üretilip Master'a girilene kadar uca istek gelmez.

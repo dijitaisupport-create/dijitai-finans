@@ -1,6 +1,11 @@
 # Devir notu (HANDOVER)
 
-## Güncel canlı durum (22.12.2026)
+## Güncel canlı durum (25.12.2026)
+- Canlı: 01c3910c2537ba54841b0078304a53e79e74d8df (dal `claude/a7b-canli-2`: 8d1b208 + A7b Holy Cup gün cirosu), 61 migration,
+  2026-12-25 ~09:50 TSİ. Ön kontrol GEÇTİ, yedeği finans_finans_prod_20261225T064750Z. Dışarıdan: saglik 200, giris 200, yeni uç anahtarsız 401.
+  Oturum açılarak ekran denemesi yapılmadı. Anahtar ve eşleme girilmedi, Master gönderimi kapalı. Geri dönüş release.sh 8d1b208eeb3399385d8a759cfd606a9c311845d3 (yalnız kod).
+- Önceki: 8d1b208 (F3/F10/F4/F9 + Adisyon Pass), 60 migration; yayın saati bu belgeye işlenmemiş, 25.12'de sunucuda canlı görüldü.
+- Önceki:
 - Canlı: e3d57d2a2a8f32bf718ffe85ce48008c7b5c6d6f (0c74317 + geri yükleme testi canlıyla migration/tablo/satır karşılaştırır),
   55 migration, 2026-12-22 18:13 TSİ. Yedek finans_finans_prod_20261222T151019Z. Elle restore-test geçti (55/55, 123/123,
   282/282 satır, 9 sn). Geri dönüş release.sh 0c74317. Saatlik yedek ilk 24 saat 26/26 başarılı; 48 saat silmesi 23.12'de bakılacak.
@@ -58,7 +63,7 @@
 - Bekleyen kararlar: pilot şube ve koordinatı; mobil panel açık şubede 09.23 geçiş anahtarı kutusunun gizlenmesi; sayım/fire modülü (Paket 10'a bağlı).
 - Geri dönüş (yayından sonra): `release.sh 41a8b657c442984fc2aff098f90a1a3d682b6ab0`; mobil kaynaklı açık mesai varsa önce kapatılmalı.
 
-## A7b Holy Cup Master gün cirosu (dal `claude/a7b-canli-2`, canlı 8d1b208 üstüne) — YAYIN HAZIRLIĞI, henüz yayında değil
+## A7b Holy Cup Master gün cirosu (dal `claude/a7b-canli-2`, canlı 8d1b208 üstüne) — YAYINDA (01c3910, 2026-12-25)
 - Kullanıcı kararı (2026-12-25): önce yalnız yerel; aynı gün A7b yayını istendi. Canlı anahtar, eşleme ve Master gönderimi ayrı onay.
 - Yeni migration `20261231100000_external_day_revenue` (ekleyici, 4 tablo, RLS, `external_key_lookup`). Uç ve işleyiş: `docs/HOLY_CUP_MASTER_GUN_CIROSU_SOZLESME.md`.
 - Ekran: Şube operasyonu › Holy Cup gün cirosu (`/holy-cup-master`).
