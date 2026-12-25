@@ -46,7 +46,7 @@ test('firmasız otopark ortak Otopark faaliyetiyle açılır, ada özel yeni faa
   await page.getByRole('button', { name: 'Giriş yap' }).click();
   await page.waitForURL(/\/panel$/);
   await page.goto('/isletmeler');
-  const name = `Deneme Otopark ${test.info().project.name} ${Date.now()}`;
+  const name = `Zeytinlik Otopark ${test.info().project.name} ${Date.now()}`;
   await page.getByRole('button', { name: 'Firmasız nakit birimi ekle' }).click();
   const dialog = page.getByRole('dialog', { name: 'Firmasız nakit birimi ekle' });
   await dialog.getByLabel('Birim adı').fill(name);
