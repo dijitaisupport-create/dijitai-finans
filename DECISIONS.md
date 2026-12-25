@@ -288,5 +288,5 @@ Kaynak: kullanıcının yüklediği `docs/DIJITAI-KURUMSAL-TASARIM-STANDARDI-V1.
 - NFC NOT_READY durumundadır (NTAG 424 yok). Sözleşme: docs/entegrasyon/ADISYON-DIJITAI-PASS-SOZLESMESI.md.
 
 ## 2026-12-25 — Uygulama simgesi (favicon)
-- Kullanıcı seçimi: grafik gibi F (R1B). Yan çevrilmiş çubuk grafiği; üst çubuk ve nokta marka moru (#7A2BFF→#5F00E3), alt çubuklar beyaz, uçlar logodaki harfler gibi eğik, zemin lacivert #15182F.
-- Dosyalar: `public/favicon.ico` (16/32/48), `public/icons/favicon.svg`, `icon-192/512.png`, `icon-maskable-512.png` (güvenli alan %72), `apple-touch-icon.png` (köşesiz kare). Logo değişmedi; simge yalnız Finans ürününe özgüdür.
+- Kullanıcı seçimi: kendi çiziminden "dF" (K2). Beyaz d ile F aynı gövdeyi paylaşır, F'nin kısa kolu marka moru (#A56BFF→#7A2BFF), zemin lacivert (#1E2242→#111327). Önceki R1B tasarımı yayınlanmadan bırakıldı.
+- Dosyalar: `public/favicon.ico` (16/32/48), `public/icons/favicon.svg`, `icon-192/512.png`, `icon-maskable-512.png` (işaret %76 ölçekli, güvenli alanda), `apple-touch-icon.png` (köşesiz kare). Logo değişmedi; simge yalnız Finans ürününe özgüdür.
