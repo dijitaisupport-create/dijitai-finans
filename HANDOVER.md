@@ -1,6 +1,10 @@
 # Devir notu (HANDOVER)
 
 ## Güncel canlı durum (25.12.2026)
+- Canlı: 87bf1cee7e6619b8a7d70b9fad51d152a3c26001 (dal `claude/zincir-finans-f3-f10-f4-f9`: A7b + Pass v2 + firma resmî bilgileri
+  + kasa-şube bağı + faaliyet seçimi), 63 migration, 2026-12-25 23:37 TSİ. Ön kontrol GEÇTİ, yedek finans_finans_prod_20261225T203400Z
+  (R2 doğrulandı). Hak denetimi ve veri karşılaştırması geçti. Geri dönüş release.sh 01c3910c2537ba54841b0078304a53e79e74d8df (yalnız kod).
+- Önceki:
 - Canlı: 01c3910c2537ba54841b0078304a53e79e74d8df (dal `claude/a7b-canli-2`: 8d1b208 + A7b Holy Cup gün cirosu), 61 migration,
   2026-12-25 ~09:50 TSİ. Ön kontrol GEÇTİ, yedeği finans_finans_prod_20261225T064750Z. Dışarıdan: saglik 200, giris 200, yeni uç anahtarsız 401.
   Oturum açılarak ekran denemesi yapılmadı. Anahtar ve eşleme girilmedi, Master gönderimi kapalı. Geri dönüş release.sh 8d1b208eeb3399385d8a759cfd606a9c311845d3 (yalnız kod).
