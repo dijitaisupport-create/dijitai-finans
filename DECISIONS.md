@@ -286,3 +286,7 @@ Kaynak: kullanıcının yüklediği `docs/DIJITAI-KURUMSAL-TASARIM-STANDARDI-V1.
 - Adisyon sunucusu, merkez yöneticisinin ürettiği şube sınırlı anahtarla `POST /api/entegrasyon/adisyon/pass/dogrula` çağırır. Finans kimlik, ad, şube ve kasa/yönetici bayraklarını döner; oturum ve kayıt açmaz.
 - Anahtar bir kez gösterilir ve yalnız özeti saklanır (integration_client). Arama SECURITY DEFINER `integration_client_lookup` ile yapılır, RLS korunur. Hatalı PIN, Finans'taki kart kilidine sayılır.
 - NFC NOT_READY durumundadır (NTAG 424 yok). Sözleşme: docs/entegrasyon/ADISYON-DIJITAI-PASS-SOZLESMESI.md.
+
+## 2026-12-25 — Uygulama simgesi (favicon)
+- Kullanıcı seçimi: grafik gibi F (R1B). Yan çevrilmiş çubuk grafiği; üst çubuk ve nokta marka moru (#7A2BFF→#5F00E3), alt çubuklar beyaz, uçlar logodaki harfler gibi eğik, zemin lacivert #15182F.
+- Dosyalar: `public/favicon.ico` (16/32/48), `public/icons/favicon.svg`, `icon-192/512.png`, `icon-maskable-512.png` (güvenli alan %72), `apple-touch-icon.png` (köşesiz kare). Logo değişmedi; simge yalnız Finans ürününe özgüdür.
