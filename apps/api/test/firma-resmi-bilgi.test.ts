@@ -68,4 +68,16 @@ describe('Firma resmî bilgileri', () => {
     expect((await (await login(app, `yonetici@${other.slug}.test`)).post(url).send(body())).status).toBe(404);
     expect(await t.db.legalEntityMapping.count({ where: { businessId: t.businesses.A, taxId: { not: null } } })).toBe(0);
   });
+
+  it('şube kasası yalnız şubenin bağlı olduğu firmada açılır', async () => {
+    const t = await freshTenant('subekasa');
+    const admin = await login(app, `yonetici@${t.slug}.test`);
+    const link = (await t.db.branchAssignment.findFirst({ where: { tenantId: t.tenantId, validTo: null } }))!;
+    const wrong = Object.values(t.businesses).find((id) => id !== link.businessId)!;
+    const send = (businessId: string) => admin.post('/api/hesaplar').send({ businessId, branchId: link.branchId, kind: 'CASH', name: 'Yeni şube kasası' });
+    expect((await send(wrong)).body.code ?? (await send(wrong)).body.error?.code).toBe('BRANCH_BUSINESS_MISMATCH');
+    const made = await send(link.businessId);
+    expect(made.status).toBe(201);
+    expect((await t.db.moneyAccount.findUnique({ where: { id: made.body.id } }))?.branchId).toBe(link.branchId);
+  });
 });

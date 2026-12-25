@@ -192,11 +192,12 @@ export default function SetupGuidePage() {
             <StepForm submitLabel="Hesabı ekle" done={refresh}
               fields={[
                 { name: 'businessId', label: 'İşletme', type: 'select', options: names(meta) },
+                { name: 'branchId', label: 'Şube', type: 'select', optional: true, hint: 'Şube kasası için seçin; şube paneli yalnız kendi kasasını kullanır. Merkez hesabında boş bırakın.', options: meta.branches.filter((b) => b.businessId).map((b) => ({ id: b.id, name: `${b.name} (${meta.businesses.find((x) => x.id === b.businessId)?.shortName ?? ''})` })) },
                 { name: 'kind', label: 'Hesap türü', type: 'select', options: [{ id: 'BANK', name: 'Banka hesabı' }, { id: 'CASH', name: 'Kasa' }] },
                 { name: 'name', label: 'Hesap adı', type: 'text', placeholder: 'ör. Ziraat vadesiz veya Kafe kasası' },
                 { name: 'ibanLast4', label: 'IBAN son 4 hane', type: 'text', optional: true },
               ]}
-              onSubmit={(v) => api('/hesaplar', { method: 'POST', json: { businessId: v.businessId, kind: v.kind, name: v.name, ibanLast4: (v.ibanLast4 as string) || undefined } })} />
+              onSubmit={(v) => api('/hesaplar', { method: 'POST', json: { businessId: v.businessId, branchId: v.branchId || undefined, kind: v.kind, name: v.name, ibanLast4: (v.ibanLast4 as string) || undefined } })} />
           ) : readOnly}
         </Step>
 

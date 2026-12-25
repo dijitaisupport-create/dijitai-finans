@@ -76,6 +76,8 @@ export class AccountsController {
     const dto = AccountDto.parse(body);
     return this.db.tx(ctx, async (tx) => {
       if (!canSeeBusiness(ctx.scope, dto.businessId)) throw new DomainError('Kapsam dışı işletme', 'OUT_OF_SCOPE', 403);
+      // Şube hesabı yalnız şubenin bugün bağlı olduğu firmada açılır; yanlış firma seçimi şube panelini kasasız bırakır
+      if (dto.branchId && !(await tx.branchAssignment.findFirst({ where: { branchId: dto.branchId, businessId: dto.businessId, validTo: null } }))) throw new DomainError('Seçilen şube bu firmaya bağlı değil', 'BRANCH_BUSINESS_MISMATCH');
       const a = await tx.moneyAccount.create({ data: { tenantId: ctx.tenantId, ...dto, branchId: dto.branchId ?? null, isAvailable: dto.kind === 'CASH' || dto.kind === 'BANK' } });
       return { id: a.id };
     });

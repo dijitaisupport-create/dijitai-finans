@@ -6,7 +6,8 @@ Son güncelleme: 2026-12-11 (UTC). Çalışma dalı: `claude/ilk-surum`.
 - İşletme ve şubeler ekranında firma başına resmî unvan, vergi numarası (sağlama hanesi denetimli), vergi dairesi, adres, e-posta. Aynı başlangıç tarihi = yazım düzeltmesi (önceki değer denetim kaydında), ileri tarih = tarihçeli yeni kayıt. "Doğrulandı" yalnız vergi numarası ve dairesi girilince, kullanıcının işaretiyle.
 - Migration `20261231120000_firma_resmi_bilgi` (63., ekleyici). e-Fatura "bizim taraf" kontrolü artık tam numarayı kullanır.
 - Testler: API 365 (3 atlandı), ilgili ekran testleri 21, tip ve hak denetimi temiz. Ekran testlerinin tamamı bu değişiklikten sonra koşulmadı; yayından önce koşulacak.
-- Canlıda dört firma ekrandan açıldı; resmî bilgileri yayından sonra girilecek.
+- Kurulum › Banka ve kasa hesapları formuna isteğe bağlı şube seçimi eklendi; sunucu, şubenin bağlı olmadığı firmada kasa açmayı reddeder. Canlı sürümde bu seçim yok, bu yüzden şube kasaları yayından sonra açılacak.
+- Canlıda dört firma ve Kutsal Turizm'e bağlı iki şube (on-halic, on-macka) ekrandan açıldı; resmî bilgileri yayından sonra girilecek.
 
 ## 2026-12-25 — A7b gün cirosu + Dijitai Pass v2 birleşik sürümü (yayında değil)
 - Canlı 01c3910 (A7b) ile Pass v2 birleştirildi. Canlıya göre tek yeni migration: `20261231110000_adisyon_rolu` (61→62, ekleyici).
