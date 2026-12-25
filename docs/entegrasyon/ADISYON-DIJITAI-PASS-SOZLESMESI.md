@@ -136,10 +136,23 @@ Rolün verildiği yer: Finans › Personel › kişinin kartı › **Adisyon rol
 | 403 | CARD_REJECTED | Kart tanınmadı, iptal edildi, askıda, personel pasif veya şube dışı | "Kart kabul edilmedi" yaz |
 | 409 | CARD_NOT_ACTIVE | Kart henüz etkinleştirilmemiş | Personel önce Finans'ta ilk PIN'ini belirlemeli |
 | 409 | NFC_NOT_READY | NFC kart doğrulaması henüz yok | QR ile okut |
-| 401 | VERIFY_FAILED | PIN hatalı; `attemptsLeft` alanı kalan deneme sayısını verir | Kalan hakkı göster |
+| 401 | VERIFY_FAILED | PIN hatalı; kalan deneme sayısı `details.attemptsLeft` alanındadır | Kalan hakkı göster |
 | 423 | CARD_LOCKED | 10 dakikada 5 hatalı deneme yapıldı, kart kilitlendi | Kilidin açılmasını bekle. Kilit Finans'taki girişlerle ortaktır |
 | 400 | VALIDATION | Gövde biçimi hatalı | Hatayı düzelt |
 | 429 | RATE_LIMIT | Anahtar başına dakikada 120 istek sınırı aşıldı | Kısa süre bekleyip yeniden dene |
+
+Hata yanıtlarının gövdesi aynı biçimdedir; ek bilgi varsa `details` içindedir. Hatalı PIN örneği:
+
+```json
+{
+  "statusCode": 401,
+  "code": "VERIFY_FAILED",
+  "message": "… Kalan deneme: 4.",
+  "details": { "attemptsLeft": 4 }
+}
+```
+
+Son hak da hatalı kullanılırsa `VERIFY_FAILED` yerine 423 `CARD_LOCKED` döner ve `attemptsLeft` bulunmaz.
 
 Hata yanıtlarında kişinin adı veya kimliği yer almaz.
 

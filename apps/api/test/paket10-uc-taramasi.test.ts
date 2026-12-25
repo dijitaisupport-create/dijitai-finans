@@ -130,7 +130,7 @@ describe('Paket 10 — uç taraması', () => {
       const res = await sweep(agent, list);
       expect(res.filter((x) => x.status >= 500).map((x) => `${who} ${key(x.r)} ${x.status}`)).toEqual([]);
       // Oturum tarama boyunca açık kaldı (aksi halde 401'ler sonucu gizler)
-      expect(res.filter((x) => x.status === 401 && !PUBLIC.has(key(x.r)) && !['GET /api/auth/kartim', 'POST /api/auth/kart/pin', 'POST /api/terminal/sinama', 'POST /api/auth/cihaz/sinama'].includes(key(x.r))).map((x) => `${who} ${key(x.r)}`)).toEqual([]);
+      expect(res.filter((x) => x.status === 401 && !PUBLIC.has(key(x.r)) && !['GET /api/auth/kartim', 'POST /api/auth/kart/pin', 'POST /api/terminal/sinama', 'POST /api/auth/cihaz/sinama', 'POST /api/entegrasyon/holy-cup-master/gun-cirosu'].includes(key(x.r))).map((x) => `${who} ${key(x.r)}`)).toEqual([]);
       const ok = res.filter((x) => x.status >= 200 && x.status < 300).map((x) => key(x.r));
       expect(ok.filter((k) => !allowed.has(k)), `${who} için izinsiz başarılı yanıt`).toEqual([]);
     }

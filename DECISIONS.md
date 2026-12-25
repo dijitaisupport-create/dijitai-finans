@@ -296,3 +296,12 @@ Kaynak: kullanıcının yüklediği `docs/DIJITAI-KURUMSAL-TASARIM-STANDARDI-V1.
 - Rolü kaldırılan satır silinmez; kişi listede NULL rolle kalır. Böylece Adisyon boş liste (hata sayılır) görmeden erişimi kapatır.
 - Ana şubesi değişen kişinin eski şubedeki rolü kendiliğinden NULL olur; yeni şubede rol elle seçilir.
 - Listede `active`, kart doğrulamasıyla aynı kuralı izler: işten ayrılan, hesabı kapalı veya hesabı o şubede yetkisiz kişi `false`.
+
+## 2026-12-25 — A7b Holy Cup Master gün cirosu kararları
+- Yol Adisyon → Master → Finans; Master günü aktarım onayından sonra bir kez gönderir (kullanıcı kararı).
+- Gelen ciro Z raporunun yerine geçer ve merkez onayına düşer; kendiliğinden deftere yazılmaz (kullanıcı kararı).
+- Şube ve ödeme tipi eşlemesi Finans'ta yapılır; eşlenmemiş tip günü bekletir (kullanıcı kararı).
+- Ayrı tablo (`external_day_revenue`): mevcut `DayEndReport` vardiya ve personel ister, dış kaynak için uygun değil.
+- Karar sonrası gelen düzeltme defteri değiştirmez; inceleme açılır, elle kapatılır.
+- Ciro brüt (KDV dahil) yazılır, mevcut gün sonu kuralıyla aynı; KDV hariç ve oran kırılımı bilgi olarak saklanır.
+- Yemek kartı, F3'teki yemek kartı hesabına (bekleyen POS, MEAL_CARD kanalı) eşlenir; hesap tanımlı değilse "yalnız inceleme" seçilir.

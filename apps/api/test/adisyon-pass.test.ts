@@ -114,6 +114,7 @@ describe('Dijitai Pass ↔ Adisyon', () => {
     // hatalı PIN: kimlik dönmez, kalan deneme; 5 hatada kart kilitlenir (Finans'taki aynı sınır)
     const w = await verify({ branchId: br, card: { qr: b.qr }, pin: '000000' });
     expect(w.status).toBe(401);
+    expect(w.body).toMatchObject({ code: 'VERIFY_FAILED', details: { attemptsLeft: 4 } });
     expect(JSON.stringify(w.body)).not.toContain('Garson');
     for (let i = 0; i < 4; i++) await verify({ branchId: br, card: { qr: b.qr }, pin: '000000' });
     expect((await verify({ branchId: br, card: { qr: b.qr }, pin: PIN })).body.code).toBe('CARD_LOCKED');

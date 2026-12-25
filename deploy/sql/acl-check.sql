@@ -1,5 +1,5 @@
 -- Paket 10.1 — uygulama rolü (finans_app) tablo hakları denetimi. SALT OKUNUR; hiçbir şeyi değiştirmez.
--- Beklenen haklar, 61 migration'lı şemada (Dijitai Pass v2) test ortamında doğrulanan asgari kümedir (tüm API testleri bu haklarla geçer).
+-- Beklenen haklar, 62 migration'lı şemada (A7b + Dijitai Pass v2) test ortamında doğrulanan asgari kümedir (tüm API testleri bu haklarla geçer).
 -- Kullanım (sunucuda, yayından sonra): sudo -u postgres psql -d finans_prod -f deploy/sql/acl-check.sql
 -- Çıktı boşsa ve son satır "HAK DENETİMİ GEÇTİ" ise haklar beklenen kümeyle aynıdır.
 WITH expected(t, privs) AS (VALUES
@@ -59,6 +59,10 @@ WITH expected(t, privs) AS (VALUES
   ('expense_category', 'SELECT,INSERT,UPDATE'),
   ('expense_draft', 'SELECT,INSERT,UPDATE'),
   ('expense_reimbursement', 'SELECT,INSERT,UPDATE'),
+  ('external_branch_map', 'SELECT,INSERT,UPDATE,DELETE'),
+  ('external_day_revenue', 'SELECT,INSERT,UPDATE'),
+  ('external_payment_map', 'SELECT,INSERT,UPDATE,DELETE'),
+  ('external_source_key', 'SELECT,INSERT,UPDATE'),
   ('goods_receipt', 'SELECT,INSERT,UPDATE'),
   ('goods_receipt_invoice', 'SELECT,INSERT,DELETE'),
   ('goods_receipt_line', 'SELECT,INSERT'),
