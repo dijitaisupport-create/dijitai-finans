@@ -10,7 +10,7 @@ export const metadata: Metadata = {
   description: 'Grup finans paneli ve patron özeti',
   applicationName: 'Dijitai Finans',
   appleWebApp: { capable: true, title: 'Dijitai Finans', statusBarStyle: 'default' },
-  icons: { icon: [{ url: '/favicon.ico', sizes: '16x16 32x32 48x48' }, { url: '/icons/favicon.svg', type: 'image/svg+xml' }, { url: '/icons/icon-192.png', sizes: '192x192', type: 'image/png' }], apple: [{ url: '/icons/apple-touch-icon.png', sizes: '180x180' }] },
+  icons: { icon: [{ url: '/icons/icon-192.png', sizes: '192x192', type: 'image/png' }], apple: [{ url: '/icons/apple-touch-icon.png', sizes: '180x180' }] },
   formatDetection: { telephone: false },
 };
 // interactiveWidget: Android Chrome'da klavye açılınca düzen küçülür; sabit işlem çubuğu klavyenin altında kalmaz

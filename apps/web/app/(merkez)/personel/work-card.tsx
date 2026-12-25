@@ -43,6 +43,7 @@ export function WorkCardForm({ id, roles, people, canEdit, onDone }: { id: strin
         </details>
       ) : null}
       {meta.role === 'CENTER_ADMIN' ? <LoginCardSection employeeId={id} /> : null}
+      {meta.role === 'CENTER_ADMIN' ? <AdisyonRoleSection employeeId={id} active={c.data.active} /> : null}
     </>
   );
 }
@@ -257,5 +258,53 @@ function LoginCardSection({ employeeId }: { employeeId: string }) {
       ) : null}
       {r.data.canManage ? <a className="dj-btn" data-size="sm" href={`/personel/giris-kartlari?p=${employeeId}`}>Hızlı girişi yönet</a> : null}
     </section>
+  );
+}
+
+type AdisyonRole = 'mudur' | 'kasiyer' | 'garson';
+interface AdisyonRoleRow { branchId: string; branch: string; home: boolean; role: AdisyonRole | null }
+const ADISYON_ROLES = [{ id: 'mudur', name: 'Müdür' }, { id: 'kasiyer', name: 'Kasiyer' }, { id: 'garson', name: 'Garson' }];
+
+/** Dijitai Pass sözleşmesi v2: kişinin şube başına Adisyon rolü. Rol seçilmemişse kişi o şubede Adisyon'a giremez. */
+function AdisyonRoleSection({ employeeId, active }: { employeeId: string; active: boolean }) {
+  const r = useApi<{ items: AdisyonRoleRow[]; canManage: boolean }>(`/personel/${employeeId}/adisyon-rol`);
+  if (r.error) return <ErrorState error={r.error} onRetry={r.reload} />;
+  if (!r.data) return <Loading />;
+  const main = r.data.items.filter((x) => x.home || x.role);
+  const rest = r.data.items.filter((x) => !x.home && !x.role);
+  const rows = (list: AdisyonRoleRow[]) => list.map((x) => <AdisyonRoleField key={`${x.branchId}-${x.role ?? ''}`} employeeId={employeeId} row={x} canManage={r.data!.canManage} active={active} onSaved={r.reload} />);
+  return (
+    <section className="stack" aria-labelledby={`adisyon-rol-${employeeId}`} style={{ gap: 6, marginTop: 'var(--dj-space-4)' }}>
+      <h3 id={`adisyon-rol-${employeeId}`} style={{ fontSize: 'var(--dj-text-md)', margin: 0 }}>Adisyon rolü</h3>
+      <p className="dj-small muted" style={{ margin: 0 }}>Kişinin Adisyon kasasındaki yetkisi. Rol seçilmezse o şubede Adisyon’a giremez. Değişiklik Adisyon’a birkaç dakika içinde yansır.</p>
+      {rows(main)}
+      {rest.length ? (
+        <details className="dj-more">
+          <summary>{main.length ? 'Diğer şubeler' : 'Şubeler'} ({rest.length})</summary>
+          <div className="stack" style={{ gap: 6 }}>{rows(rest)}</div>
+        </details>
+      ) : null}
+      {!r.data.items.length ? <p className="dj-small muted" style={{ margin: 0 }}>Personelin işvereni olan işletmeye bağlı etkin şube yok.</p> : null}
+      {!r.data.canManage ? <p className="dj-small muted" style={{ margin: 0 }}>Rolü, kullanıcı yönetimi izni olan yönetici değiştirir.</p> : null}
+    </section>
+  );
+}
+
+function AdisyonRoleField({ employeeId, row, canManage, active, onSaved }: { employeeId: string; row: AdisyonRoleRow; canManage: boolean; active: boolean; onSaved: () => Promise<void> | void }) {
+  const [role, setRole] = useState<string>(row.role ?? '');
+  const s = useSubmit(async (e: FormEvent) => {
+    e.preventDefault();
+    await api(`/personel/${employeeId}/adisyon-rol`, { method: 'PUT', json: { branchId: row.branchId, role: role || null } });
+    await onSaved();
+  });
+  const changed = role !== (row.role ?? '');
+  return (
+    <form onSubmit={s.run} className="stack" style={{ gap: 6 }}>
+      <Field label={`${row.branch}${row.home ? ' (ana şube)' : ''}`}>
+        {(id) => <select id={id} value={role} disabled={!canManage || s.busy || (!active && !row.role)} onChange={(e) => setRole(e.target.value)}><SelectOptions items={ADISYON_ROLES} placeholder="Yok, Adisyon’a giremez" /></select>}
+      </Field>
+      {s.error ? <Alert tone="critical" title="Rol kaydedilemedi">{s.error.message}</Alert> : null}
+      {changed ? <div><Button type="submit" size="sm" busy={s.busy}>Rolü kaydet</Button></div> : null}
+    </form>
   );
 }

@@ -34,3 +34,25 @@ test('finans çalışanı Adisyon bağlantı ekranını açamaz', async ({ page 
   const r = await page.request.get('/api/entegrasyon-istemcileri');
   expect(r.status()).toBe(403);
 });
+
+test('personel kartında şube başına Adisyon rolü seçilir ve kalıcı olur', async ({ page }) => {
+  await loginAs(page, 'yonetici');
+  await page.goto('/personel');
+  const list = await (await page.request.get('/api/personel')).json();
+  const emp = (list.items as { id: string; fullName: string; active: boolean; branchId: string | null }[]).find((x) => x.active && x.branchId)!;
+  const open = async () => {
+    await page.goto('/personel');
+    await page.getByRole('row').filter({ hasText: emp.fullName }).first().getByRole('button', { name: 'Görev ve vardiya kartı' }).click();
+    return page.getByRole('region', { name: 'Adisyon rolü' });
+  };
+  for (const [value, label] of [['garson', 'Garson'], ['', 'Yok']] as const) {
+    const sec = await open();
+    const sel = sec.getByLabel(/ana şube/);
+    if ((await sel.inputValue()) === value) continue;
+    await sel.selectOption(value);
+    await sec.getByRole('button', { name: 'Rolü kaydet' }).click();
+    await expect(sec.getByRole('button', { name: 'Rolü kaydet' })).toHaveCount(0);
+    const r = await (await page.request.get(`/api/personel/${emp.id}/adisyon-rol`)).json();
+    expect(r.items[0].role, label).toBe(value || null);
+  }
+});

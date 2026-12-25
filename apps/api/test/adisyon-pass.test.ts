@@ -95,7 +95,7 @@ describe('Dijitai Pass ↔ Adisyon', () => {
     const v = ok(await verify({ branchId: br, card: { qr: a.qr }, pin: PIN, terminalRef: 'kasa-1' }));
     expect(v).toMatchObject({ subject: a.emp, name: 'Kasiyer Ayşe (sentetik)', branch: { id: br }, permissions: { cash: true, manager: false }, method: 'QR_PIN' });
     expect(JSON.stringify(v)).not.toMatch(SECRET_RE);
-    expect(Object.keys(v).sort()).toEqual(['branch', 'method', 'name', 'permissions', 'purpose', 'subject', 'verifiedAt']);
+    expect(Object.keys(v).sort()).toEqual(['adisyonRole', 'branch', 'method', 'name', 'permissions', 'purpose', 'subject', 'verifiedAt']);
     expect(ok(await verify({ branchId: br, card: { qr: b.qr }, pin: PIN })).permissions).toEqual({ cash: false, manager: false });
     // işlem onayı: aynı doğrulama, denetim kaydında işlem adıyla
     expect(ok(await verify({ branchId: br, card: { qr: a.qr }, pin: PIN, purpose: 'ACTION', action: 'Adisyon iptali', actionRef: 'adisyon-1042' })).purpose).toBe('ACTION');
@@ -137,5 +137,86 @@ describe('Dijitai Pass ↔ Adisyon', () => {
     expect(r2.body.code).toBe('BRANCH_NOT_ALLOWED');
     // diğer müşterinin şubesiyle anahtar üretilemez
     expect((await two.y.post('/api/entegrasyon-istemcileri').send({ label: 'Hatalı', branchIds: [one.br] })).status).toBe(422);
+  });
+
+  it('v2: şube başına Adisyon rolü, doğrulama yanıtı ve personel listesi', async () => {
+    const { t, y, br, otherBr, staff } = await setup('adisyon-v2');
+    const a = await staff('Kasiyer Ayşe (sentetik)', true);
+    const b = await staff('Garson Bora (sentetik)', false);
+    const token = ok(await y.post('/api/entegrasyon-istemcileri').send({ label: 'Adisyon', branchIds: [br] }), 201).token as string;
+    const api = request(app.getHttpServer());
+    const list = (branchId = br, tk: string | null = token) => {
+      const r = api.get('/api/entegrasyon/adisyon/personel').query({ branchId });
+      return tk ? r.set(H, tk) : r;
+    };
+    const one = async (id: string) => ok(await list()).staff.find((x: { subject: string }) => x.subject === id);
+    const verify = async (qr: string) => ok(await api.post('/api/entegrasyon/adisyon/pass/dogrula').set(H, token).send({ branchId: br, card: { qr }, pin: PIN }));
+    const set = (id: string, role: string | null, branchId = br, who = y) => who.put(`/api/personel/${id}/adisyon-rol`).send({ branchId, role });
+
+    // varsayılan: rol yok (kasa yetkisinden türetilmez)
+    expect((await verify(a.qr)).adisyonRole).toBeNull();
+    // yalnız merkez yöneticisi; geçersiz rol reddedilir
+    const f = await login(app, `finans1@${t.slug}.test`);
+    const o = await login(app, `patron@${t.slug}.test`);
+    expect((await set(a.emp, 'mudur', br, f)).status).toBe(403);
+    expect((await set(a.emp, 'mudur', br, o)).status).toBe(403);
+    expect((await f.get(`/api/personel/${a.emp}/adisyon-rol`)).status).toBe(403);
+    expect((await set(a.emp, 'sahip')).status).toBe(400);
+    ok(await set(a.emp, 'kasiyer'));
+    ok(await set(b.emp, 'garson'));
+    expect(ok(await y.get(`/api/personel/${a.emp}/adisyon-rol`)).items[0]).toMatchObject({ branchId: br, home: true, role: 'kasiyer' });
+    expect((await verify(a.qr)).adisyonRole).toBe('kasiyer');
+    const audits = () => t.db.auditLog.count({ where: { tenantId: t.tenantId, action: 'employee.adisyon_role' } });
+    const n = await audits();
+    ok(await set(a.emp, 'kasiyer'));
+    expect(await audits()).toBe(n);
+
+    // liste: yalnız dört alan, sır ve maaş yok; denetim kaydında anahtar, şube, sayı
+    const res = ok(await list());
+    expect(Object.keys(res).sort()).toEqual(['branchId', 'staff']);
+    expect(res.branchId).toBe(br);
+    for (const p of res.staff) expect(Object.keys(p).sort()).toEqual(['active', 'adisyonRole', 'name', 'subject']);
+    expect(JSON.stringify(res)).not.toMatch(SECRET_RE);
+    expect(await one(a.emp)).toEqual({ subject: a.emp, name: 'Kasiyer Ayşe (sentetik)', adisyonRole: 'kasiyer', active: true });
+    const log = await t.db.auditLog.findFirstOrThrow({ where: { tenantId: t.tenantId, action: 'integration.staff_list' }, orderBy: { createdAt: 'desc' } });
+    expect(log.data).toEqual({ branchId: br, count: res.staff.length });
+    expect(log.entityId).toBeTruthy();
+
+    // hatalar
+    expect((await list(br, null)).body.code).toBe('INTEGRATION_AUTH');
+    expect((await list(br, `djf_ad_${'x'.repeat(43)}`)).status).toBe(401);
+    expect((await list(otherBr)).body.code).toBe('BRANCH_NOT_ALLOWED');
+    expect((await list('bozuk')).status).toBe(400);
+
+    // rol kaldırılınca kişi listede null rolle kalır
+    ok(await set(b.emp, null));
+    expect(await one(b.emp)).toMatchObject({ adisyonRole: null, active: true });
+    // hesabın askıya alınması
+    const bu = (await t.db.employee.findUniqueOrThrow({ where: { id: b.emp } })).userId!;
+    await t.db.user.update({ where: { id: bu }, data: { status: 'DISABLED' } });
+    expect((await one(b.emp)).active).toBe(false);
+    // şube değişince eski şubedeki rol kapanır, kişi listeden düşmez
+    ok(await y.put(`/api/personel/${a.emp}/kart`).send({ branchId: null }));
+    expect(await one(a.emp)).toMatchObject({ adisyonRole: null });
+    // işten ayrılan: etkin değil; pasif kişiye rol verilmez
+    ok(await y.put(`/api/personel/${a.emp}/kart`).send({ endDate: '2026-01-02' }));
+    expect((await one(a.emp)).active).toBe(false);
+    expect((await set(a.emp, 'garson')).body.code).toBe('INACTIVE');
+  });
+
+  it('v2: başka müşterinin personeli, şubesi ve listesi görünmez', async () => {
+    const one = await setup('adisyon-v2a');
+    const two = await setup('adisyon-v2b');
+    const a = await one.staff('Kasiyer (sentetik)', true);
+    ok(await one.y.put(`/api/personel/${a.emp}/adisyon-rol`).send({ branchId: one.br, role: 'kasiyer' }));
+    expect((await two.y.get(`/api/personel/${a.emp}/adisyon-rol`)).status).toBe(404);
+    expect((await two.y.put(`/api/personel/${a.emp}/adisyon-rol`).send({ branchId: two.br, role: 'mudur' })).status).toBe(404);
+    expect((await one.y.put(`/api/personel/${a.emp}/adisyon-rol`).send({ branchId: two.br, role: 'mudur' })).status).toBeGreaterThanOrEqual(400);
+    const c = ok(await two.y.post('/api/entegrasyon-istemcileri').send({ label: 'Adisyon B', branchIds: [two.br] }), 201);
+    const api = request(app.getHttpServer());
+    expect((await api.get('/api/entegrasyon/adisyon/personel').query({ branchId: one.br }).set(H, c.token)).body.code).toBe('BRANCH_NOT_ALLOWED');
+    expect(JSON.stringify(ok(await api.get('/api/entegrasyon/adisyon/personel').query({ branchId: two.br }).set(H, c.token)))).not.toContain(a.emp);
+    ok(await two.y.post(`/api/entegrasyon-istemcileri/${c.id}/iptal`));
+    expect((await api.get('/api/entegrasyon/adisyon/personel').query({ branchId: two.br }).set(H, c.token)).status).toBe(401);
   });
 });

@@ -1,9 +1,10 @@
 -- Paket 10.1 — uygulama rolü (finans_app) tablo hakları denetimi. SALT OKUNUR; hiçbir şeyi değiştirmez.
--- Beklenen haklar, 55 migration'lı şemada (Paket 10.2) test ortamında doğrulanan asgari kümedir (tüm API testleri bu haklarla geçer).
+-- Beklenen haklar, 61 migration'lı şemada (Dijitai Pass v2) test ortamında doğrulanan asgari kümedir (tüm API testleri bu haklarla geçer).
 -- Kullanım (sunucuda, yayından sonra): sudo -u postgres psql -d finans_prod -f deploy/sql/acl-check.sql
 -- Çıktı boşsa ve son satır "HAK DENETİMİ GEÇTİ" ise haklar beklenen kümeyle aynıdır.
 WITH expected(t, privs) AS (VALUES
   ('_prisma_migrations', ''),
+  ('accountant_recon_line', 'SELECT,INSERT,UPDATE'),
   ('activity', 'SELECT,INSERT,UPDATE,DELETE'),
   ('ai_analysis_run', 'SELECT,INSERT,UPDATE'),
   ('ai_cache', 'SELECT,INSERT,UPDATE,DELETE'),
@@ -49,6 +50,7 @@ WITH expected(t, privs) AS (VALUES
   ('document_gap', 'SELECT,INSERT,UPDATE'),
   ('e_invoice', 'SELECT,INSERT,UPDATE'),
   ('employee', 'SELECT,INSERT,UPDATE'),
+  ('employee_adisyon_role', 'SELECT,INSERT,UPDATE'),
   ('employee_assignment', 'SELECT,INSERT,UPDATE'),
   ('employee_pay_history', 'SELECT,INSERT'),
   ('employee_responsibility', 'SELECT,INSERT,UPDATE'),
@@ -65,6 +67,7 @@ WITH expected(t, privs) AS (VALUES
   ('import_template', 'SELECT,INSERT,UPDATE,DELETE'),
   ('imported_fingerprint', 'SELECT,INSERT,UPDATE'),
   ('income_source', 'SELECT,INSERT,UPDATE'),
+  ('integration_client', 'SELECT,INSERT,UPDATE'),
   ('integration_connection', 'SELECT,INSERT,UPDATE'),
   ('integration_setting', 'SELECT,INSERT,UPDATE'),
   ('interco_dismissal', 'SELECT,INSERT'),
@@ -91,6 +94,7 @@ WITH expected(t, privs) AS (VALUES
   ('partner', 'SELECT,INSERT,UPDATE'),
   ('pass_card', 'SELECT,INSERT,UPDATE'),
   ('passkey_credential', 'SELECT,INSERT,UPDATE'),
+  ('payment_plan_installment', 'SELECT,INSERT,DELETE'),
   ('payroll_cash_review', 'SELECT,INSERT,UPDATE'),
   ('period_lock', 'SELECT,INSERT,UPDATE,DELETE'),
   ('personal_device', 'SELECT,INSERT,UPDATE'),

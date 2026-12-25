@@ -16,7 +16,7 @@ export default function AdisyonLinkPage() {
   const [shown, setShown] = useState<string | null>(null);
   const [confirmEl, confirm] = useConfirm();
   const revoke = useSubmit(async (c: Client) => {
-    const yes = await confirm({ title: 'Anahtarı iptal et', confirmLabel: 'Anahtarı iptal et', message: <p style={{ margin: 0 }}><strong>{c.label}</strong> anahtarıyla Adisyon artık Dijitai Pass doğrulayamaz. Kasiyerler Adisyon'un kendi PIN'iyle girmeye devam eder.</p>, undo: 'Geri alınamaz; gerekirse yeni anahtar üretin.' });
+    const yes = await confirm({ title: 'Anahtarı iptal et', confirmLabel: 'Anahtarı iptal et', message: <p style={{ margin: 0 }}><strong>{c.label}</strong> anahtarıyla Adisyon artık Dijitai Pass doğrulayamaz. Kasiyerler Adisyon’un kendi PIN’iyle girmeye devam eder.</p>, undo: 'Geri alınamaz; gerekirse yeni anahtar üretin.' });
     if (!yes) return;
     await api(`/entegrasyon-istemcileri/${c.id}/iptal`, { method: 'POST' });
     await list.reload();
@@ -26,7 +26,8 @@ export default function AdisyonLinkPage() {
       <PageHeader title="Adisyon bağlantısı" description="Adisyon kasası, personelin Dijitai Pass kartı ve PIN'i ile kimliğini Finans'a doğrulatır." actions={<Button variant="primary" onClick={() => { setShown(null); setOpen(true); }}>Anahtar üret</Button>} />
       <ProcedureNote>
         <ul>
-          <li>Finans yalnız kişinin personel kimliğini, adını, şubesini ve kasa yetkisini döner. Oturum açılmaz, finansal kayıt oluşmaz.</li>
+          <li>Finans yalnız kişinin personel kimliğini, adını, şubesini, Adisyon rolünü ve kasa yetkisini döner. Oturum açılmaz, finansal kayıt oluşmaz.</li>
+          <li>Kimin Adisyon’a gireceğini ve rolünü (müdür, kasiyer, garson) personel kartındaki “Adisyon rolü” belirler. Rol seçilmemiş kişi giremez.</li>
           <li>Anahtar yalnız seçtiğiniz şubelerde geçerlidir ve bir kez gösterilir. Adisyon sunucusunun gizli ayarlarına kaydedin; sohbete, e-postaya veya koda yazmayın.</li>
           <li>Şu an kartın QR kodu okutulur. NFC kart doğrulaması hazır olduğunda aynı bağlantıya eklenecek.</li>
         </ul>
@@ -53,6 +54,21 @@ export default function AdisyonLinkPage() {
           )}
         </Card>
       ) : null}
+      <Card title="Şube kimlikleri">
+        <p className="dj-small muted" style={{ marginTop: 0 }}>Adisyon panelindeki “Finans şube kimliği” alanına bu değeri yazın. Gizli değildir.</p>
+        {meta.branches.length ? (
+          <div className="dj-table-wrap">
+            <table className="dj-table">
+              <thead><tr><th>Şube</th><th>Finans şube kimliği</th><th><span className="visually-hidden">İşlem</span></th></tr></thead>
+              <tbody>
+                {meta.branches.map((b) => (
+                  <tr key={b.id}><td>{b.name}</td><td style={{ fontFamily: 'monospace' }}>{b.id}</td><td><Button size="sm" variant="ghost" aria-label={`${b.name} kimliğini kopyala`} onClick={() => { void navigator.clipboard?.writeText(b.id); }}>Kimliği kopyala</Button></td></tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : <EmptyState title="Şube yok" reason="Önce işletme ve şube tanımlayın." />}
+      </Card>
       <Dialog open={open} onClose={() => setOpen(false)} title={shown ? 'Anahtar üretildi' : 'Adisyon anahtarı üret'}>
         {open ? (shown ? (
           <div className="stack">

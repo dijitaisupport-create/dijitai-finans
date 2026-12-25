@@ -287,6 +287,12 @@ Kaynak: kullanıcının yüklediği `docs/DIJITAI-KURUMSAL-TASARIM-STANDARDI-V1.
 - Anahtar bir kez gösterilir ve yalnız özeti saklanır (integration_client). Arama SECURITY DEFINER `integration_client_lookup` ile yapılır, RLS korunur. Hatalı PIN, Finans'taki kart kilidine sayılır.
 - NFC NOT_READY durumundadır (NTAG 424 yok). Sözleşme: docs/entegrasyon/ADISYON-DIJITAI-PASS-SOZLESMESI.md.
 
-## 2026-12-25 — Uygulama simgesi (favicon)
-- Kullanıcı seçimi: kendi çiziminden "df" (J2). Beyaz d, gövdesi mor f kancasına uzanır; d'nin yuvarlağı sol alt dilimi mor olan bir halka grafiktir (finans vurgusu). Mor #A56BFF→#7A2BFF, zemin lacivert #1E2242→#111327. Önceki R1B ve K2 yayınlanmadan bırakıldı.
-- Dosyalar: `public/favicon.ico` (16/32/48), `public/icons/favicon.svg`, `icon-192/512.png`, `icon-maskable-512.png` (işaret %76 ölçekli, güvenli alanda), `apple-touch-icon.png` (köşesiz kare). Logo değişmedi; simge yalnız Finans ürününe özgüdür.
+## 2026-12-25 — Uygulama simgesi (beklemede)
+- Denenen df/F simgelerini (R1B, dF, df + halka grafik) kullanıcı onaylamadı. Kod, canlıdaki simgeye döndürüldü; yeni tasarım kullanıcı istediğinde ele alınacak.
+
+## 2026-12-25 — Dijitai Pass sözleşmesi v2: personel ve Adisyon rolü Finans'tan
+- Kullanıcı kararı: Pass'e bağlı şubelerde Adisyon personelini ve rolünü Finans belirler. v1'deki "Finans, Adisyon'daki yetkileri belirlemez" kuralı kalktı; Adisyon yalnız işletme sahibini yönetir.
+- Rol şube başına (`employee_adisyon_role`): mudur, kasiyer, garson veya NULL (giremez). Varsayılan NULL; kasa/yönetici yetkisinden türetilmez. Yalnız "Kullanıcı yönetimi" izni olan merkez yöneticisi değiştirir, denetime yazılır.
+- Rolü kaldırılan satır silinmez; kişi listede NULL rolle kalır. Böylece Adisyon boş liste (hata sayılır) görmeden erişimi kapatır.
+- Ana şubesi değişen kişinin eski şubedeki rolü kendiliğinden NULL olur; yeni şubede rol elle seçilir.
+- Listede `active`, kart doğrulamasıyla aynı kuralı izler: işten ayrılan, hesabı kapalı veya hesabı o şubede yetkisiz kişi `false`.
