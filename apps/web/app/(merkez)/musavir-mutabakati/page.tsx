@@ -1,5 +1,5 @@
 'use client';
-import { FormEvent, useEffect, useState } from 'react';
+import { FormEvent, useState } from 'react';
 import { api } from '@/lib/api';
 import { useApi, useSubmit } from '@/lib/hooks';
 import { monthName } from '@/lib/format';
@@ -26,9 +26,12 @@ export default function AccountantReconPage() {
   const r = useApi<Recon>(biz ? `/musavir-mutabakati?${qs}` : null);
   const canEdit = meta.permissions.includes('approve');
   const [edit, setEdit] = useState<Record<string, { official: string; note: string }>>({});
-  useEffect(() => {
-    if (r.data) setEdit(Object.fromEntries(r.data.lines.map((l) => [l.metric, { official: trInput(l.official), note: l.note ?? '' }])));
-  }, [r.data]);
+  // Yeni veri geldiğinde form alanları sunucudaki değerlerle yeniden doldurulur
+  const [loaded, setLoaded] = useState<Recon | null>(null);
+  if (r.data && r.data !== loaded) {
+    setLoaded(r.data);
+    setEdit(Object.fromEntries(r.data.lines.map((l) => [l.metric, { official: trInput(l.official), note: l.note ?? '' }])));
+  }
   const save = useSubmit(async () => {
     const lines = r.data!.lines.filter((l) => l.system != null).map((l) => ({ metric: l.metric, officialValue: edit[l.metric]?.official.trim() ? normalizeAmount(edit[l.metric].official) : null, note: edit[l.metric]?.note.trim() || null }));
     await api('/musavir-mutabakati', { method: 'PUT', json: { businessId: biz, month, lines } });

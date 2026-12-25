@@ -51,7 +51,7 @@ async function staffLogin(page: Page, link: string, who: string) {
 
 async function logout(page: Page) {
   await page.getByRole('button', { name: 'Çıkış yap' }).first().click();
-  await page.waitForURL(/\/sube\/giris/);
+  await expect(page).toHaveURL(/\/sube\/giris/, { timeout: 15000 });
 }
 
 

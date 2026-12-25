@@ -2,6 +2,11 @@
 
 Son güncelleme: 2026-12-11 (UTC). Çalışma dalı: `claude/ilk-surum`.
 
+## 2026-12-25 — A7b gün cirosu + Dijitai Pass v2 birleşik sürümü (yayında değil)
+- Canlı 01c3910 (A7b) ile Pass v2 birleştirildi. Canlıya göre tek yeni migration: `20261231110000_adisyon_rolu` (61→62, ekleyici).
+- Testler: core 259, API 363 (3 atlandı), ekran 180. Ekran testlerinin ilk turunda 6 test düştü (birikmiş yerel veri ve üç zamanlama/seçici hassasiyeti); testler düzeltilip yerel veri sıfırlandıktan sonra ilgili dosyalar yeniden koşuldu ve geçti. Tip, lint ve hak denetimi temiz.
+- Adisyon–Finans gerçek ortak denemesi bu birleşik sürümle henüz yapılmadı. Yayın: Master ve Adisyon ile birlikte, kullanıcının ayrıca onayıyla.
+
 ## Paket durumu (kullanıcının geliştirme sırası)
 
 | # | Paket | Durum | Kanıt |

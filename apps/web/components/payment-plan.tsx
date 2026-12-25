@@ -1,5 +1,5 @@
 'use client';
-import { FormEvent, useEffect, useState } from 'react';
+import { FormEvent, useState } from 'react';
 import { api } from '@/lib/api';
 import { useApi, useSubmit } from '@/lib/hooks';
 import { date, tl } from '@/lib/format';
@@ -22,10 +22,12 @@ export function PaymentPlanDialog({ journalId, onClose, onDone }: { journalId: s
   const p = useApi<Plan>(`/odeme-plani/${journalId}`);
   const [rows, setRows] = useState<Row[]>([]);
   const [count, setCount] = useState('3');
-  useEffect(() => {
-    if (!p.data) return;
+  // Yeni veri geldiğinde satırlar kayıtlı planla yeniden doldurulur
+  const [loaded, setLoaded] = useState<Plan | null>(null);
+  if (p.data && p.data !== loaded) {
+    setLoaded(p.data);
     setRows(p.data.installments.length ? p.data.installments.map((i) => ({ dueDate: i.dueDate, amount: Number(i.amount).toLocaleString('tr-TR', { minimumFractionDigits: 2 }) })) : []);
-  }, [p.data]);
+  }
   const spread = () => {
     if (!p.data) return;
     const n = Math.min(60, Math.max(2, Number(count) || 2));

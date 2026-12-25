@@ -153,7 +153,7 @@ test('09.23 pilot: kart üret, cihaz eşleştir, kartla giriş, kilit, personel 
 
   // Çıkış / Personel değiştir → giriş ekranı; geri tuşu önceki kişiyi göstermez
   await dev.getByTestId('cikis').click();
-  await dev.waitForURL('**/sube/giris');
+  await expect(dev).toHaveURL(/\/sube\/giris$/, { timeout: 15000 });
   await dev.goBack().catch(() => undefined);
   await dev.waitForLoadState('networkidle');
   await expect(dev.getByText(people[0].name)).toHaveCount(0);

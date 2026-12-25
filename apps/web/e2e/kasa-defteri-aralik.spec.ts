@@ -24,7 +24,7 @@ test('kasa defteri: tarih aralığı, geçen yıl karşılaştırması, rakamdan
 
   await page.getByLabel('Dönem').selectOption('range');
   await page.getByLabel('Başlangıç').fill('2026-12-01');
-  await page.getByLabel('Karşılaştır').selectOption('gecen-yil');
+  await page.getByLabel('Karşılaştır', { exact: true }).selectOption('gecen-yil');
   await expect(page.getByRole('heading', { name: /^Seçilen dönem ·/ })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Dönem karşılaştırması' })).toBeVisible();
   await expect(page.getByRole('columnheader', { name: /Geçen yıl/ }).first()).toBeVisible();
