@@ -33,7 +33,7 @@ export default function OrgPage() {
   const add = useSubmit(async () => {
     if (adding === 'business') await api('/isletmeler', { method: 'POST', json: { name: f.name, shortName: f.shortName || (f.name ?? '').slice(0, 30) } });
     if (adding === 'branch') await api('/subeler', { method: 'POST', json: { businessId: f.businessId, name: f.name, code: f.code, city: f.city || undefined, validFrom: f.validFrom } });
-    if (adding === 'unit') await api('/nakit-birimleri', { method: 'POST', json: { name: f.name, incomeSourceName: f.source || undefined } });
+    if (adding === 'unit') await api('/nakit-birimleri', { method: 'POST', json: { name: f.name, activityId: f.activityId || undefined, incomeSourceName: f.source || undefined } });
     setAdding(null);
     reloadMeta();
     await list.reload();
@@ -128,6 +128,7 @@ export default function OrgPage() {
           </>
         ) : null}
         {adding === 'unit' ? <Field label="Gelir kaynağı adı" optional hint={`Boşsa "${(f.name ?? '').trim() || 'Birim'} hasılatı"`}>{(id) => <input id={id} value={f.source ?? ''} onChange={set('source')} maxLength={80} />}</Field> : null}
+        {adding === 'unit' ? <Field label="Faaliyet" optional hint="Aynı işi yapan yerlerde ortak faaliyeti seçin (ör. bütün otoparklar için Otopark). Boşsa birim adıyla faaliyet açılır.">{(id) => <select id={id} value={f.activityId ?? ''} onChange={set('activityId')}><SelectOptions items={meta.activities.map((a) => ({ id: a.id, name: a.name }))} placeholder="Birim adıyla aç" /></select>}</Field> : null}
         {add.error ? <Alert tone="critical" title="Kaydedilemedi">{add.error.message}</Alert> : null}
         <div className="row"><Button variant="primary" busy={add.busy} disabled={!ready} onClick={() => void add.run()}>{adding === 'business' ? 'Firmayı kaydet' : adding === 'branch' ? 'Şubeyi kaydet' : 'Birimi kaydet'}</Button><Button onClick={() => setAdding(null)}>Vazgeç</Button></div>
       </Dialog>

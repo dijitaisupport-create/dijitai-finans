@@ -38,3 +38,22 @@ test('firma resmî bilgileri: giriş, hatalı vergi numarası ve doğrulama işa
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   expect(overflow).toBeLessThanOrEqual(1);
 });
+
+test('firmasız otopark ortak Otopark faaliyetiyle açılır, ada özel yeni faaliyet oluşmaz', async ({ page }) => {
+  await page.goto('/giris');
+  await page.getByLabel('E-posta').fill('yonetici@pilot-sentetik.test');
+  await page.getByLabel('Parola').fill(PW);
+  await page.getByRole('button', { name: 'Giriş yap' }).click();
+  await page.waitForURL(/\/panel$/);
+  await page.goto('/isletmeler');
+  const name = `Deneme Otopark ${test.info().project.name} ${Date.now()}`;
+  await page.getByRole('button', { name: 'Firmasız nakit birimi ekle' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Firmasız nakit birimi ekle' });
+  await dialog.getByLabel('Birim adı').fill(name);
+  await dialog.getByLabel('Faaliyet').selectOption({ label: 'Otopark' });
+  await dialog.getByRole('button', { name: 'Birimi kaydet' }).click();
+  await expect(page.getByRole('row', { name: new RegExp(name) })).toContainText(`${name} Kasası`);
+  const activities = page.locator('.dj-card', { has: page.getByRole('heading', { name: 'Faaliyet türleri' }) });
+  await expect(activities).toContainText('Otopark');
+  await expect(activities).not.toContainText(name);
+});

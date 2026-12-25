@@ -7,6 +7,7 @@ Son güncelleme: 2026-12-11 (UTC). Çalışma dalı: `claude/ilk-surum`.
 - Migration `20261231120000_firma_resmi_bilgi` (63., ekleyici). e-Fatura "bizim taraf" kontrolü artık tam numarayı kullanır.
 - Testler: API 365 (3 atlandı), ilgili ekran testleri 21, tip ve hak denetimi temiz. Ekran testlerinin tamamı bu değişiklikten sonra koşulmadı; yayından önce koşulacak.
 - Kurulum › Banka ve kasa hesapları formuna isteğe bağlı şube seçimi eklendi; sunucu, şubenin bağlı olmadığı firmada kasa açmayı reddeder. Canlı sürümde bu seçim yok, bu yüzden şube kasaları yayından sonra açılacak.
+- Firmasız nakit birimi formuna faaliyet seçimi eklendi (otoparklar ortak Otopark faaliyetini kullanır). Canlıda yedi birim açıldı (Lunapark, Panshow, Atari, Sinema, Gölet, Şişme Balon, Kokoreç); beş otopark yayından sonra açılacak.
 - Canlıda dört firma ve Kutsal Turizm'e bağlı iki şube (on-halic, on-macka) ekrandan açıldı; resmî bilgileri yayından sonra girilecek.
 
 ## 2026-12-25 — A7b gün cirosu + Dijitai Pass v2 birleşik sürümü (yayında değil)
