@@ -40,6 +40,7 @@ const CardDto = z
     reason: z.string().trim().max(200).optional(),
   })
   .strict();
+const AdisyonRoleDto = z.object({ branchId: uuid, role: z.enum(['mudur', 'kasiyer', 'garson']).nullable() }).strict();
 const hm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
 /** Paket 09.19: personel kartından hesap açma. Patron hesabı buradan açılmaz. Parola yerine tek kullanımlık davet önerilir. */
 const AccountDto = z
@@ -258,6 +259,53 @@ export class StaffCenterController {
       const invite = await createInvite(tx, ctx, u.id);
       await tx.auditLog.create({ data: { tenantId: ctx.tenantId, userId: ctx.userId, action: 'user.reinvite', entity: 'user', entityId: u.id, data: { employeeId: id } } });
       return { invite };
+    });
+  }
+
+  // ------------------------------------------------------------ Adisyon rolü (Dijitai Pass sözleşmesi v2)
+
+  /** İşverenin etkin şubeleri ve kişinin o şubelerdeki Adisyon rolü. Rol seçilmemişse kişi Adisyon'a giremez. */
+  @Roles('CENTER_ADMIN')
+  @Get(':id/adisyon-rol')
+  adisyonRoles(@Auth() ctx: AuthContext, @Param('id') id: string) {
+    uuid.parse(id);
+    return this.db.tx(ctx, async (tx) => {
+      const e = await this.emp(tx, ctx, id);
+      const today = dateOf(core.todayInTz());
+      const links = await tx.branchAssignment.findMany({ where: { businessId: e.businessId, validFrom: { lte: today }, OR: [{ validTo: null }, { validTo: { gte: today } }] }, select: { branchId: true } });
+      const rows = await tx.employeeAdisyonRole.findMany({ where: { employeeId: id } });
+      const roleOf = new Map(rows.map((r) => [r.branchId, r.role]));
+      const branches = await tx.branch.findMany({ where: { OR: [{ id: { in: links.map((l) => l.branchId) }, active: true }, { id: { in: rows.filter((r) => r.role).map((r) => r.branchId) } }] }, select: { id: true, name: true }, orderBy: { name: 'asc' } });
+      const items = branches
+        .filter((b) => inScope(ctx.scope, e.businessId, b.id))
+        .map((b) => ({ branchId: b.id, branch: b.name, home: b.id === e.branchId, role: roleOf.get(b.id) ?? null }))
+        .sort((a, b) => Number(b.home) - Number(a.home));
+      return { items, canManage: hasPermission(ctx, 'manage_users') };
+    });
+  }
+
+  /** Adisyon'da yetki verdiği için yalnız kullanıcı yönetimi izni olan merkez yöneticisi değiştirir. */
+  @Roles('CENTER_ADMIN')
+  @Put(':id/adisyon-rol')
+  setAdisyonRole(@Auth() ctx: AuthContext, @Param('id') id: string, @Body() body: unknown) {
+    uuid.parse(id);
+    const d = AdisyonRoleDto.parse(body);
+    if (!hasPermission(ctx, 'manage_users')) throw new ForbiddenException({ message: 'Kullanıcı yönetimi izni gerekir', code: 'PERMISSION_REQUIRED' });
+    return this.db.tx(ctx, async (tx) => {
+      const e = await this.emp(tx, ctx, id);
+      if (!inScope(ctx.scope, e.businessId, d.branchId)) throw new DomainError('Kapsam dışı şube', 'OUT_OF_SCOPE', 403);
+      const key = { tenantId_employeeId_branchId: { tenantId: ctx.tenantId, employeeId: id, branchId: d.branchId } };
+      const old = await tx.employeeAdisyonRole.findUnique({ where: key });
+      // Rol kaldırma her zaman mümkün; rol verme yalnız etkin kişi ve işverenin güncel şubesi için
+      if (d.role) {
+        if (!e.active) throw new DomainError('Pasif personele Adisyon rolü verilmez', 'INACTIVE');
+        const br = await tx.branch.findUnique({ where: { id: d.branchId }, select: { active: true } });
+        if (!br?.active || (await businessOfBranch(tx, d.branchId, core.todayInTz())) !== e.businessId) throw new DomainError('Şubeyi personelin işverenine bağlı etkin şubelerden seçin', 'INVALID_REFERENCE');
+      } else if (!old) return { ok: true };
+      if (old && old.role === d.role) return { ok: true };
+      await tx.employeeAdisyonRole.upsert({ where: key, create: { tenantId: ctx.tenantId, employeeId: id, branchId: d.branchId, role: d.role, updatedById: ctx.userId }, update: { role: d.role, updatedById: ctx.userId } });
+      await tx.auditLog.create({ data: { tenantId: ctx.tenantId, userId: ctx.userId, action: 'employee.adisyon_role', entity: 'employee', entityId: id, data: { branchId: d.branchId, role: d.role, previous: old?.role ?? null } } });
+      return { ok: true };
     });
   }
 

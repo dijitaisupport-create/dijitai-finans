@@ -926,6 +926,11 @@ export async function syncQuickLoginForEmployee(
   if (before.branchId !== after.branchId) {
     const cards = await tx.staffLoginCard.findMany({ where: { employeeId: before.id, status: { not: 'REVOKED' } }, select: { id: true } });
     for (const c of cards) await endSessionsTx(tx, { tenantId, cardId: c.id }, 'BRANCH_CHANGED', actorId);
+    // Ana şubesi değişen kişinin eski şubedeki Adisyon rolü kapanır; satır kalır ki Adisyon kapanışı listeden öğrensin
+    if (before.branchId) {
+      const closed = await tx.employeeAdisyonRole.updateMany({ where: { employeeId: before.id, branchId: before.branchId, role: { not: null } }, data: { role: null, updatedById: actorId } });
+      if (closed.count) await tx.auditLog.create({ data: { tenantId, userId: actorId, action: 'employee.adisyon_role', entity: 'employee', entityId: before.id, data: { branchId: before.branchId, role: null, reason: 'BRANCH_CHANGED' } } });
+    }
   }
   return 0;
 }

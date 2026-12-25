@@ -2730,3 +2730,18 @@ model IntegrationClient {
   @@unique([tenantId, id])
   @@map("integration_client")
 }
+
+/// Dijitai Pass sözleşmesi v2: personelin şube başına Adisyon rolü (mudur, kasiyer, garson; null = giremez)
+model EmployeeAdisyonRole {
+  id          String   @id @default(uuid()) @db.Uuid
+  tenantId    String   @db.Uuid
+  employeeId  String   @db.Uuid
+  branchId    String   @db.Uuid
+  role        String?
+  updatedById String?  @db.Uuid
+  updatedAt   DateTime @default(now()) @updatedAt
+
+  @@unique([tenantId, employeeId, branchId], map: "ear_employee_branch_key")
+  @@index([tenantId, branchId], map: "ear_branch_idx")
+  @@map("employee_adisyon_role")
+}

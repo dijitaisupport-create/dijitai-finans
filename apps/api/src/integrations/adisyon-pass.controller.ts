@@ -1,10 +1,11 @@
-import { Body, Controller, Get, Headers, HttpCode, NotFoundException, Param, Post, Req, UnauthorizedException } from '@nestjs/common';
+import { Body, Controller, Get, Headers, HttpCode, NotFoundException, Param, Post, Query, Req, UnauthorizedException } from '@nestjs/common';
+import * as core from '@dijitai-finans/core';
 import type { Request } from 'express';
 import { randomBytes } from 'node:crypto';
 import { z } from 'zod';
 import { PrismaService } from '../common/prisma.service';
 import { DomainError } from '../common/errors';
-import { uuid } from '../common/validate';
+import { fmtDate, uuid } from '../common/validate';
 import { Auth, Public, Roles } from '../auth/decorators';
 import { AuthContext } from '../auth/context';
 import { linkHash } from '../auth/auth.service';
@@ -27,6 +28,10 @@ const VerifyDto = z
   })
   .refine((v) => v.purpose === 'LOGIN' || !!v.action, { message: 'İşlem onayında işlem adı gerekli', path: ['action'] })
   .strict();
+
+const ListDto = z.object({ branchId: uuid });
+/** Sözleşmedeki üst sınır */
+const STAFF_LIMIT = 2000;
 
 type ClientRow = { id: string; tenantId: string; kind: string; branchIds: string[]; valid: boolean };
 
@@ -75,6 +80,14 @@ export class IntegrationClientsController {
   }
 }
 
+async function resolveClient(db: PrismaService, token: string | undefined): Promise<ClientRow> {
+  if (!token || !token.startsWith(TOKEN_PREFIX) || token.length > 120) throw new UnauthorizedException({ message: 'Entegrasyon anahtarı geçersiz', code: 'INTEGRATION_AUTH' });
+  const rows = await db.client.$queryRaw<ClientRow[]>`SELECT * FROM integration_client_lookup(${linkHash(token)})`;
+  const c = rows[0];
+  if (!c || !c.valid || c.kind !== 'ADISYON') throw new UnauthorizedException({ message: 'Entegrasyon anahtarı geçersiz', code: 'INTEGRATION_AUTH' });
+  return c;
+}
+
 /**
  * Adisyon kasası: personelin Dijitai Pass kartı (QR) + PIN doğrulaması. Oturum AÇMAZ, finansal veya stok kaydı
  * OLUŞTURMAZ. Kimlik ancak doğru PIN'den sonra döner. Hatalı PIN Finans'taki kart deneme sınırına sayılır.
@@ -87,19 +100,11 @@ export class AdisyonPassController {
     private readonly quick: QuickLoginService,
   ) {}
 
-  private async client(token: string | undefined): Promise<ClientRow> {
-    if (!token || !token.startsWith(TOKEN_PREFIX) || token.length > 120) throw new UnauthorizedException({ message: 'Entegrasyon anahtarı geçersiz', code: 'INTEGRATION_AUTH' });
-    const rows = await this.db.client.$queryRaw<ClientRow[]>`SELECT * FROM integration_client_lookup(${linkHash(token)})`;
-    const c = rows[0];
-    if (!c || !c.valid || c.kind !== 'ADISYON') throw new UnauthorizedException({ message: 'Entegrasyon anahtarı geçersiz', code: 'INTEGRATION_AUTH' });
-    return c;
-  }
-
   @Post('dogrula')
   @HttpCode(200)
   async verify(@Req() req: Request, @Headers(INTEGRATION_HEADER) token: string | undefined, @Body() body: unknown) {
     this.quick.throttle(`int-ip:${req.ip ?? ''}`, 240);
-    const c = await this.client(token);
+    const c = await resolveClient(this.db, token);
     this.quick.throttle(`int:${c.id}`, 120);
     const d = VerifyDto.parse(body);
     if (!c.branchIds.includes(d.branchId)) throw new DomainError('Bu anahtar bu şube için yetkili değil', 'BRANCH_NOT_ALLOWED', 403);
@@ -115,6 +120,7 @@ export class AdisyonPassController {
       const emp = await tx.employee.findUniqueOrThrow({ where: { id: h.employeeId }, select: { id: true, fullName: true } });
       const u = await tx.user.findUniqueOrThrow({ where: { id: h.userId }, select: { permissions: true } });
       const br = await tx.branch.findUniqueOrThrow({ where: { id: d.branchId }, select: { id: true, name: true, code: true } });
+      const role = await tx.employeeAdisyonRole.findUnique({ where: { tenantId_employeeId_branchId: { tenantId: c.tenantId, employeeId: emp.id, branchId: d.branchId } }, select: { role: true } });
       const at = new Date();
       await tx.integrationClient.update({ where: { id: c.id }, data: { lastUsedAt: at } });
       await tx.auditLog.create({ data: { tenantId: c.tenantId, userId: h.userId, action: 'integration.pass_verify', entity: 'integration_client', entityId: c.id, data: { branchId: d.branchId, terminalRef: d.terminalRef ?? null, method: 'QR_PIN', purpose: d.purpose, action: d.action ?? null, actionRef: d.actionRef ?? null } } });
@@ -122,11 +128,56 @@ export class AdisyonPassController {
         subject: emp.id,
         name: emp.fullName,
         branch: { id: br.id, code: br.code, name: br.name },
+        adisyonRole: role?.role ?? null,
         permissions: { cash: u.permissions.includes('branch_cash'), manager: u.permissions.includes('branch_manager') },
         method: 'QR_PIN',
         purpose: d.purpose,
         verifiedAt: at.toISOString(),
       };
+    });
+  }
+}
+
+/**
+ * Adisyon sunucusu: şubenin personel listesi ve Adisyon rolleri (sözleşme v2). Yalnız kimlik, ad, rol ve etkinlik döner.
+ * Ana şubesi burası olan veya burada rol kaydı bulunan herkes listelenir; ayrılan ve rolü olmayan kişi de görünür ki
+ * Adisyon erişimini kapatabilsin.
+ */
+@Controller('entegrasyon/adisyon/personel')
+@Public()
+export class AdisyonStaffController {
+  constructor(
+    private readonly db: PrismaService,
+    private readonly quick: QuickLoginService,
+  ) {}
+
+  @Get()
+  async list(@Req() req: Request, @Headers(INTEGRATION_HEADER) token: string | undefined, @Query() q: Record<string, string>) {
+    this.quick.throttle(`int-ip:${req.ip ?? ''}`, 240);
+    const c = await resolveClient(this.db, token);
+    this.quick.throttle(`int-list:${c.id}`, 120);
+    const { branchId } = ListDto.parse(q);
+    if (!c.branchIds.includes(branchId)) throw new DomainError('Bu anahtar bu şube için yetkili değil', 'BRANCH_NOT_ALLOWED', 403);
+    return this.db.tx({ tenantId: c.tenantId }, async (tx) => {
+      const roles = new Map((await tx.employeeAdisyonRole.findMany({ where: { branchId }, select: { employeeId: true, role: true } })).map((r) => [r.employeeId, r.role]));
+      const people = await tx.employee.findMany({
+        where: { OR: [{ branchId }, { id: { in: [...roles.keys()] } }] },
+        select: { id: true, fullName: true, active: true, endDate: true, userId: true },
+        orderBy: [{ active: 'desc' }, { fullName: 'asc' }, { id: 'asc' }],
+        take: STAFF_LIMIT,
+      });
+      const users = new Map((await tx.user.findMany({ where: { id: { in: people.flatMap((e) => (e.userId ? [e.userId] : [])) } }, select: { id: true, status: true, role: true, scopes: { select: { branchId: true } } } })).map((u) => [u.id, u]));
+      const today = core.todayInTz();
+      const staff = people.map((e) => {
+        const u = e.userId ? users.get(e.userId) : undefined;
+        // Kart doğrulamasıyla aynı kural: hesabı kapalı veya bu şubede yetkisi kalmamış kişi etkin sayılmaz
+        const account = !u || (u.status === 'ACTIVE' && (u.role !== 'BRANCH_STAFF' || u.scopes.some((s) => s.branchId === branchId)));
+        const employed = e.active && !(e.endDate && fmtDate(e.endDate)! < today);
+        return { subject: e.id, name: e.fullName, adisyonRole: roles.get(e.id) ?? null, active: employed && account };
+      });
+      await tx.integrationClient.update({ where: { id: c.id }, data: { lastUsedAt: new Date() } });
+      await tx.auditLog.create({ data: { tenantId: c.tenantId, action: 'integration.staff_list', entity: 'integration_client', entityId: c.id, data: { branchId, count: staff.length } } });
+      return { branchId, staff };
     });
   }
 }

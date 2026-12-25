@@ -59,7 +59,7 @@ import { CashBookController } from './cashbook/cashbook.controller';
 import { BillsController } from './bills/bills.controller';
 import { PaymentPlanController } from './bills/payment-plan.controller';
 import { AccountantReconController } from './reports/accountant-recon.controller';
-import { AdisyonPassController, IntegrationClientsController } from './integrations/adisyon-pass.controller';
+import { AdisyonPassController, AdisyonStaffController, IntegrationClientsController } from './integrations/adisyon-pass.controller';
 import { IntegrationService } from './settings/integration.service';
 import { BranchPanelController } from './branchops/branch-panel.controller';
 import { BranchCenterController } from './branchops/branch-center.controller';
@@ -92,7 +92,7 @@ export class AppModule {
     return {
       module: AppModule,
       controllers: [ShipmentCenterController, ShipmentIntegrationController, TerminalController, HealthController, AuthController, OrgController, AccountsController, TransactionsController, TransfersController, ReconciliationController, PeriodsController, StockController, UsersController, ReportsController, SummaryController, ImportsController, SetupController,
-    GoLiveController, CounterpartiesController, ExpensesController, EInvoicesController, LeasesController, EmployeesController, DocumentsController, ForecastController, LoansController, BudgetController, ProfitabilityController, DayEndController, IntercoController, CorrectionsController, BriefController, CashBookController, BillsController, PaymentPlanController, AccountantReconController, IntegrationClientsController, AdisyonPassController, ControlSettingsController, NotificationsController, PayrollController, ReceiptsController, IntegrationSettingsController, BranchPanelController, BranchCenterController, DayEndCenterController, IntegrationsController, OpsController, UatController, AiController, PartnersController, PlanningController, OcrLabController, StaffBranchController, StaffCenterController, LoginCardsController, MobileStaffController, MobileBranchController, MobileCenterController, TeamBranchController, TeamStaffController, TeamCenterController],
+    GoLiveController, CounterpartiesController, ExpensesController, EInvoicesController, LeasesController, EmployeesController, DocumentsController, ForecastController, LoansController, BudgetController, ProfitabilityController, DayEndController, IntercoController, CorrectionsController, BriefController, CashBookController, BillsController, PaymentPlanController, AccountantReconController, IntegrationClientsController, AdisyonPassController, AdisyonStaffController, ControlSettingsController, NotificationsController, PayrollController, ReceiptsController, IntegrationSettingsController, BranchPanelController, BranchCenterController, DayEndCenterController, IntegrationsController, OpsController, UatController, AiController, PartnersController, PlanningController, OcrLabController, StaffBranchController, StaffCenterController, LoginCardsController, MobileStaffController, MobileBranchController, MobileCenterController, TeamBranchController, TeamStaffController, TeamCenterController],
       providers: [
         { provide: CONFIG, useValue: config },
         PrismaService,
