@@ -2,6 +2,12 @@
 
 Son güncelleme: 2026-12-11 (UTC). Çalışma dalı: `claude/ilk-surum`.
 
+## 2026-12-25 — Firma kartı resmî bilgileri (yayında değil)
+- İşletme ve şubeler ekranında firma başına resmî unvan, vergi numarası (sağlama hanesi denetimli), vergi dairesi, adres, e-posta. Aynı başlangıç tarihi = yazım düzeltmesi (önceki değer denetim kaydında), ileri tarih = tarihçeli yeni kayıt. "Doğrulandı" yalnız vergi numarası ve dairesi girilince, kullanıcının işaretiyle.
+- Migration `20261231120000_firma_resmi_bilgi` (63., ekleyici). e-Fatura "bizim taraf" kontrolü artık tam numarayı kullanır.
+- Testler: API 365 (3 atlandı), ilgili ekran testleri 21, tip ve hak denetimi temiz. Ekran testlerinin tamamı bu değişiklikten sonra koşulmadı; yayından önce koşulacak.
+- Canlıda dört firma ekrandan açıldı; resmî bilgileri yayından sonra girilecek.
+
 ## 2026-12-25 — A7b gün cirosu + Dijitai Pass v2 birleşik sürümü (yayında değil)
 - Canlı 01c3910 (A7b) ile Pass v2 birleştirildi. Canlıya göre tek yeni migration: `20261231110000_adisyon_rolu` (61→62, ekleyici).
 - Testler: core 259, API 363 (3 atlandı), ekran 180. Ekran testlerinin ilk turunda 6 test düştü (birikmiş yerel veri ve üç zamanlama/seçici hassasiyeti); testler düzeltilip yerel veri sıfırlandıktan sonra ilgili dosyalar yeniden koşuldu ve geçti. Tip, lint ve hak denetimi temiz.

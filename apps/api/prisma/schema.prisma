@@ -196,6 +196,11 @@ model LegalEntityMapping {
   businessId         String             @db.Uuid
   legalName          String?
   taxIdLast4         String?
+  /// Tüzel kişi vergi kimlik numarası (10 hane, sağlama hanesi API'de doğrulanır)
+  taxId              String?
+  taxOffice          String?
+  address            String?
+  email              String?
   verificationStatus VerificationStatus @default(UNVERIFIED)
   validFrom          DateTime           @db.Date
   validTo            DateTime?          @db.Date

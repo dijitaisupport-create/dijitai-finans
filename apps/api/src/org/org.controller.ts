@@ -1,5 +1,6 @@
 import { Body, Controller, Get, Param, Post } from '@nestjs/common';
 import { z } from 'zod';
+import { isValidVkn } from '@dijitai-finans/core';
 import { PrismaService } from '../common/prisma.service';
 import { DomainError } from '../common/errors';
 import { Auth, CenterStaff, Roles } from '../auth/decorators';
@@ -24,13 +25,22 @@ export function activityCode(name: string): string {
   const c = name.toLocaleLowerCase('tr-TR').replace(/[çğıiöşü]/g, (ch) => map[ch]).toUpperCase().replace(/[^A-Z]+/g, '_').replace(/^_|_$/g, '').slice(0, 26);
   return c.length >= 2 ? c : 'FAALIYET';
 }
-const LegalDto = z.object({
-  legalName: z.string().trim().max(200).optional(),
-  taxIdLast4: z.string().regex(/^\d{4}$/).optional(),
-  verificationStatus: z.enum(['UNVERIFIED', 'VERIFIED', 'REJECTED']).default('UNVERIFIED'),
-  validFrom: isoDate,
-  note: z.string().max(500).optional(),
-});
+const blank = (v: unknown) => (typeof v === 'string' && !v.trim() ? undefined : v);
+const LegalDto = z
+  .object({
+    legalName: z.string().trim().min(2, 'Resmî unvanı yazın').max(200),
+    taxId: z.preprocess(
+      (v) => (typeof v === 'string' ? v.replace(/\s/g, '') || undefined : v),
+      z.string().regex(/^\d{10}$/, 'Vergi numarası 10 haneli olmalı').refine((v) => isValidVkn(v), 'Vergi numarası geçersiz; bir hane yanlış yazılmış olabilir').optional(),
+    ),
+    taxOffice: z.preprocess(blank, z.string().trim().max(80).optional()),
+    address: z.preprocess(blank, z.string().trim().max(300).optional()),
+    email: z.preprocess(blank, z.string().trim().email('E-posta adresini kontrol edin').max(160).optional()),
+    verificationStatus: z.enum(['UNVERIFIED', 'VERIFIED', 'REJECTED']).default('UNVERIFIED'),
+    validFrom: isoDate,
+    note: z.preprocess(blank, z.string().max(500).optional()),
+  })
+  .refine((d) => d.verificationStatus !== 'VERIFIED' || (d.taxId && d.taxOffice), { message: 'Doğrulandı işaretlemek için vergi numarası ve vergi dairesi gerekir', path: ['verificationStatus'] });
 
 /** Şirket (işletme = yönetim birimi), şube ve faaliyet yönetimi */
 @Controller()
@@ -92,8 +102,8 @@ export class OrgController {
             standalone: b.standalone,
             employeeCount: emp.find((e) => e.businessId === b.id)?._count._all ?? 0,
             legal: cur
-              ? { status: cur.verificationStatus, legalName: cur.legalName, taxIdLast4: cur.taxIdLast4, validFrom: fmtDate(cur.validFrom), note: cur.note }
-              : { status: 'UNVERIFIED', legalName: null, taxIdLast4: null, validFrom: null, note: 'Hukuki kişi eşlemesi yapılmadı' },
+              ? { status: cur.verificationStatus, legalName: cur.legalName, taxIdLast4: cur.taxIdLast4, taxId: cur.taxId, taxOffice: cur.taxOffice, address: cur.address, email: cur.email, validFrom: fmtDate(cur.validFrom), note: cur.note }
+              : { status: 'UNVERIFIED', legalName: null, taxIdLast4: null, taxId: null, taxOffice: null, address: null, email: null, validFrom: null, note: 'Hukuki kişi eşlemesi yapılmadı' },
             legalHistory: lm.map((l) => ({ status: l.verificationStatus, legalName: l.legalName, validFrom: fmtDate(l.validFrom), validTo: fmtDate(l.validTo) })),
             branches: assignments
               .filter((a) => a.businessId === b.id)
@@ -159,20 +169,45 @@ export class OrgController {
     });
   }
 
-  /** Hukuki kişi eşlemesi: yeni kayıt öncekini kapatır, tarihçe korunur */
+  /**
+   * Firmanın resmî bilgileri (hukuki kişi eşlemesi). Aynı başlangıç tarihiyle gelen kayıt yazım düzeltmesidir: mevcut
+   * kayıt güncellenir, önceki değerler denetim kaydında kalır. İleri tarihli kayıt öncekini kapatır, tarihçe korunur.
+   */
   @Roles('CENTER_ADMIN')
   @Post('isletmeler/:id/hukuki-eslesme')
   addLegal(@Auth() ctx: AuthContext, @Param('id') id: string, @Body() body: unknown) {
+    uuid.parse(id);
     const dto = LegalDto.parse(body);
     return this.db.tx(ctx, async (tx) => {
       if (!canSeeBusiness(ctx.scope, id)) throw new DomainError('Kapsam dışı', 'OUT_OF_SCOPE', 403);
+      const biz = await tx.business.findUnique({ where: { id } });
+      if (!biz) throw new DomainError('Firma bulunamadı', 'NOT_FOUND', 404);
+      if (biz.standalone) throw new DomainError('Firmasız nakit biriminin resmî bilgisi olmaz', 'STANDALONE_UNIT');
+      const validFrom = dateOf(dto.validFrom);
+      const fields = {
+        legalName: dto.legalName,
+        taxId: dto.taxId ?? null,
+        taxIdLast4: dto.taxId?.slice(-4) ?? null,
+        taxOffice: dto.taxOffice ?? null,
+        address: dto.address ?? null,
+        email: dto.email ?? null,
+        verificationStatus: dto.verificationStatus,
+        note: dto.note ?? null,
+      };
       const prev = await tx.legalEntityMapping.findFirst({ where: { businessId: id, validTo: null } });
-      if (prev) {
-        if (dateOf(dto.validFrom) <= prev.validFrom) throw new DomainError('Yeni eşleme önceki eşlemeden sonra başlamalı', 'DATE_ORDER');
-        const end = new Date(dateOf(dto.validFrom).getTime() - 86400000);
-        await tx.legalEntityMapping.update({ where: { id: prev.id }, data: { validTo: end } });
+      if (prev && prev.validFrom.getTime() === validFrom.getTime()) {
+        const changed = (Object.keys(fields) as (keyof typeof fields)[]).filter((k) => prev[k] !== fields[k]);
+        if (!changed.length) return { id: prev.id };
+        await tx.legalEntityMapping.update({ where: { id: prev.id }, data: fields });
+        await tx.auditLog.create({ data: { tenantId: ctx.tenantId, userId: ctx.userId, action: 'business.legal.correct', entity: 'legal_entity_mapping', entityId: prev.id, data: { businessId: id, before: Object.fromEntries(changed.map((k) => [k, prev[k]])) } } });
+        return { id: prev.id };
       }
-      const r = await tx.legalEntityMapping.create({ data: { tenantId: ctx.tenantId, businessId: id, ...dto, validFrom: dateOf(dto.validFrom), createdById: ctx.userId } });
+      if (prev) {
+        if (validFrom < prev.validFrom) throw new DomainError('Yeni bilgiler önceki kayıttan daha erken bir tarihte başlayamaz', 'DATE_ORDER');
+        await tx.legalEntityMapping.update({ where: { id: prev.id }, data: { validTo: new Date(validFrom.getTime() - 86400000) } });
+      }
+      const r = await tx.legalEntityMapping.create({ data: { tenantId: ctx.tenantId, businessId: id, ...fields, validFrom, createdById: ctx.userId } });
+      await tx.auditLog.create({ data: { tenantId: ctx.tenantId, userId: ctx.userId, action: 'business.legal.create', entity: 'legal_entity_mapping', entityId: r.id, data: { businessId: id, validFrom: dto.validFrom } } });
       return { id: r.id };
     });
   }

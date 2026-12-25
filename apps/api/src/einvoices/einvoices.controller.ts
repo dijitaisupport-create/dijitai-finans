@@ -318,11 +318,12 @@ export class EInvoicesController {
       if (!sum.eq(r.payable.toString())) warnings.push(`Ödenecek tutar (${dec(r.payable)}) KDV hariç + KDV − tevkifat toplamından (${sum.toFixed(2)}) farklı. Belgedeki ödenecek tutar esas alınır; faturayı kontrol edin.`);
       if (r.typeCode && !POSTABLE_TYPES.has(r.typeCode)) warnings.push(`${r.typeCode} türündeki fatura otomatik kaydedilmez; muhasebe ile değerlendirip gerekirse elle girin ve faturayı yok sayın.`);
       if (r.direction === 'OUT') warnings.push('Giden faturanın satışı POS, kasa veya başka bir aktarımla zaten gelir olarak kaydedildiyse bu faturayı kaydetmeyin; ikinci gelir oluşur. Bu durumda "Yok say" seçin.');
-      // Bizim taraf VKN: doğrulanmış hukuki eşleme varsa son dört hane karşılaştırılır
+      // Bizim taraf VKN: doğrulanmış hukuki eşleme varsa tam numara, eski kayıtta yalnız son dört hane karşılaştırılır
       const legal = await tx.legalEntityMapping.findFirst({ where: { businessId: r.businessId, validFrom: { lte: r.issueDate }, OR: [{ validTo: null }, { validTo: { gte: r.issueDate } }] }, orderBy: { validFrom: 'desc' } });
       let ownCheck: 'MATCH' | 'MISMATCH' | 'UNVERIFIED' = 'UNVERIFIED';
-      if (legal?.taxIdLast4 && r.ownTaxId) {
-        ownCheck = r.ownTaxId.endsWith(legal.taxIdLast4) ? 'MATCH' : 'MISMATCH';
+      const ownRef = legal?.taxId ?? legal?.taxIdLast4;
+      if (ownRef && r.ownTaxId) {
+        ownCheck = r.ownTaxId.endsWith(ownRef) ? 'MATCH' : 'MISMATCH';
         if (ownCheck === 'MISMATCH') warnings.push('Faturadaki bizim taraf VKN, işletmenin hukuki kişi eşlemesiyle uyuşmuyor. Yanlış işletmeye yüklenmiş olabilir.');
       }
       const cps = await tx.counterparty.findMany({ where: { active: true }, select: { id: true, name: true, kind: true, taxId: true }, orderBy: { name: 'asc' } });

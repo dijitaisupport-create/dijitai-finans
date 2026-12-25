@@ -6,10 +6,11 @@ import { useApi, useSubmit } from '@/lib/hooks';
 import { date } from '@/lib/format';
 import { Alert, Button, Card, Dialog, EmptyState, ErrorState, Field, Loading, PageHeader, ProcedureNote, SelectOptions, StatusBadge } from '@/components/ui';
 import { useMeta, useMetaReload } from '@/components/shell/meta';
+import { LegalInfo, type Legal } from './legal-info';
 
 interface Biz {
   id: string; name: string; shortName: string; currency: string; employeeCount: number; standalone: boolean;
-  legal: { status: string; legalName: string | null; validFrom: string | null; note: string | null };
+  legal: Legal;
   legalHistory: { status: string; legalName: string | null; validFrom: string | null; validTo: string | null }[];
   branches: { id: string; name: string; code: string; city: string | null; validFrom: string | null; validTo: string | null; current: boolean }[];
 }
@@ -52,7 +53,7 @@ export default function OrgPage() {
         actions={admin ? <div className="row"><Button variant="primary" onClick={() => open('business')}>Firma ekle</Button><Button onClick={() => open('branch')} disabled={!firms.length}>Şube ekle</Button>{canInformal ? <Button onClick={() => open('unit')}>Firmasız nakit birimi ekle</Button> : null}</div> : null} />
       <ProcedureNote>
         <ul>
-          <li><strong>Firma</strong>: işletme (yönetim birimi). Önce firmayı, sonra şubelerini ekleyin. Resmî unvan ve vergi kimliği burada istenmez; hukuki eşleme ayrıca doğrulanır.</li>
+          <li><strong>Firma</strong>: işletme (yönetim birimi). Önce firmayı, sonra şubelerini ekleyin. Vergi numarası, vergi dairesi ve adres gibi bilgileri firma kartındaki Resmî bilgiler bölümünden girin.</li>
           <li><strong>Şube</strong>: firmaya bağlı yer (ör. kafe şubesi). Şubesi olmayan firma şubesiz çalışır.</li>
           <li><strong>Firmasız nakit birimi</strong>: hiçbir firmaya bağlı olmayan, yalnız para giriş-çıkışı izlenen yer (ör. lunapark). Eklenince kendi belgesiz kasası ve gelir kaynağı açılır; carisi kasa defteridir: ne geldi, ne masraf yapıldı, ne çıktı, ne kaldı.</li>
         </ul>
@@ -63,8 +64,8 @@ export default function OrgPage() {
         {list.data && !firms.length ? <EmptyState title="Firma yok" reason="Henüz firma eklenmedi. Firmayı ekleyin, ardından şubelerini bağlayın." action={admin ? <Button variant="primary" onClick={() => open('business')}>Firma ekle</Button> : undefined} /> : null}
         {firms.map((b) => (
           <Card key={b.id} title={b.name} subtitle={`${b.employeeCount} aktif personel · ${b.currency}`}
-            actions={<StatusBadge tone={b.legal.status === 'VERIFIED' ? 'good' : b.legal.status === 'REJECTED' ? 'critical' : 'warning'}>{b.legal.status === 'VERIFIED' ? 'Hukuki eşleme doğrulandı' : b.legal.status === 'REJECTED' ? 'Eşleme reddedildi' : 'Hukuki yapı doğrulanmadı'}</StatusBadge>}>
-            {b.legal.status !== 'VERIFIED' ? <p className="muted" style={{ marginTop: 0 }}>Doğrulanmamış kayıttan resmî çıktı üretilmez. {b.legal.note}</p> : null}
+            actions={<StatusBadge tone={b.legal.status === 'VERIFIED' ? 'good' : b.legal.status === 'REJECTED' ? 'critical' : 'warning'}>{b.legal.status === 'VERIFIED' ? 'Resmî bilgiler doğrulandı' : b.legal.status === 'REJECTED' ? 'Resmî bilgiler reddedildi' : 'Resmî bilgiler doğrulanmadı'}</StatusBadge>}>
+            <LegalInfo business={b} admin={admin} onSaved={list.reload} />
             <div className="dj-table-wrap">
               <table className="dj-table">
                 <thead><tr><th>Şube</th><th>Kod</th><th>Şehir</th><th>Bağ başlangıcı</th><th>Bağ bitişi</th><th><span className="visually-hidden">İşlemler</span></th></tr></thead>
